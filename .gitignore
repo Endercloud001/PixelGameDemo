@@ -1,0 +1,25 @@
+# Godot 4 生成物
+.godot/
+.mono/
+data_*/
+*.translation
+
+# 导出配置（含本机路径与签名信息，不入库）
+export_presets.cfg
+
+# 构建输出
+build/
+exports/
+/android/
+
+# 系统与编辑器
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/
+
+# 临时文件
+*.tmp
+*.log
+.scratch/

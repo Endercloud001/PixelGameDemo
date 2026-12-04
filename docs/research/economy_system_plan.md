@@ -1,4 +1,5 @@
 # 经济系统方案（Economy System Plan）
+> 术语说明：本文写作时的「词条」即当前文档中的「印记」（见 `GLOSSARY.md`）。
 
 > 状态：草案 v0.2（2026-12-04）。v0.2 已按用户对 Q36–Q40 的决定修订，修订清单见第 10 节。依据 basic_idea v0.3、grilling 第 1–6 轮、shop_and_rest_survey、events_and_minigames_survey 编写，供用户审阅。
 > 标注：【已定】引自访谈；【假设】为设计推演。所有数值均为待调初始假设，须经试玩与第 8 节自动化模拟校准。外部事实附链接并标等级（一手 / 社区 wiki / 二手 / 未查到）。

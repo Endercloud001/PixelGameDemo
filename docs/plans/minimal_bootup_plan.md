@@ -10,8 +10,14 @@
 | 项目目录与 `docs/` 子目录 | 已建好（ADRs、archived、created_by_human、grilling、plans、research、specs_and_tickets） |
 | Home Repo skills | 已连接，通过 `personal-wiki-skills` 解析器调用（`tools/skills.py resolve <source>/<name>`） |
 | git / gh CLI | 可用，gh 已登录账号 `Endercloud001` |
-| Git 仓库 / GitHub Repo | 未创建 |
-| 引擎 | 未选定，技术调研进行中 → `docs/research/engine_and_tech_survey.md` |
+| Git 仓库 / GitHub Repo | 已创建并推送（`Endercloud001/PixelGameDemo`，公开） |
+| 引擎 | 已选定 Godot 4.x + Compatibility → `docs/ADRs/0001-engine-choice.md` |
+
+## 0.1 进度
+
+- 步骤 1–3 已完成。
+- 步骤 4（需求访谈）已完成第 1–8 轮，仅剩「契约 / 印记」正式命名与 Web 版成本调研两项在途。
+- 步骤 5 尚未开始。
 
 ## 1. 步骤总览
 

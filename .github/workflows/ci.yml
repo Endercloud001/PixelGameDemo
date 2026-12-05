@@ -35,7 +35,7 @@ jobs:
           }
 
       - name: Install Godot 4.3-stable (verified)
-        run: ./scripts/ci/install_godot.ps1 -Destination "$env:RUNNER_TEMP/godot-4.3-stable"
+        run: ./scripts/ci/install_godot.ps1 -Destination "$env:RUNNER_TEMP/Godot 4.3-stable"
 
       - name: Run tests (scripts/run_tests.ps1)
         run: |
@@ -83,14 +83,15 @@ jobs:
           }
 
       - name: Install Godot 4.3-stable and export templates (verified)
-        run: ./scripts/ci/install_godot.ps1 -Destination "$env:RUNNER_TEMP/godot-4.3-stable" -WithTemplates
+        run: ./scripts/ci/install_godot.ps1 -Destination "$env:RUNNER_TEMP/Godot 4.3-stable" -WithTemplates
 
       - name: Import resources
         timeout-minutes: 10
         run: |
           New-Item -ItemType Directory -Path build | Out-Null
           $importLog = Join-Path $PWD.Path 'build/ci-import.log'
-          & $env:GODOT_BIN --headless --path . --import --log-file $importLog
+          # 管道让 PowerShell 等待 Godot 编辑器主程序退出，并保留实时输出。
+          & $env:GODOT_BIN --headless --path . --import --log-file $importLog | Out-Host
           $code = $LASTEXITCODE
           Write-Host "import exit=$code"
           if ($code -ne 0) { exit $code }

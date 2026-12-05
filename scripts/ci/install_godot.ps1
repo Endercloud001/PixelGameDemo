@@ -41,11 +41,11 @@ function Get-Verified([string]$Name, [string]$ExpectedSha) {
     return $path
 }
 
-# 编辑器：控制台版本便于 headless 输出。
+# 直接使用编辑器主程序。Godot 4.3 的 console wrapper 未给主程序路径加引号，含空格会启动失败。
 $editorPath = Get-Verified $editorZip $editorSha
 $godotDir = Join-Path $Destination 'godot'
 [System.IO.Compression.ZipFile]::ExtractToDirectory($editorPath, $godotDir)
-$godotExe = Join-Path $godotDir 'Godot_v4.3-stable_win64_console.exe'
+$godotExe = Join-Path $godotDir 'Godot_v4.3-stable_win64.exe'
 if (-not (Test-Path -LiteralPath $godotExe -PathType Leaf)) {
     throw "解压后缺少 $godotExe"
 }

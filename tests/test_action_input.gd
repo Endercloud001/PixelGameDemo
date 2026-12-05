@@ -5,6 +5,14 @@ const MOVEMENT_BINDINGS := {
 	"move_right": [KEY_D, KEY_RIGHT],
 }
 
+const JUMP_BINDINGS := {
+	"jump": [KEY_SPACE],
+}
+
+
+func after_test() -> void:
+	Input.action_release("jump")
+
 
 func _physical_keys(action: String) -> Array[int]:
 	var keys: Array[int] = []
@@ -24,6 +32,41 @@ func test_movement_actions_are_bound_to_arrow_keys_and_ad() -> void:
 			assert_bool(keys.has(key)).override_failure_message(
 				"%s 未绑定按键 %d" % [action, key]
 			).is_true()
+
+
+func test_jump_action_is_bound_to_space() -> void:
+	for action in JUMP_BINDINGS:
+		assert_bool(InputMap.has_action(action)).override_failure_message(
+			"动作映射缺少 %s" % action
+		).is_true()
+		var keys := _physical_keys(action)
+		for key in JUMP_BINDINGS[action]:
+			assert_bool(keys.has(key)).override_failure_message(
+				"%s 未绑定按键 %d" % [action, key]
+			).is_true()
+
+
+func test_device_source_reports_jump_held_and_pressed_edge_once_per_press() -> void:
+	Input.action_release("jump")
+	var source := DeviceInputSource.new()
+
+	var idle := source.poll(0)
+	assert_bool(idle.jump_held).is_false()
+	assert_bool(idle.jump_pressed).is_false()
+
+	Input.action_press("jump")
+	var pressed := source.poll(1)
+	assert_bool(pressed.jump_held).is_true()
+	assert_bool(pressed.jump_pressed).is_true()
+
+	var still_held := source.poll(2)
+	assert_bool(still_held.jump_held).is_true()
+	assert_bool(still_held.jump_pressed).is_false()
+
+	Input.action_release("jump")
+	var released := source.poll(3)
+	assert_bool(released.jump_held).is_false()
+	assert_bool(released.jump_pressed).is_false()
 
 
 func test_action_state_clamps_axis_to_unit_range() -> void:

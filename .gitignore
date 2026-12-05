@@ -4,8 +4,9 @@
 data_*/
 *.translation
 
-# 导出配置（含本机路径与签名信息，不入库）
-export_presets.cfg
+# 导出配置
+# export_presets.cfg 入库，保证克隆后 agent 能直接导出；签名凭据单独忽略
+export_credentials.cfg
 
 # 构建输出
 build/

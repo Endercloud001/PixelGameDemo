@@ -22,7 +22,7 @@ $PSNativeCommandUseErrorActionPreference = $false
 
 $projectRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
 if ([string]::IsNullOrWhiteSpace($RunId)) {
-    $RunId = Get-Date -Format "yyyyMMdd-HHmmss"
+    $RunId = "$([DateTime]::UtcNow.ToString('yyyyMMddTHHmmss'))-$([Guid]::NewGuid().ToString('N'))"
 }
 # 目录名不带空格/特殊字符，避免命令行参数被拆开。
 $RunId = $RunId -replace '[^A-Za-z0-9._-]', '-'
@@ -70,7 +70,7 @@ function Fail([string]$message) {
     exit 1
 }
 
-# 只允许清理/写入本项目 build/p0-windows-smoke/ 下的目录，避免误删。
+# 只使用本项目 build/p0-windows-smoke/ 下的新目录，保留此前的烟测证据。
 $runRootFull = [System.IO.Path]::GetFullPath($runRoot).TrimEnd('\')
 $allowedRoot = [System.IO.Path]::GetFullPath(
     (Join-Path $projectRoot "build\p0-windows-smoke")
@@ -79,10 +79,14 @@ if (-not $runRootFull.StartsWith($allowedRoot + '\', [System.StringComparison]::
     Write-Host "拒绝写入非烟测目录：$runRootFull" -ForegroundColor Red
     exit 1
 }
-if (Test-Path -LiteralPath $runRoot) {
-    Remove-Item -LiteralPath $runRoot -Recurse -Force
+New-Item -ItemType Directory -Force -Path $allowedRoot | Out-Null
+try {
+    New-Item -ItemType Directory -Path $runRootFull -ErrorAction Stop | Out-Null
+} catch {
+    Write-Host "无法创建新的烟测目录 '$runRootFull'。请使用未占用的 RunId。$($_.Exception.Message)" -ForegroundColor Red
+    exit 1
 }
-New-Item -ItemType Directory -Force -Path $exportDir, $evidenceDir | Out-Null
+New-Item -ItemType Directory -Path $exportDir, $evidenceDir | Out-Null
 
 # 定位 Godot：-Godot 参数 > GODOT 环境变量 > PATH。
 $godotSource = $null

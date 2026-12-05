@@ -56,4 +56,4 @@ godot --headless --path . --export-release "Windows Desktop" build/windows/Pixel
 
 产物是单个 `PixelGameDemo.exe`（PCK 内嵌），双击即进入 `room_01`，无需额外参数或资源目录。预设见 `export_presets.cfg`；`addons/`、`tests/`、`reports/`、`docs/` 不进入产物，`build/` 已被忽略。
 
-实测（Godot 4.3.stable、官方默认模板）：`84,247,664` 字节（约 80.3 MiB），超过垂直切片 30 MB 预算。原因见 ADR-0001：官方默认 export template 本身约 90 MB，压到预算需要自编译精简模板；本票只记录实测，不做模板裁剪。
+实测（Godot 4.3.stable、官方默认模板）：`84,247,648` 字节（约 80.3 MiB），超过垂直切片 30 MB 预算。原因见 ADR-0001：官方默认 export template 本身约 90 MB，压到预算需要自编译精简模板；本票只记录实测，不做模板裁剪。

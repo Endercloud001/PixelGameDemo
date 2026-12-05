@@ -18,6 +18,21 @@ Infer the repo from `git remote -v`; `gh` does this automatically when run insid
 
 **PRs as a request surface: no.** _(Set to `yes` if this repo treats external PRs as feature requests; `/triage` reads this flag.)_
 
+## 依赖边同步（硬规则）
+
+依赖边的唯一真相源是 `docs/specs_and_tickets/vertical-slice-1.tickets.json`，字段 `blocked_by_issues` **一律填 issue 号**。
+
+建边不要手敲 `--blocked-by`，跑脚本：
+
+```bash
+python scripts/sync_issue_deps.py --dry-run   # 看差异
+python scripts/sync_issue_deps.py --apply     # 幂等同步并复核
+```
+
+完成标准是最后一行 `FAIL=0`。**没有贴出这个输出，不得宣称发布完成。**
+
+`gh` 原生 `--blocked-by` / `--add-blocked-by` / `--remove-blocked-by` 吃的是 issue 号，不是 ticket 编号；本项目的 ticket N 对应 issue N+1（spec 占 #1）。
+
 ## When a skill says "publish to the issue tracker"
 
 Create a GitHub issue.

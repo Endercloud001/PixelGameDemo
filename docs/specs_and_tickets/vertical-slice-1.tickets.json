@@ -1,0 +1,26 @@
+{
+  "spec_issue": 1,
+  "note": "blocked_by_issues 一律是 GitHub issue 号，不是 ticket 编号。ticket N 对应 issue N+1，因为 spec 占用了 #1。",
+  "tickets": [
+    { "ticket": 1, "issue": 2, "title": "工程骨架与 headless 测试链路", "blocked_by_issues": [] },
+    { "ticket": 2, "issue": 3, "title": "Windows 导出预设与可运行构建", "blocked_by_issues": [2] },
+    { "ticket": 3, "issue": 4, "title": "动作映射与地面移动", "blocked_by_issues": [2] },
+    { "ticket": 4, "issue": 5, "title": "可变高度跳跃与空中控制", "blocked_by_issues": [4] },
+    { "ticket": 5, "issue": 6, "title": "摄像机跟随", "blocked_by_issues": [4] },
+    { "ticket": 6, "issue": 7, "title": "土狼时间", "blocked_by_issues": [5] },
+    { "ticket": 7, "issue": 8, "title": "跳跃输入预存", "blocked_by_issues": [5] },
+    { "ticket": 8, "issue": 9, "title": "长剑挥砍状态机", "blocked_by_issues": [4, 8] },
+    { "ticket": 9, "issue": 10, "title": "偏袒判定框解算与命中框叠加", "blocked_by_issues": [9] },
+    { "ticket": 10, "issue": 11, "title": "敌人、追击与接触伤害", "blocked_by_issues": [4, 10] },
+    { "ticket": 11, "issue": 12, "title": "攻击命中、敌人受击与死亡", "blocked_by_issues": [9, 10, 11] },
+    { "ticket": 12, "issue": 13, "title": "分级顿帧", "blocked_by_issues": [11, 12] },
+    { "ticket": 13, "issue": 14, "title": "触屏控件", "blocked_by_issues": [4, 9] },
+    { "ticket": 14, "issue": 15, "title": "命中特效与伤害数字", "blocked_by_issues": [12] },
+    { "ticket": 15, "issue": 16, "title": "可刷新刷怪点", "blocked_by_issues": [12] },
+    { "ticket": 16, "issue": 17, "title": "对象池", "blocked_by_issues": [15, 16] },
+    { "ticket": 17, "issue": 18, "title": "调试面板：参数热改与状态读数", "blocked_by_issues": [13, 17] },
+    { "ticket": 18, "issue": 19, "title": "生命归零与房间重置", "blocked_by_issues": [11, 13, 16, 17] },
+    { "ticket": 19, "issue": 20, "title": "调试面板：逐帧步进、重置与触屏操作", "blocked_by_issues": [14, 18, 19] },
+    { "ticket": 20, "issue": 21, "title": "Android debug 包", "blocked_by_issues": [3, 14] }
+  ]
+}

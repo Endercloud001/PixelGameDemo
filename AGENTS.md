@@ -36,6 +36,10 @@ Issues 与该 repo 的 GitHub Issues（`Endercloud001/PixelGameDemo`），通过
 
 单上下文布局：根目录 `GLOSSARY.md`，ADR 在 `docs/ADRs/`。见 `docs/agents/domain.md`。
 
+### 子代理派发
+
+派发任何子代理前，先加载 skill `subagent-dispatch`（`.claude/skills/subagent-dispatch/SKILL.md`）：路由表、原子化、语境声明、回报契约都在里面。issue 依赖边用 `scripts/sync_issue_deps.py` 同步，不手敲。
+
 ## 已明确排除的技术
 
 - **ASTC / Basis Universal**：对像素风小图，磁盘上比调色板 PNG 更大，而显存占用不是瓶颈；且 Compatibility 渲染器下高质量压缩开关不生效。

@@ -1,8 +1,11 @@
-[gd_scene load_steps=7 format=3]
+[gd_scene load_steps=10 format=3]
 
 [ext_resource type="PackedScene" path="res://scenes/actors/player.tscn" id="1_player"]
 [ext_resource type="Script" path="res://scripts/camera/follow_camera.gd" id="2_camera"]
 [ext_resource type="Script" path="res://scripts/debug/hitbox_overlay.gd" id="3_hitbox_overlay"]
+[ext_resource type="Script" path="res://scripts/rooms/room.gd" id="4_room"]
+[ext_resource type="Script" path="res://scripts/combat/room_combat.gd" id="5_combat"]
+[ext_resource type="PackedScene" path="res://scenes/ui/health_hud.tscn" id="6_health_hud"]
 
 [sub_resource type="RectangleShape2D" id="RectangleShape2D_floor"]
 size = Vector2(640, 16)
@@ -14,6 +17,7 @@ size = Vector2(8, 180)
 size = Vector2(72, 6)
 
 [node name="Room01" type="Node2D"]
+script = ExtResource("4_room")
 
 [node name="Background" type="ColorRect" parent="."]
 offset_right = 640.0
@@ -75,8 +79,13 @@ shape = SubResource("RectangleShape2D_platform")
 [node name="SpawnPoint" type="Marker2D" parent="."]
 position = Vector2(32, 150)
 
+[node name="EnemySpawn" type="Marker2D" parent="."]
+position = Vector2(560, 154)
+
 [node name="Player" parent="." instance=ExtResource("1_player")]
 position = Vector2(32, 150)
+
+[node name="Enemies" type="Node2D" parent="."]
 
 [node name="Camera" type="Camera2D" parent="."]
 position = Vector2(160, 90)
@@ -86,4 +95,11 @@ target_path = NodePath("../Player")
 
 [node name="HitboxOverlay" type="Node2D" parent="."]
 script = ExtResource("3_hitbox_overlay")
+player_path = NodePath("../Player")
+
+[node name="RoomCombat" type="Node2D" parent="."]
+script = ExtResource("5_combat")
+player_path = NodePath("../Player")
+
+[node name="HealthHud" parent="." instance=ExtResource("6_health_hud")]
 player_path = NodePath("../Player")

@@ -22,6 +22,21 @@ func before_test() -> void:
 	_player = _room.get_node("Player") as CharacterBody2D
 	_probe = PhysicsProbe.new()
 	_player.add_child(_probe)
+	# 本套件专测地面移动，长距离走到右墙的路线上不允许敌人参与；
+	# 敌人与接触结算的端到端行为由 test_enemy_contact.gd 覆盖。
+	_isolate_enemy()
+
+
+## 把 #11 新增的敌人移出本套件的测距，不影响房间地面与墙体。
+func _isolate_enemy() -> void:
+	var combat := _room.get_node_or_null("RoomCombat")
+	if combat != null:
+		combat.set_physics_process(false)
+	var enemies := _room.get_node_or_null("Enemies")
+	if enemies != null:
+		for enemy in enemies.get_children():
+			enemy.set_physics_process(false)
+			enemy.position = Vector2(-1000.0, -1000.0)
 
 
 func after_test() -> void:

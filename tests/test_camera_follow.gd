@@ -31,6 +31,20 @@ func before_test() -> void:
 	_probe = PhysicsProbe.new()
 	_probe.process_physics_priority = 2
 	_camera.add_child(_probe)
+	# 本套件专测摄像机，长距离走满全房间时不允许敌人追击/接触改变玩家轨迹。
+	_isolate_enemy()
+
+
+## 把 #11 新增的敌人移出本套件的测距，不改变房间与摄像机的既有前提。
+func _isolate_enemy() -> void:
+	var combat := _room.get_node_or_null("RoomCombat")
+	if combat != null:
+		combat.set_physics_process(false)
+	var enemies := _room.get_node_or_null("Enemies")
+	if enemies != null:
+		for enemy in enemies.get_children():
+			enemy.set_physics_process(false)
+			enemy.position = Vector2(-1000.0, -1000.0)
 
 
 func after_test() -> void:

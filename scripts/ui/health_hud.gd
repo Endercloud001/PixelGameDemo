@@ -1,0 +1,55 @@
+class_name HealthHud
+extends CanvasLayer
+
+## 画面角落的生命格：三块原生色块，由玩家 health_changed 信号驱动（#11）。
+##
+## 只在屏幕坐标绘制，不随摄像机移动。满格为亮红，空格为暗色占位，
+## 因此任何时候都能数出「还剩几格生命」。
+
+const FILLED_COLOR := Color(0.86, 0.27, 0.32, 1.0)
+const EMPTY_COLOR := Color(0.25, 0.22, 0.28, 1.0)
+const SLOT_COUNT := 3
+
+@export var player_path: NodePath
+
+var _player: Player
+var _filled_count: int = 0
+
+@onready var _slots: Array[ColorRect] = [
+	$Lives/Block1 as ColorRect,
+	$Lives/Block2 as ColorRect,
+	$Lives/Block3 as ColorRect,
+]
+
+
+func _ready() -> void:
+	_player = get_node_or_null(player_path) as Player
+	if _player != null:
+		_player.health_changed.connect(_on_health_changed)
+		_render(_player.get_health())
+	else:
+		_render(0)
+
+
+func get_filled_count() -> int:
+	return _filled_count
+
+
+func is_slot_filled(index: int) -> bool:
+	return index >= 0 and index < _filled_count
+
+
+func get_slot_color(index: int) -> Color:
+	if index < 0 or index >= _slots.size():
+		return Color.TRANSPARENT
+	return _slots[index].color
+
+
+func _on_health_changed(current_health: int, _max_health: int) -> void:
+	_render(current_health)
+
+
+func _render(current_health: int) -> void:
+	_filled_count = clampi(current_health, 0, SLOT_COUNT)
+	for index in _slots.size():
+		_slots[index].color = FILLED_COLOR if index < _filled_count else EMPTY_COLOR

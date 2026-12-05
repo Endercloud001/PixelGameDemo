@@ -31,6 +31,16 @@ const BODY_BASE_BOX := Rect2(-8.0, -14.0, 16.0, 28.0)
 const DEFAULT_HURTBOX_INSET_PIXELS := 1
 const DEFAULT_ATTACKBOX_OUTSET_PIXELS := 2
 
+# 生命、受击与无敌（#11）。默认值来自垂直切片参数表。
+const DEFAULT_MAX_HEALTH := 3
+const DEFAULT_KNOCKBACK_SPEED := 120.0
+const DEFAULT_HITSTUN_TICKS := 6
+const DEFAULT_INVULNERABILITY_TICKS := 60
+const DEFAULT_INVULNERABILITY_BLINK_INTERVAL_TICKS := 4
+
+## 生命变化是画面角落生命格的唯一数据源。
+signal health_changed(current_health: int, max_health: int)
+
 @export var max_speed: float = DEFAULT_MAX_SPEED
 @export var acceleration: float = DEFAULT_ACCELERATION
 @export var deceleration: float = DEFAULT_DECELERATION
@@ -54,6 +64,12 @@ const DEFAULT_ATTACKBOX_OUTSET_PIXELS := 2
 @export var hurtbox_inset_pixels: int = DEFAULT_HURTBOX_INSET_PIXELS
 @export var attackbox_outset_pixels: int = DEFAULT_ATTACKBOX_OUTSET_PIXELS
 
+@export var max_health: int = DEFAULT_MAX_HEALTH
+@export var knockback_speed: float = DEFAULT_KNOCKBACK_SPEED
+@export var hitstun_ticks: int = DEFAULT_HITSTUN_TICKS
+@export var invulnerability_ticks: int = DEFAULT_INVULNERABILITY_TICKS
+@export var invulnerability_blink_interval_ticks: int = DEFAULT_INVULNERABILITY_BLINK_INTERVAL_TICKS
+
 var facing: int = 1
 
 var _input_source: InputSource
@@ -68,6 +84,10 @@ var _jump_cut_applied: bool = false
 var _jump_elapsed_ticks: int = 0
 var _jump_started_this_tick: bool = false
 var _was_on_floor: bool = false
+var _health: int = DEFAULT_MAX_HEALTH
+var _invulnerable_ticks: int = 0
+var _hitstun_ticks: int = 0
+var _knockback_velocity_x: float = 0.0
 
 @onready var _visual: Node2D = $Visual
 @onready var _slash_visual: ColorRect = $Visual/Slash
@@ -89,6 +109,7 @@ func _ready() -> void:
 		attack_box
 	)
 	_queued_slash = false
+	_health = maxi(max_health, 0)
 	_update_visual_anchor()
 	_update_slash_visual()
 
@@ -159,6 +180,54 @@ func get_attack_damage() -> int:
 	return _slash.damage
 
 
+func get_health() -> int:
+	return _health
+
+
+func get_max_health() -> int:
+	return max_health
+
+
+func get_invulnerable_ticks() -> int:
+	return _invulnerable_ticks
+
+
+func is_invulnerable() -> bool:
+	return _invulnerable_ticks > 0
+
+
+func get_hitstun_ticks() -> int:
+	return _hitstun_ticks
+
+
+func is_in_hitstun() -> bool:
+	return _hitstun_ticks > 0
+
+
+## 受伤唯一入口：扣血、无敌、闪烁、远离来源的击退与硬直都只在这里设置。
+##
+## 无敌期间（含生命已归零）直接拒绝，且不刷新任何计时器或状态。
+## 返回本次是否真的造成了伤害。
+func take_damage(amount: int, source_position: Vector2) -> bool:
+	if amount <= 0 or _health <= 0 or is_invulnerable():
+		return false
+
+	_health = maxi(_health - amount, 0)
+	_invulnerable_ticks = invulnerability_ticks
+	_hitstun_ticks = hitstun_ticks
+	_knockback_velocity_x = _knockback_direction(source_position) * knockback_speed
+	health_changed.emit(_health, max_health)
+	return true
+
+
+## 朝远离伤害来源的方向击退；同 x 时退向角色背后，避免零向量。
+func _knockback_direction(source_position: Vector2) -> float:
+	var direction := signf(get_visual_anchor().x - source_position.x)
+	if is_zero_approx(direction):
+		direction = -float(facing)
+	return direction
+
+
 ## 登记本次挥砍已结算的目标；同一目标重复登记返回 false。
 func register_attack_target(target: Variant) -> bool:
 	return _slash.register_resolved_target(target)
@@ -172,8 +241,10 @@ func _physics_process(delta: float) -> void:
 	var tick := _tick
 	var actions := _input_source.poll(tick)
 	_tick += 1
+	_tick_status_timers()
 
 	# 预存只认「新按下」：采样到按下沿就记下这个 tick，按住不重复记。
+	# 硬直期间照常采样与预存，因此受击不会吞掉玩家刚按下的输入。
 	_input_buffer.advance(tick)
 	if actions.jump_pressed:
 		_input_buffer.record(InputBuffer.JUMP, tick)
@@ -181,14 +252,19 @@ func _physics_process(delta: float) -> void:
 		_input_buffer.record(InputBuffer.ATTACK, tick)
 
 	_update_slash(tick)
-	_update_facing(actions.move_axis)
-	_update_horizontal(actions.move_axis, delta)
-	_update_vertical(actions, delta, tick)
+	if _hitstun_ticks > 0:
+		_update_hitstun(delta)
+	else:
+		_update_facing(actions.move_axis)
+		_update_horizontal(actions.move_axis, delta)
+		_update_vertical(actions, delta, tick)
 	move_and_slide()
 	_update_grounded_state(tick)
 	_update_visual_anchor()
 	_update_slash_visual()
 
+	if _hitstun_ticks > 0:
+		_hitstun_ticks -= 1
 	if _jumping:
 		_jump_elapsed_ticks += 1
 
@@ -199,6 +275,12 @@ func _physics_process(delta: float) -> void:
 ## 后摇结束后的首帧开始下一剑。预存窗口（6 tick）短于后摇（8 帧），因此
 ## 早后摇的按下不能等到后摇结束才取，否则会被窗口丢掉。
 func _update_slash(tick: int) -> void:
+	# 硬直期间只推进已经挥出的剑，不接受新的攻击输入；按下仍留在预存里。
+	if _hitstun_ticks > 0:
+		if not _slash.is_idle():
+			_slash.advance()
+		return
+
 	if not _slash.is_idle():
 		_slash.advance()
 
@@ -217,6 +299,29 @@ func _update_slash(tick: int) -> void:
 
 func _start_slash() -> void:
 	_slash.start(facing)
+
+
+## 每 tick 的计时器：只处理按真实物理 tick 推进的无敌与闪烁。
+func _tick_status_timers() -> void:
+	if _invulnerable_ticks > 0:
+		_invulnerable_ticks -= 1
+	_update_invulnerability_visual()
+
+
+## 无敌期间按固定间隔闪烁；无敌结束后一定恢复可见。
+func _update_invulnerability_visual() -> void:
+	if _invulnerable_ticks <= 0:
+		_visual.visible = true
+		return
+	var interval := maxi(invulnerability_blink_interval_ticks, 1)
+	var phase := int(floorf(float(_invulnerable_ticks) / float(interval)))
+	_visual.visible = phase % 2 == 0
+
+
+## 硬直期间的位移只由击退决定：普通移动输入与挥砍限速都不参与，重力照常作用。
+func _update_hitstun(delta: float) -> void:
+	velocity.x = _knockback_velocity_x
+	_apply_gravity(delta)
 
 
 ## 占位色块与命中框共用一个整像素视觉锚点：只吸附渲染，不量化物理位置或镜头。
@@ -261,6 +366,8 @@ func _update_vertical(actions: ActionState, delta: float, tick: int) -> void:
 ## 单一起跳路径：预存里有未消费的按下，且当前着地或土狼可用时起跳。
 ## 消费失败（窗口外或已消费）不会起跳，按下继续留在预存里等落地重试。
 func _try_jump(tick: int) -> bool:
+	if _hitstun_ticks > 0:
+		return false
 	if not can_jump_on(tick):
 		return false
 	if not _input_buffer.consume(InputBuffer.JUMP, tick):

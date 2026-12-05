@@ -1,0 +1,37 @@
+[gd_scene load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://scripts/actors/enemy.gd" id="1_enemy"]
+
+[sub_resource type="RectangleShape2D" id="RectangleShape2D_enemy_body"]
+size = Vector2(20, 20)
+
+[node name="Enemy" type="CharacterBody2D"]
+collision_layer = 4
+collision_mask = 1
+script = ExtResource("1_enemy")
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="."]
+shape = SubResource("RectangleShape2D_enemy_body")
+
+[node name="Visual" type="Node2D" parent="."]
+
+[node name="Body" type="ColorRect" parent="Visual"]
+offset_left = -10.0
+offset_top = -10.0
+offset_right = 10.0
+offset_bottom = 10.0
+color = Color(0.72, 0.2, 0.55, 1)
+
+[node name="EyeLeft" type="ColorRect" parent="Visual"]
+offset_left = -6.0
+offset_top = -5.0
+offset_right = -3.0
+offset_bottom = -1.0
+color = Color(0.078, 0.063, 0.11, 1)
+
+[node name="EyeRight" type="ColorRect" parent="Visual"]
+offset_left = 3.0
+offset_top = -5.0
+offset_right = 6.0
+offset_bottom = -1.0
+color = Color(0.078, 0.063, 0.11, 1)

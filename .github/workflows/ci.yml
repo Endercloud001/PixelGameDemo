@@ -83,7 +83,7 @@ jobs:
           }
 
       - name: Install Godot 4.3-stable and export templates (verified)
-        run: ./scripts/ci/install_godot.ps1 -Destination "$env:RUNNER_TEMP/Godot 4.3-stable" -WithTemplates
+        run: ./scripts/ci/install_godot.ps1 -Destination "$env:RUNNER_TEMP/Godot 4.3-stable"
 
       - name: Import resources
         timeout-minutes: 10

@@ -34,6 +34,9 @@ jobs:
             if (Test-Path -LiteralPath $d) { throw "干净检出不应已有 $d" }
           }
 
+      - name: Check portable agent dispatch
+        run: python -B -m unittest discover -s scripts/hooks -v
+
       - name: Install Godot 4.3-stable (verified)
         run: ./scripts/ci/install_godot.ps1 -Destination "$env:RUNNER_TEMP/Godot 4.3-stable"
 

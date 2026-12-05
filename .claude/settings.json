@@ -2,11 +2,13 @@
   "hooks": {
     "PreToolUse": [
       {
-        "matcher": "Agent",
+        "matcher": "Agent|Task",
         "hooks": [
           {
             "type": "command",
-            "command": "python \"E:/Learning Files/Codex Project/PixelGameDemo/scripts/hooks/require_agent_params.py\""
+            "command": "python",
+            "args": ["${CLAUDE_PROJECT_DIR}/scripts/hooks/require_agent_params.py"],
+            "onFailure": "block"
           }
         ]
       }

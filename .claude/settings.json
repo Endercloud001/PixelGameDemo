@@ -1,0 +1,15 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Agent",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python \"E:/Learning Files/Codex Project/PixelGameDemo/scripts/hooks/require_agent_params.py\""
+          }
+        ]
+      }
+    ]
+  }
+}

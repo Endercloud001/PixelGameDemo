@@ -17,7 +17,8 @@
 
 - 步骤 1–3 已完成。
 - 步骤 4（需求访谈）已完成第 1–9 轮，全部【待定】项收敛，正式完成。
-- 步骤 5 尚未开始。
+- 步骤 5（首个 spec 与 tickets）已完成：spec 为 GitHub issue #1，20 张 tracer bullet ticket 为 #2–#21，全部带原生 blocked-by 依赖。仓库内快照见 `docs/specs_and_tickets/`。
+- 步骤 6 尚未开始。
 
 ## 1. 步骤总览
 

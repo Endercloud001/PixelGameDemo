@@ -1,9 +1,16 @@
-[gd_scene load_steps=3 format=3]
+[gd_scene load_steps=5 format=3]
 
 [ext_resource type="Script" path="res://scripts/actors/enemy.gd" id="1_enemy"]
+[ext_resource type="Shader" path="res://scripts/actors/enemy_visual.gdshader" id="2_visual_shader"]
 
 [sub_resource type="RectangleShape2D" id="RectangleShape2D_enemy_body"]
 size = Vector2(20, 20)
+
+[sub_resource type="ShaderMaterial" id="ShaderMaterial_enemy_visual"]
+shader = ExtResource("2_visual_shader")
+shader_parameter/flash = 0.0
+shader_parameter/grayscale = 0.0
+shader_parameter/alpha = 1.0
 
 [node name="Enemy" type="CharacterBody2D"]
 collision_layer = 4
@@ -14,8 +21,10 @@ script = ExtResource("1_enemy")
 shape = SubResource("RectangleShape2D_enemy_body")
 
 [node name="Visual" type="Node2D" parent="."]
+material = SubResource("ShaderMaterial_enemy_visual")
 
 [node name="Body" type="ColorRect" parent="Visual"]
+use_parent_material = true
 offset_left = -10.0
 offset_top = -10.0
 offset_right = 10.0
@@ -23,6 +32,7 @@ offset_bottom = 10.0
 color = Color(0.72, 0.2, 0.55, 1)
 
 [node name="EyeLeft" type="ColorRect" parent="Visual"]
+use_parent_material = true
 offset_left = -6.0
 offset_top = -5.0
 offset_right = -3.0
@@ -30,6 +40,7 @@ offset_bottom = -1.0
 color = Color(0.078, 0.063, 0.11, 1)
 
 [node name="EyeRight" type="ColorRect" parent="Visual"]
+use_parent_material = true
 offset_left = 3.0
 offset_top = -5.0
 offset_right = 6.0

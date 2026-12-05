@@ -40,7 +40,8 @@
 
   首次在新检出的目录运行时，脚本会先做一次无窗口资源导入再执行测试；导入失败会直接以非零退出码结束，不会跑测试。Godot 不在 PATH 时用 `-Godot <Godot 可执行文件路径>` 指定。
 
-  退出码：`0` 全部通过，`100` 有失败或错误，`101` 有孤儿节点警告。JUnit 报告写在 `reports/report<NN>/results.xml`（`reports/` 已被忽略）。
+  退出码 `0` 表示全部通过，`100` 表示测试有失败或错误，`101` 表示有孤儿节点警告，`127` 表示无法启动 Godot 或取得退出码。缺失、损坏或零用例的 JUnit 报告返回 `1`。
+  每次运行的证据写在独立目录 `reports/test-*/`，其中 `report_1/results.xml` 是 JUnit 报告，`diagnostics.log` 记录环境、实际命令与退出码。
 
 - **gdUnit4 编辑器插件默认关闭**：启用后 Godot 4.3 在 `--headless --import` 退出时会段错误（导入本身已完成）。命令行测试不依赖该插件；需要在编辑器里用 gdUnit4 面板时，在「项目设置 → 插件」手动勾选即可。
 
@@ -71,3 +72,12 @@ Godot 不在 PATH 时用 `-Godot <Godot 可执行文件路径>` 指定。
 产物是单个 `PixelGameDemo.exe`（PCK 内嵌），双击即进入 `room_01`，无需额外参数或资源目录。预设见 `export_presets.cfg`；`addons/`、`tests/`、`reports/`、`docs/` 不进入产物，`scripts/` 下的运行时 GDScript 正常打包，`build/` 已被忽略。
 
 实测（Godot 4.3.stable、官方默认模板、含 Player 运行时资源）：`84,255,856` 字节（约 80.4 MiB），超过垂直切片 30 MB 预算。原因见 ADR-0001：官方默认 export template 本身约 90 MB，压到预算需要自编译精简模板；本票只记录实测，不做模板裁剪。
+
+### CI（GitHub Actions）
+
+工作流 `.github/workflows/ci.yml` 在 `windows-2022` 上提供两个具名检查，每个作业都独立检出代码并检查 `.godot`、`build`、`reports` 尚未生成。
+
+- **Clean checkout tests**：调用 `scripts/run_tests.ps1`，并断言产生非空 JUnit。
+- **Windows export gameplay smoke**：先做资源导入，再调用 `scripts/smoke_windows_export.ps1` 执行导出玩法与包内资源断言。
+
+工具链从 [Godot 官方 4.3-stable 发布页](https://github.com/godotengine/godot-builds/releases/tag/4.3-stable) 下载，按脚本中固定的官方 SHA-512 校验。导出作业将 Windows release 模板安装到编辑器的自包含目录。两项检查都通过绝对路径调用 Godot，JUnit 和证据日志保留 7 天，工作流权限仅为 `contents: read`。

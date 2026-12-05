@@ -18,6 +18,51 @@ const APPROACH_DISTANCE := 45.0
 const JUMP_TICK := 10
 const JUMP_HOLD_TICKS := 18
 
+## P0 导出烟测阈值：正常演示从出生点 x=32 走到 x≈396 才发生首次命中，
+## 64 px 只用来排除「原地不动也算过」，不改变演示路径。
+const MIN_HORIZONTAL_MOVE := 64.0
+
+## 导出包里必须能加载的运行时资源。路径均来自当前主场景的实际依赖链。
+const REQUIRED_RUNTIME_RESOURCES := [
+	"res://scenes/rooms/room_01.tscn",
+	"res://scenes/actors/player.tscn",
+	"res://scenes/actors/enemy.tscn",
+	"res://scenes/ui/health_hud.tscn",
+	"res://scenes/demo/attack_hit_demo.tscn",
+	"res://scripts/actors/player.gd",
+	"res://scripts/actors/enemy.gd",
+	"res://scripts/actors/enemy_visual.gdshader",
+	"res://scripts/rooms/room.gd",
+	"res://scripts/combat/room_combat.gd",
+	"res://scripts/combat/longsword_slash.gd",
+	"res://scripts/combat/hitbox_resolver.gd",
+	"res://scripts/combat/hitbox_offsets.gd",
+	"res://scripts/camera/follow_camera.gd",
+	"res://scripts/debug/hitbox_overlay.gd",
+	"res://scripts/ui/health_hud.gd",
+	"res://scripts/movement/coyote_timer.gd",
+	"res://scripts/input/action_state.gd",
+	"res://scripts/input/device_input_source.gd",
+	"res://scripts/input/input_buffer.gd",
+	"res://scripts/input/input_source.gd",
+	"res://scripts/input/scripted_input_source.gd",
+]
+
+## 明确不应进入玩家产物的开发、测试与证据路径。
+const EXCLUDED_RUNTIME_PATHS := [
+	"res://project.godot",
+	"res://tests",
+	"res://tests/test_smoke.gd",
+	"res://reports",
+	"res://reports/demo_shots",
+	"res://addons",
+	"res://addons/gdUnit4/plugin.cfg",
+	"res://docs",
+	"res://scripts/run_tests.ps1",
+	"res://scripts/export_windows.ps1",
+	"res://.claude",
+]
+
 
 ## 演示专用的脚本输入源：本 tick 的状态由控制器在玩家之前写入。
 class DemoInputSource extends InputSource:
@@ -44,6 +89,15 @@ var _finished := false
 var _left_ground := false
 var _jump_peak := 0.0
 var _jump_reported := false
+var _start_player_x := 0.0
+var _start_enemy_health := 0
+var _last_enemy_health := 0
+var _max_horizontal_delta := 0.0
+var _move_ticks := 0
+var _pack_checked := false
+var _pack_ok := true
+var _missing_resources: Array[String] = []
+var _leaked_paths: Array[String] = []
 
 
 func _ready() -> void:
@@ -57,9 +111,22 @@ func _ready() -> void:
 	_source = DemoInputSource.new()
 	_player.set_input_source(_source)
 
+	_start_player_x = _player.position.x
+	_start_enemy_health = _enemy.get_health()
+	_last_enemy_health = _start_enemy_health
+
 	print("DEMO start player_x=%.1f enemy_x=%.1f enemy_health=%d" % [
 		_player.position.x, _enemy.position.x, _enemy.get_health()
 	])
+	var res_root := ProjectSettings.globalize_path("res://")
+	if res_root.is_empty():
+		res_root = "<embedded-pck>"
+	print("SMOKE runtime exported=%s root=%s executable=%s" % [
+		str(OS.has_feature("template")),
+		res_root,
+		OS.get_executable_path(),
+	])
+	_run_pack_checks()
 
 
 func _on_enemy_hit(damage: int, direction: int, lethal: bool) -> void:
@@ -75,6 +142,7 @@ func _on_enemy_hit(damage: int, direction: int, lethal: bool) -> void:
 		_enemy.get_visual_flash(), _enemy.get_hitstun_ticks(),
 		_player.position.x, _enemy.position.x
 	])
+	_last_enemy_health = _enemy.get_health()
 
 	if lethal:
 		_death_start_tick = _tick
@@ -101,6 +169,7 @@ func _physics_process(_delta: float) -> void:
 		return
 
 	_source.state = _decide_action()
+	_track_movement()
 	_track_jump()
 
 	if _death_start_tick >= 0:
@@ -121,6 +190,56 @@ func _track_jump() -> void:
 		print("DEMO jump peak_height=%.2f landed_tick=%d player_x=%.1f" % [
 			_jump_peak, _tick, _player.position.x
 		])
+
+
+## 每个 tick 记录玩家相对出生点的最大横向位移与实际移动输入 tick 数：
+## 只认「输入驱动 + 位置真的变了」，不把纯击退或原地挥砍算作移动。
+func _track_movement() -> void:
+	_max_horizontal_delta = maxf(
+		_max_horizontal_delta, absf(_player.position.x - _start_player_x)
+	)
+	if absf(_source.state.move_axis) > 0.0:
+		_move_ticks += 1
+
+
+## 导出版本里核对内嵌 PCK：主场景依赖齐全，tests/、reports/ 等开发路径不打包。
+## 源码运行（编辑器/headless --path）没有「包」可核对，显式跳过并打印 skip。
+func _run_pack_checks() -> void:
+	if not OS.has_feature("template"):
+		print("SMOKE assert pack=skip reason=source_run")
+		return
+
+	_pack_checked = true
+	_missing_resources.clear()
+	_leaked_paths.clear()
+	for path in REQUIRED_RUNTIME_RESOURCES:
+		if not _runtime_path_exists(str(path)):
+			_missing_resources.append(str(path))
+	for path in EXCLUDED_RUNTIME_PATHS:
+		if _runtime_path_exists(str(path)):
+			_leaked_paths.append(str(path))
+
+	var main_scene_ok := str(
+		ProjectSettings.get_setting("application/run/main_scene", "")
+	) == "res://scenes/rooms/room_01.tscn"
+	_pack_ok = _missing_resources.is_empty() and _leaked_paths.is_empty() and main_scene_ok
+	print("SMOKE assert pack=%s required=%d excluded=%d missing=%s leaked=%s main_scene_ok=%s" % [
+		"pass" if _pack_ok else "fail",
+		REQUIRED_RUNTIME_RESOURCES.size(),
+		EXCLUDED_RUNTIME_PATHS.size(),
+		str(_missing_resources),
+		str(_leaked_paths),
+		str(main_scene_ok),
+	])
+
+
+func _runtime_path_exists(path: String) -> bool:
+	if FileAccess.file_exists(path):
+		return true
+	if ResourceLoader.exists(path):
+		return true
+	# PCK 里目录没有真实文件系统节点，用 DirAccess.open 判断是否至少打包了内容。
+	return DirAccess.open(path) != null
 
 
 func _decide_action() -> ActionState:
@@ -201,7 +320,28 @@ func _finish() -> void:
 		_player.get_health(),
 	])
 	print("DEMO PASS" if _events.size() == 3 else "DEMO FAIL")
-	get_tree().quit(0 if _events.size() == 3 else 1)
+
+	var moved := _max_horizontal_delta >= MIN_HORIZONTAL_MOVE and _move_ticks > 0
+	var melee_hit := _events.size() >= 1 and _last_enemy_health < _start_enemy_health
+	var pack_ok := _pack_ok if _pack_checked else true
+	var passed := moved and melee_hit and _events.size() == 3 and pack_ok
+
+	print("SMOKE assert move=%s delta_x=%.2f start_x=%.1f end_x=%.1f move_ticks=%d min_delta=%.1f" % [
+		"pass" if moved else "fail",
+		_max_horizontal_delta,
+		_start_player_x,
+		_player.position.x,
+		_move_ticks,
+		MIN_HORIZONTAL_MOVE,
+	])
+	print("SMOKE assert melee=%s hits=%d enemy_health=%d->%d" % [
+		"pass" if melee_hit else "fail",
+		_events.size(),
+		_start_enemy_health,
+		_last_enemy_health,
+	])
+	print("SMOKE PASS" if passed else "SMOKE FAIL")
+	get_tree().quit(0 if passed else 1)
 
 
 func _fail(reason: String) -> void:
@@ -209,4 +349,5 @@ func _fail(reason: String) -> void:
 		return
 	_finished = true
 	print("DEMO FAIL reason=%s" % reason)
+	print("SMOKE FAIL reason=%s" % reason)
 	get_tree().quit(1)

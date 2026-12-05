@@ -1,0 +1,122 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  clean-checkout-tests:
+    name: Clean checkout tests
+    runs-on: windows-2022
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+          clean: true
+
+      - name: Assert no pre-existing generated directories
+        run: |
+          foreach ($d in '.godot', 'build', 'reports') {
+            if (Test-Path -LiteralPath $d) { throw "干净检出不应已有 $d" }
+          }
+
+      - name: Install Godot 4.3-stable (verified)
+        run: ./scripts/ci/install_godot.ps1 -Destination "$env:RUNNER_TEMP/Godot 4.3-stable"
+
+      - name: Run tests (scripts/run_tests.ps1)
+        run: |
+          & "$PSHOME/pwsh.exe" -NoProfile -File scripts/run_tests.ps1 -Godot $env:GODOT_BIN
+          $code = $LASTEXITCODE
+          Write-Host "run_tests.ps1 exit=$code"
+          exit $code
+
+      - name: Assert non-empty JUnit
+        run: |
+          $files = @(Get-ChildItem -Path reports -Filter results.xml -File -Recurse)
+          if ($files.Count -ne 1) { throw "应恰有 1 份 results.xml，实际 $($files.Count)" }
+          if ($files[0].Length -le 0) { throw "JUnit 为空：$($files[0].FullName)" }
+          Write-Host "junit=$($files[0].FullName) bytes=$($files[0].Length)"
+
+      - name: Upload JUnit and diagnostics
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: test-evidence-attempt-${{ github.run_attempt }}
+          path: |
+            reports/test-*/diagnostics.log
+            reports/test-*/report_1/results.xml
+          if-no-files-found: warn
+          retention-days: 7
+
+  windows-export-smoke:
+    name: Windows export gameplay smoke
+    runs-on: windows-2022
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+          clean: true
+
+      - name: Assert no pre-existing generated directories
+        run: |
+          foreach ($d in '.godot', 'build', 'reports') {
+            if (Test-Path -LiteralPath $d) { throw "干净检出不应已有 $d" }
+          }
+
+      - name: Install Godot 4.3-stable and export templates (verified)
+        run: ./scripts/ci/install_godot.ps1 -Destination "$env:RUNNER_TEMP/Godot 4.3-stable" -WithTemplates
+
+      - name: Import resources
+        timeout-minutes: 10
+        run: |
+          New-Item -ItemType Directory -Path build | Out-Null
+          $importLog = Join-Path $PWD.Path 'build/ci-import.log'
+          # 管道让 PowerShell 等待 Godot 编辑器主程序退出，并保留实时输出。
+          & $env:GODOT_BIN --headless --path . --import --log-file $importLog | Out-Host
+          $code = $LASTEXITCODE
+          Write-Host "import exit=$code"
+          if ($code -ne 0) { exit $code }
+
+      - name: Export and gameplay smoke (scripts/smoke_windows_export.ps1)
+        run: |
+          & "$PSHOME/pwsh.exe" -NoProfile -File scripts/smoke_windows_export.ps1 -Godot $env:GODOT_BIN -RunId "ci-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT"
+          $code = $LASTEXITCODE
+          Write-Host "smoke_windows_export.ps1 exit=$code"
+          exit $code
+
+      - name: Assert smoke summary verdict
+        run: |
+          $summary = "build/p0-windows-smoke/ci-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT/evidence/summary.txt"
+          if (-not (Test-Path -LiteralPath $summary -PathType Leaf)) { throw "缺少 $summary" }
+          if (-not (Select-String -LiteralPath $summary -Pattern '^verdict=PASS\s*$' -Quiet)) { throw "summary 未含 verdict=PASS" }
+          Get-Content -LiteralPath $summary
+
+      - name: Upload smoke evidence (no EXE)
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: smoke-evidence-attempt-${{ github.run_attempt }}
+          path: |
+            build/ci-import.log
+            build/p0-windows-smoke/*/evidence/**
+          if-no-files-found: warn
+          retention-days: 7

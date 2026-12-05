@@ -153,8 +153,10 @@ func test_the_first_two_anticipation_frames_can_flip_facing_and_the_third_locks_
 	assert_int(_player.get_slash_phase()).is_equal(LongswordSlash.Phase.ACTIVE)
 	assert_int(_player.get_slash_phase_frame()).is_equal(1)
 	assert_int(_player.facing).is_equal(-1)
+	# 基准框保留 32×24；实际框由解算器每边扩 2 px 后镜像。
+	assert_that(_player.get_attack_base_box()).is_equal(Rect2(8.0, -12.0, 32.0, 24.0))
 	assert_that(_player.get_attack_box()).is_equal(
-		Rect2(_player.position + Vector2(-40.0, -12.0), Vector2(32.0, 24.0))
+		Rect2(_player.get_visual_anchor() + Vector2(-42.0, -14.0), Vector2(36.0, 28.0))
 	)
 
 
@@ -264,8 +266,10 @@ func test_player_exposes_one_attack_box_and_a_narrow_resolved_target_interface_p
 	assert_int(_player.get_slash_phase()).is_equal(LongswordSlash.Phase.ACTIVE)
 	assert_int(_player.get_slash_phase_frame()).is_equal(1)
 	assert_bool(_player.has_attack_box()).is_true()
+	# 基准框保留 32×24；实际框由解算器每边扩 2 px。
+	assert_that(_player.get_attack_base_box()).is_equal(Rect2(8.0, -12.0, 32.0, 24.0))
 	assert_that(_player.get_attack_box()).is_equal(
-		Rect2(_player.position + Vector2(8.0, -12.0), Vector2(32.0, 24.0))
+		Rect2(_player.get_visual_anchor() + Vector2(6.0, -14.0), Vector2(36.0, 28.0))
 	)
 	assert_bool(_player.register_attack_target(target)).is_true()
 	assert_bool(_player.register_attack_target(target)).is_false()

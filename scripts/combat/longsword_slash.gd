@@ -121,16 +121,15 @@ func has_attack_box() -> bool:
 	return _phase == Phase.ACTIVE
 
 
-## 以玩家原点为基准的本地攻击框；调用方只在 has_attack_box() 为真时使用。
+## 未镜像、未偏移的基准攻击框（朝右），供对照与测试。
+func base_attack_box() -> Rect2:
+	return attack_box
+
+
+## 以玩家原点为基准的本地攻击框；镜像数学统一交给 HitboxResolver。
+## 这里只返回未叠加偏袒扩张的基准框，调用方只在 has_attack_box() 为真时使用。
 func local_attack_box() -> Rect2:
-	if _facing >= 0:
-		return attack_box
-	return Rect2(
-		-attack_box.position.x - attack_box.size.x,
-		attack_box.position.y,
-		attack_box.size.x,
-		attack_box.size.y
-	)
+	return HitboxResolver.resolve(attack_box, Vector2.ZERO, _facing, HitboxOffsets.none())
 
 
 func is_target_resolved(target: Variant) -> bool:

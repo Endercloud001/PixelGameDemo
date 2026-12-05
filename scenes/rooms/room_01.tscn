@@ -1,7 +1,8 @@
-[gd_scene load_steps=6 format=3]
+[gd_scene load_steps=7 format=3]
 
 [ext_resource type="PackedScene" path="res://scenes/actors/player.tscn" id="1_player"]
 [ext_resource type="Script" path="res://scripts/camera/follow_camera.gd" id="2_camera"]
+[ext_resource type="Script" path="res://scripts/debug/hitbox_overlay.gd" id="3_hitbox_overlay"]
 
 [sub_resource type="RectangleShape2D" id="RectangleShape2D_floor"]
 size = Vector2(640, 16)
@@ -82,3 +83,7 @@ position = Vector2(160, 90)
 process_physics_priority = 1
 script = ExtResource("2_camera")
 target_path = NodePath("../Player")
+
+[node name="HitboxOverlay" type="Node2D" parent="."]
+script = ExtResource("3_hitbox_overlay")
+player_path = NodePath("../Player")

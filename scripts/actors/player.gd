@@ -26,6 +26,11 @@ const DEFAULT_ATTACK_MOVE_SPEED := 32.0
 const DEFAULT_ATTACK_DAMAGE := LongswordSlash.DEFAULT_DAMAGE
 const DEFAULT_ATTACK_BOX := LongswordSlash.DEFAULT_ATTACK_BOX
 
+# 偏袒判定框（#10）。所有实际框都由 HitboxResolver 从基准框算出，参数按每边整数像素配置。
+const BODY_BASE_BOX := Rect2(-8.0, -14.0, 16.0, 28.0)
+const DEFAULT_HURTBOX_INSET_PIXELS := 1
+const DEFAULT_ATTACKBOX_OUTSET_PIXELS := 2
+
 @export var max_speed: float = DEFAULT_MAX_SPEED
 @export var acceleration: float = DEFAULT_ACCELERATION
 @export var deceleration: float = DEFAULT_DECELERATION
@@ -46,6 +51,8 @@ const DEFAULT_ATTACK_BOX := LongswordSlash.DEFAULT_ATTACK_BOX
 @export var attack_move_speed: float = DEFAULT_ATTACK_MOVE_SPEED
 @export var attack_damage: int = DEFAULT_ATTACK_DAMAGE
 @export var attack_box: Rect2 = DEFAULT_ATTACK_BOX
+@export var hurtbox_inset_pixels: int = DEFAULT_HURTBOX_INSET_PIXELS
+@export var attackbox_outset_pixels: int = DEFAULT_ATTACKBOX_OUTSET_PIXELS
 
 var facing: int = 1
 
@@ -82,6 +89,7 @@ func _ready() -> void:
 		attack_box
 	)
 	_queued_slash = false
+	_update_visual_anchor()
 	_update_slash_visual()
 
 
@@ -110,12 +118,41 @@ func has_attack_box() -> bool:
 	return _slash.has_attack_box()
 
 
-## 世界坐标攻击框；只在 has_attack_box() 为真时有意义，否则返回空矩形。
+## 渲染与判定共用的整像素视觉锚点。物理位置保持原样，不在这里量化。
+func get_visual_anchor() -> Vector2:
+	return global_position.round()
+
+
+## 未偏移、朝右的玩家身体基准框（16×28）。
+func get_body_base_box() -> Rect2:
+	return BODY_BASE_BOX
+
+
+## 实际受击框（世界整数像素）：16×28 基准框每边收缩 hurtbox_inset_pixels。
+func get_hurt_box() -> Rect2:
+	return _resolve_hit_box(BODY_BASE_BOX, facing, -hurtbox_inset_pixels)
+
+
+## 未偏移、朝右的攻击基准框（32×24），供对照与测试保留。
+func get_attack_base_box() -> Rect2:
+	return _slash.base_attack_box()
+
+
+## 实际攻击框（世界整数像素）：32×24 基准框每边扩张 attackbox_outset_pixels。
+## 只在有效帧存在，其余时刻返回空矩形。
 func get_attack_box() -> Rect2:
 	if not _slash.has_attack_box():
 		return Rect2()
-	var local := _slash.local_attack_box()
-	return Rect2(position + local.position, local.size)
+	return _resolve_hit_box(_slash.base_attack_box(), _slash.facing(), attackbox_outset_pixels)
+
+
+func _resolve_hit_box(base_box: Rect2, direction: int, per_side_offset: int) -> Rect2:
+	return HitboxResolver.resolve(
+		base_box,
+		get_visual_anchor(),
+		direction,
+		HitboxOffsets.uniform(per_side_offset)
+	)
 
 
 func get_attack_damage() -> int:
@@ -149,6 +186,7 @@ func _physics_process(delta: float) -> void:
 	_update_vertical(actions, delta, tick)
 	move_and_slide()
 	_update_grounded_state(tick)
+	_update_visual_anchor()
 	_update_slash_visual()
 
 	if _jumping:
@@ -179,6 +217,11 @@ func _update_slash(tick: int) -> void:
 
 func _start_slash() -> void:
 	_slash.start(facing)
+
+
+## 占位色块与命中框共用一个整像素视觉锚点：只吸附渲染，不量化物理位置或镜头。
+func _update_visual_anchor() -> void:
+	_visual.position = get_visual_anchor() - global_position
 
 
 func _update_slash_visual() -> void:

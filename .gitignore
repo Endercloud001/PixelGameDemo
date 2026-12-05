@@ -13,6 +13,12 @@ build/
 exports/
 /android/
 
+# 测试报告
+reports/
+
+# 文档目录下的参考图不参与游戏资源，导入元数据无需入库
+docs/images/*.import
+
 # 系统与编辑器
 .DS_Store
 Thumbs.db

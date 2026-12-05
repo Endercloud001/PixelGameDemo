@@ -16,6 +16,7 @@ const DEFAULT_MAX_JUMPS := 1
 const DEFAULT_AIR_ACCELERATION := 600.0
 const DEFAULT_AIR_DECELERATION := 400.0
 const DEFAULT_COYOTE_WINDOW_TICKS := CoyoteTimer.DEFAULT_WINDOW_TICKS
+const DEFAULT_JUMP_BUFFER_TICKS := InputBuffer.DEFAULT_JUMP_WINDOW_TICKS
 
 @export var max_speed: float = DEFAULT_MAX_SPEED
 @export var acceleration: float = DEFAULT_ACCELERATION
@@ -30,11 +31,13 @@ const DEFAULT_COYOTE_WINDOW_TICKS := CoyoteTimer.DEFAULT_WINDOW_TICKS
 @export var air_acceleration: float = DEFAULT_AIR_ACCELERATION
 @export var air_deceleration: float = DEFAULT_AIR_DECELERATION
 @export var coyote_window_ticks: int = DEFAULT_COYOTE_WINDOW_TICKS
+@export var jump_buffer_ticks: int = DEFAULT_JUMP_BUFFER_TICKS
 
 var facing: int = 1
 
 var _input_source: InputSource
 var _coyote: CoyoteTimer
+var _input_buffer: InputBuffer
 var _tick: int = 0
 var _jumps_used: int = 0
 var _jumping: bool = false
@@ -50,6 +53,10 @@ func _ready() -> void:
 	if _input_source == null:
 		_input_source = DeviceInputSource.new()
 	_coyote = CoyoteTimer.new(coyote_window_ticks)
+	_input_buffer = InputBuffer.new({
+		InputBuffer.JUMP: jump_buffer_ticks,
+		InputBuffer.ATTACK: InputBuffer.DEFAULT_ATTACK_WINDOW_TICKS,
+	})
 
 
 func set_input_source(source: InputSource) -> void:
@@ -64,6 +71,11 @@ func _physics_process(delta: float) -> void:
 	var tick := _tick
 	var actions := _input_source.poll(tick)
 	_tick += 1
+
+	# 预存只认「新按下」：采样到 jump_pressed 就记下这个 tick，按住不重复记。
+	_input_buffer.advance(tick)
+	if actions.jump_pressed:
+		_input_buffer.record(InputBuffer.JUMP, tick)
 
 	_update_facing(actions.move_axis)
 	_update_horizontal(actions.move_axis, delta)
@@ -92,17 +104,26 @@ func _update_horizontal(axis: float, delta: float) -> void:
 
 
 func _update_vertical(actions: ActionState, delta: float, tick: int) -> void:
-	if actions.jump_pressed and can_jump_on(tick):
-		_start_jump(tick)
-	else:
+	if not _try_jump(tick):
 		_apply_gravity(delta)
 	_apply_jump_cut(actions)
 
 
+## 单一起跳路径：预存里有未消费的按下，且当前着地或土狼可用时起跳。
+## 消费失败（窗口外或已消费）不会起跳，按下继续留在预存里等落地重试。
+func _try_jump(tick: int) -> bool:
+	if not can_jump_on(tick):
+		return false
+	if not _input_buffer.consume(InputBuffer.JUMP, tick):
+		return false
+	_start_jump(tick)
+	return true
+
+
 ## 本帧「是否允许起跳」的唯一判断：着地，或仍处在离地宽限窗口内。
 ##
-## 与「本帧是否按下跳跃」解耦：#8 接入输入预存后，只需把按下的来源换成
-## 预存窗口内的查询，这个判断与下面的实际起跳动作保持不动。
+## 与「本帧是否有按下」解耦：按下是否存在由输入预存回答，本判断只负责
+## 当前位置/跳跃次数是否允许起跳。
 func can_jump_on(tick: int) -> bool:
 	if _jumps_used >= max_jumps:
 		return false
@@ -145,15 +166,19 @@ func _apply_jump_cut(actions: ActionState) -> void:
 func _update_grounded_state(tick: int) -> void:
 	var on_floor := is_on_floor()
 	if on_floor and not _was_on_floor:
+		# 先复位土狼与跳跃次数，再处理落地当帧的预存起跳。
 		_coyote.notify_grounded()
 		_jumps_used = 0
 		_jumping = false
 		_jump_elapsed_ticks = 0
 		_jump_cut_applied = false
+		# 本 tick 采样时角色还在空中，起跳判断看不到真实着地；
+		# move_and_slide 之后确认落地，再试一次未消费的按下。
+		_try_jump(tick)
 	elif _was_on_floor and not on_floor:
 		# 着地 → 离地：只有真正走出边缘才开启宽限。
-		# 本 tick 起跳（走的是 can_jump_on 的同一条起跳路径）不打开宽限。
-		if not _jump_started_this_tick:
+		# 起跳离地（含落地当帧起跳）不打开宽限，避免变成二段跳。
+		if not _jumping and not _jump_started_this_tick:
 			_coyote.notify_left_ground(tick)
 	_was_on_floor = on_floor
 	_jump_started_this_tick = false

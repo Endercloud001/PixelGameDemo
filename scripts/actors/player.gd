@@ -18,6 +18,14 @@ const DEFAULT_AIR_DECELERATION := 400.0
 const DEFAULT_COYOTE_WINDOW_TICKS := CoyoteTimer.DEFAULT_WINDOW_TICKS
 const DEFAULT_JUMP_BUFFER_TICKS := InputBuffer.DEFAULT_JUMP_WINDOW_TICKS
 
+# 长剑挥砍参数（#9）。默认值来自垂直切片参数表。
+const DEFAULT_ATTACK_ANTICIPATION_TICKS := LongswordSlash.DEFAULT_ANTICIPATION_TICKS
+const DEFAULT_ATTACK_ACTIVE_TICKS := LongswordSlash.DEFAULT_ACTIVE_TICKS
+const DEFAULT_ATTACK_RECOVERY_TICKS := LongswordSlash.DEFAULT_RECOVERY_TICKS
+const DEFAULT_ATTACK_MOVE_SPEED := 32.0
+const DEFAULT_ATTACK_DAMAGE := LongswordSlash.DEFAULT_DAMAGE
+const DEFAULT_ATTACK_BOX := LongswordSlash.DEFAULT_ATTACK_BOX
+
 @export var max_speed: float = DEFAULT_MAX_SPEED
 @export var acceleration: float = DEFAULT_ACCELERATION
 @export var deceleration: float = DEFAULT_DECELERATION
@@ -32,12 +40,20 @@ const DEFAULT_JUMP_BUFFER_TICKS := InputBuffer.DEFAULT_JUMP_WINDOW_TICKS
 @export var air_deceleration: float = DEFAULT_AIR_DECELERATION
 @export var coyote_window_ticks: int = DEFAULT_COYOTE_WINDOW_TICKS
 @export var jump_buffer_ticks: int = DEFAULT_JUMP_BUFFER_TICKS
+@export var attack_anticipation_ticks: int = DEFAULT_ATTACK_ANTICIPATION_TICKS
+@export var attack_active_ticks: int = DEFAULT_ATTACK_ACTIVE_TICKS
+@export var attack_recovery_ticks: int = DEFAULT_ATTACK_RECOVERY_TICKS
+@export var attack_move_speed: float = DEFAULT_ATTACK_MOVE_SPEED
+@export var attack_damage: int = DEFAULT_ATTACK_DAMAGE
+@export var attack_box: Rect2 = DEFAULT_ATTACK_BOX
 
 var facing: int = 1
 
 var _input_source: InputSource
 var _coyote: CoyoteTimer
 var _input_buffer: InputBuffer
+var _slash: LongswordSlash
+var _queued_slash: bool = false
 var _tick: int = 0
 var _jumps_used: int = 0
 var _jumping: bool = false
@@ -47,6 +63,7 @@ var _jump_started_this_tick: bool = false
 var _was_on_floor: bool = false
 
 @onready var _visual: Node2D = $Visual
+@onready var _slash_visual: ColorRect = $Visual/Slash
 
 
 func _ready() -> void:
@@ -57,6 +74,15 @@ func _ready() -> void:
 		InputBuffer.JUMP: jump_buffer_ticks,
 		InputBuffer.ATTACK: InputBuffer.DEFAULT_ATTACK_WINDOW_TICKS,
 	})
+	_slash = LongswordSlash.new(
+		attack_anticipation_ticks,
+		attack_active_ticks,
+		attack_recovery_ticks,
+		attack_damage,
+		attack_box
+	)
+	_queued_slash = false
+	_update_slash_visual()
 
 
 func set_input_source(source: InputSource) -> void:
@@ -67,38 +93,118 @@ func get_input_source() -> InputSource:
 	return _input_source
 
 
+func get_slash_phase() -> int:
+	return _slash.phase()
+
+
+func get_slash_phase_frame() -> int:
+	return _slash.phase_frame()
+
+
+func is_slashing() -> bool:
+	return not _slash.is_idle()
+
+
+## 有效帧内为真；有效帧外没有攻击框。
+func has_attack_box() -> bool:
+	return _slash.has_attack_box()
+
+
+## 世界坐标攻击框；只在 has_attack_box() 为真时有意义，否则返回空矩形。
+func get_attack_box() -> Rect2:
+	if not _slash.has_attack_box():
+		return Rect2()
+	var local := _slash.local_attack_box()
+	return Rect2(position + local.position, local.size)
+
+
+func get_attack_damage() -> int:
+	return _slash.damage
+
+
+## 登记本次挥砍已结算的目标；同一目标重复登记返回 false。
+func register_attack_target(target: Variant) -> bool:
+	return _slash.register_resolved_target(target)
+
+
+func is_attack_target_resolved(target: Variant) -> bool:
+	return _slash.is_target_resolved(target)
+
+
 func _physics_process(delta: float) -> void:
 	var tick := _tick
 	var actions := _input_source.poll(tick)
 	_tick += 1
 
-	# 预存只认「新按下」：采样到 jump_pressed 就记下这个 tick，按住不重复记。
+	# 预存只认「新按下」：采样到按下沿就记下这个 tick，按住不重复记。
 	_input_buffer.advance(tick)
 	if actions.jump_pressed:
 		_input_buffer.record(InputBuffer.JUMP, tick)
+	if actions.attack_pressed:
+		_input_buffer.record(InputBuffer.ATTACK, tick)
 
+	_update_slash(tick)
 	_update_facing(actions.move_axis)
 	_update_horizontal(actions.move_axis, delta)
 	_update_vertical(actions, delta, tick)
 	move_and_slide()
 	_update_grounded_state(tick)
+	_update_slash_visual()
 
 	if _jumping:
 		_jump_elapsed_ticks += 1
 
 
+## 挥砍推进与攻击输入的消费点。攻击动作只从 InputBuffer.ATTACK 消费。
+##
+## 待机时消费一次按下立即出剑；后摇任一帧把未消费的按下取到手中，最多预约一剑，
+## 后摇结束后的首帧开始下一剑。预存窗口（6 tick）短于后摇（8 帧），因此
+## 早后摇的按下不能等到后摇结束才取，否则会被窗口丢掉。
+func _update_slash(tick: int) -> void:
+	if not _slash.is_idle():
+		_slash.advance()
+
+	if _slash.is_idle():
+		if _queued_slash:
+			_queued_slash = false
+			_start_slash()
+		elif _input_buffer.consume(InputBuffer.ATTACK, tick):
+			_start_slash()
+		return
+
+	if _slash.is_recovering():
+		if _input_buffer.consume(InputBuffer.ATTACK, tick):
+			_queued_slash = true
+
+
+func _start_slash() -> void:
+	_slash.start(facing)
+
+
+func _update_slash_visual() -> void:
+	_slash_visual.visible = _slash.has_attack_box()
+
+
 func _update_facing(axis: float) -> void:
 	if axis == 0.0:
 		return
-	facing = 1 if axis > 0.0 else -1
+	var new_facing := 1 if axis > 0.0 else -1
+	# 挥砍中只有前摇前 2 帧能改朝向，其余阶段方向键不生效。
+	if not _slash.is_idle() and not _slash.turn(new_facing):
+		return
+	facing = new_facing
 	_visual.scale.x = facing
 
 
 func _update_horizontal(axis: float, delta: float) -> void:
+	var speed_cap := max_speed if _slash.is_idle() else attack_move_speed
 	var accel := acceleration if is_on_floor() else air_acceleration
 	var decel := deceleration if is_on_floor() else air_deceleration
+	# 挥砍期间把已有速度也直接压到上限：进攻首帧不能保留地面最高速度。
+	if not _slash.is_idle():
+		velocity.x = clampf(velocity.x, -speed_cap, speed_cap)
 	if axis != 0.0:
-		velocity.x = move_toward(velocity.x, axis * max_speed, accel * delta)
+		velocity.x = move_toward(velocity.x, axis * speed_cap, accel * delta)
 	else:
 		velocity.x = move_toward(velocity.x, 0.0, decel * delta)
 

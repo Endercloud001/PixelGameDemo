@@ -1,0 +1,180 @@
+class_name LongswordSlash
+extends RefCounted
+
+## 长剑挥砍的纯逻辑状态机：前摇 → 有效帧 → 后摇，按物理 tick 推进。
+##
+## 不依赖 Node、场景树与输入 API：每 tick 由调用方推进一次，阶段与阶段帧对外可读。
+## 一次挥砍共 17 tick（默认 4 + 5 + 8），开始挥砍的 tick 就是前摇第 1 帧。
+## 前摇前 2 帧是转向窗口，第 3 帧起朝向锁到挥砍结束。
+## 攻击框以玩家原点为基准、朝右为 Rect2(8,-12,32,24)；朝左时以锚点镜像。
+## 「已结算目标集合」在一次挥砍内保持不变，新的一剑开始（start）时清空。
+
+enum Phase { IDLE, ANTICIPATION, ACTIVE, RECOVERY }
+
+const DEFAULT_ANTICIPATION_TICKS := 4
+const DEFAULT_ACTIVE_TICKS := 5
+const DEFAULT_RECOVERY_TICKS := 8
+const DEFAULT_DAMAGE := 1
+const DEFAULT_ATTACK_BOX := Rect2(8.0, -12.0, 32.0, 24.0)
+const TURN_WINDOW_TICKS := 2
+
+var anticipation_ticks: int
+var active_ticks: int
+var recovery_ticks: int
+var damage: int
+var attack_box: Rect2
+
+var _phase: int = Phase.IDLE
+var _phase_frame: int = 0
+var _facing: int = 1
+var _resolved_targets: Array = []
+
+
+func _init(
+	anticipation: int = DEFAULT_ANTICIPATION_TICKS,
+	active: int = DEFAULT_ACTIVE_TICKS,
+	recovery: int = DEFAULT_RECOVERY_TICKS,
+	damage_value: int = DEFAULT_DAMAGE,
+	base_box: Rect2 = DEFAULT_ATTACK_BOX
+) -> void:
+	anticipation_ticks = maxi(anticipation, 1)
+	active_ticks = maxi(active, 1)
+	recovery_ticks = maxi(recovery, 1)
+	damage = damage_value
+	attack_box = base_box
+
+
+func total_ticks() -> int:
+	return anticipation_ticks + active_ticks + recovery_ticks
+
+
+func phase() -> int:
+	return _phase
+
+
+## 当前阶段内的第几帧，1 起；待机时为 0。
+func phase_frame() -> int:
+	return _phase_frame
+
+
+func facing() -> int:
+	return _facing
+
+
+func is_idle() -> bool:
+	return _phase == Phase.IDLE
+
+
+func is_anticipating() -> bool:
+	return _phase == Phase.ANTICIPATION
+
+
+func is_active() -> bool:
+	return _phase == Phase.ACTIVE
+
+
+func is_recovering() -> bool:
+	return _phase == Phase.RECOVERY
+
+
+## 开始一次新的挥砍；只有待机时接受。
+## 开始 tick 即前摇第 1 帧，并清空上一剑的已结算目标集合。
+func start(new_facing: int) -> bool:
+	if not is_idle():
+		return false
+	if new_facing != 0:
+		_facing = 1 if new_facing > 0 else -1
+	_phase = Phase.ANTICIPATION
+	_phase_frame = 1
+	_resolved_targets.clear()
+	return true
+
+
+## 推进一个物理 tick。待机时推进无效；后摇第 8 帧之后回到待机。
+func advance() -> void:
+	if is_idle():
+		return
+	_phase_frame += 1
+	if _phase_frame <= _phase_length(_phase):
+		return
+	_phase = _next_phase(_phase)
+	_phase_frame = 1 if _phase != Phase.IDLE else 0
+
+
+## 当前是否处于可改变挥砍朝向的窗口（前摇第 1、2 帧）。
+func can_turn() -> bool:
+	if _phase != Phase.ANTICIPATION:
+		return false
+	return _phase_frame <= mini(TURN_WINDOW_TICKS, anticipation_ticks)
+
+
+## 在转向窗口内改变朝向；窗口外返回 false 且不改变朝向。
+func turn(new_facing: int) -> bool:
+	if new_facing == 0 or not can_turn():
+		return false
+	_facing = 1 if new_facing > 0 else -1
+	return true
+
+
+## 本帧是否存在有效攻击框：只有有效帧有。
+func has_attack_box() -> bool:
+	return _phase == Phase.ACTIVE
+
+
+## 以玩家原点为基准的本地攻击框；调用方只在 has_attack_box() 为真时使用。
+func local_attack_box() -> Rect2:
+	if _facing >= 0:
+		return attack_box
+	return Rect2(
+		-attack_box.position.x - attack_box.size.x,
+		attack_box.position.y,
+		attack_box.size.x,
+		attack_box.size.y
+	)
+
+
+func is_target_resolved(target: Variant) -> bool:
+	return _resolved_targets.has(target)
+
+
+## 登记本次挥砍已结算的目标；同一目标重复登记返回 false。
+func register_resolved_target(target: Variant) -> bool:
+	if _resolved_targets.has(target):
+		return false
+	_resolved_targets.append(target)
+	return true
+
+
+func resolved_target_count() -> int:
+	return _resolved_targets.size()
+
+
+func clear_resolved_targets() -> void:
+	_resolved_targets.clear()
+
+
+## 回到待机并清空目标集合，供房间重置使用。
+func reset() -> void:
+	_phase = Phase.IDLE
+	_phase_frame = 0
+	_resolved_targets.clear()
+
+
+func _phase_length(phase_value: int) -> int:
+	match phase_value:
+		Phase.ANTICIPATION:
+			return anticipation_ticks
+		Phase.ACTIVE:
+			return active_ticks
+		Phase.RECOVERY:
+			return recovery_ticks
+	return 0
+
+
+func _next_phase(phase_value: int) -> int:
+	match phase_value:
+		Phase.ANTICIPATION:
+			return Phase.ACTIVE
+		Phase.ACTIVE:
+			return Phase.RECOVERY
+	return Phase.IDLE

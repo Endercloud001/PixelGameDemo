@@ -9,9 +9,14 @@ const JUMP_BINDINGS := {
 	"jump": [KEY_SPACE],
 }
 
+const ATTACK_BINDINGS := {
+	"attack": [KEY_J],
+}
+
 
 func after_test() -> void:
 	Input.action_release("jump")
+	Input.action_release("attack")
 
 
 func _physical_keys(action: String) -> Array[int]:
@@ -44,6 +49,45 @@ func test_jump_action_is_bound_to_space() -> void:
 			assert_bool(keys.has(key)).override_failure_message(
 				"%s 未绑定按键 %d" % [action, key]
 			).is_true()
+
+
+func test_attack_action_is_bound_to_j_and_the_left_mouse_button() -> void:
+	for action in ATTACK_BINDINGS:
+		assert_bool(InputMap.has_action(action)).override_failure_message(
+			"动作映射缺少 %s" % action
+		).is_true()
+		var keys := _physical_keys(action)
+		for key in ATTACK_BINDINGS[action]:
+			assert_bool(keys.has(key)).override_failure_message(
+				"%s 未绑定按键 %d" % [action, key]
+			).is_true()
+
+	var left_mouse_bound := false
+	for event in InputMap.action_get_events("attack"):
+		if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
+			left_mouse_bound = true
+	assert_bool(left_mouse_bound).override_failure_message(
+		"attack 未绑定鼠标左键"
+	).is_true()
+
+
+func test_device_source_reports_attack_pressed_edge_once_per_press() -> void:
+	Input.action_release("attack")
+	var source := DeviceInputSource.new()
+
+	var idle := source.poll(0)
+	assert_bool(idle.attack_pressed).is_false()
+
+	Input.action_press("attack")
+	var pressed := source.poll(1)
+	assert_bool(pressed.attack_pressed).is_true()
+
+	var still_held := source.poll(2)
+	assert_bool(still_held.attack_pressed).is_false()
+
+	Input.action_release("attack")
+	var released := source.poll(3)
+	assert_bool(released.attack_pressed).is_false()
 
 
 func test_device_source_reports_jump_held_and_pressed_edge_once_per_press() -> void:

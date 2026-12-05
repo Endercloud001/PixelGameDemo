@@ -108,12 +108,19 @@ func test_facing_follows_direction_and_reverses_both_ways() -> void:
 
 
 func test_wall_blocks_rightward_movement() -> void:
-	await _place_on_ground(280.0)
+	# 房间扩到 640 宽后，右墙中心在 636；玩家半宽 8、墙半宽 4，停在中心 624。
+	# 从 560 出发，前 40 帧只走了约 50 px（加速 4.67 px + 匀速），还够不到墙；
+	# 再走 50 帧才会被真实墙阻挡。旧票里「280 出发、90 帧到 304」的假设不再成立。
+	await _place_on_ground(560.0)
 	_drive(_repeat(1.0, 90))
-	await _advance(90)
 
+	await _advance(40)
+	assert_bool(_player.is_on_wall()).is_false()
+	assert_float(_player.position.x).is_less(624.0)
+
+	await _advance(50)
 	assert_bool(_player.is_on_wall()).is_true()
-	assert_float(_player.position.x).is_less_equal(304.5)
+	assert_float(_player.position.x).is_between(623.5, 624.5)
 
 
 func test_wall_blocks_leftward_movement() -> void:
@@ -122,7 +129,7 @@ func test_wall_blocks_leftward_movement() -> void:
 	await _advance(90)
 
 	assert_bool(_player.is_on_wall()).is_true()
-	assert_float(_player.position.x).is_greater_equal(15.5)
+	assert_float(_player.position.x).is_between(15.5, 16.5)
 
 
 func test_platform_supports_player_and_walking_off_it_falls() -> void:

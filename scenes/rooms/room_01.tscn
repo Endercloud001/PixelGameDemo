@@ -1,9 +1,10 @@
-[gd_scene load_steps=5 format=3]
+[gd_scene load_steps=6 format=3]
 
 [ext_resource type="PackedScene" path="res://scenes/actors/player.tscn" id="1_player"]
+[ext_resource type="Script" path="res://scripts/camera/follow_camera.gd" id="2_camera"]
 
 [sub_resource type="RectangleShape2D" id="RectangleShape2D_floor"]
-size = Vector2(320, 16)
+size = Vector2(640, 16)
 
 [sub_resource type="RectangleShape2D" id="RectangleShape2D_wall"]
 size = Vector2(8, 180)
@@ -14,17 +15,17 @@ size = Vector2(72, 6)
 [node name="Room01" type="Node2D"]
 
 [node name="Background" type="ColorRect" parent="."]
-offset_right = 320.0
+offset_right = 640.0
 offset_bottom = 180.0
 color = Color(0.094, 0.102, 0.141, 1)
 
 [node name="Floor" type="StaticBody2D" parent="."]
-position = Vector2(160, 172)
+position = Vector2(320, 172)
 
 [node name="Visual" type="ColorRect" parent="Floor"]
-offset_left = -160.0
+offset_left = -320.0
 offset_top = -8.0
-offset_right = 160.0
+offset_right = 320.0
 offset_bottom = 8.0
 color = Color(0.333, 0.365, 0.435, 1)
 
@@ -45,7 +46,7 @@ color = Color(0.263, 0.29, 0.353, 1)
 shape = SubResource("RectangleShape2D_wall")
 
 [node name="WallRight" type="StaticBody2D" parent="."]
-position = Vector2(316, 90)
+position = Vector2(636, 90)
 
 [node name="Visual" type="ColorRect" parent="WallRight"]
 offset_left = -4.0
@@ -75,3 +76,9 @@ position = Vector2(32, 150)
 
 [node name="Player" parent="." instance=ExtResource("1_player")]
 position = Vector2(32, 150)
+
+[node name="Camera" type="Camera2D" parent="."]
+position = Vector2(160, 90)
+process_physics_priority = 1
+script = ExtResource("2_camera")
+target_path = NodePath("../Player")

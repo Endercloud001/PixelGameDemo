@@ -46,6 +46,7 @@ const REQUIRED_RUNTIME_RESOURCES := [
 	"res://scripts/input/input_buffer.gd",
 	"res://scripts/input/input_source.gd",
 	"res://scripts/input/scripted_input_source.gd",
+	"res://BUILD_INFO.txt",
 ]
 
 ## 明确不应进入玩家产物的开发、测试与证据路径。
@@ -231,6 +232,24 @@ func _run_pack_checks() -> void:
 		str(_leaked_paths),
 		str(main_scene_ok),
 	])
+	_pack_ok = _verify_build_overlay() and _pack_ok
+
+
+func _verify_build_overlay() -> bool:
+	if not FileAccess.file_exists(HitboxOverlay.BUILD_INFO_PATH):
+		return false
+	var info := FileAccess.get_file_as_string(HitboxOverlay.BUILD_INFO_PATH)
+	print("SMOKE build_info_sha256=%s" % info.sha256_text())
+	var overlay := _room.get_node("HitboxOverlay") as HitboxOverlay
+	var label := overlay.get_node("BuildDetails/BuildLabel") as Label
+	var hidden_at_start := not label.visible
+	overlay.toggle()
+	var build_sha := info.get_slice("\n", 0).trim_prefix("BUILD_SHA=").left(12)
+	var visible_build := label.visible and not build_sha.is_empty() and label.text.begins_with("SHA " + build_sha)
+	overlay.toggle()
+	var passed := hidden_at_start and visible_build and not label.visible
+	print("SMOKE assert build_overlay=%s" % ("pass" if passed else "fail"))
+	return passed
 
 
 func _runtime_path_exists(path: String) -> bool:

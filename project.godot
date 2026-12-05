@@ -22,6 +22,10 @@ window/stretch/aspect="keep"
 window/stretch/scale_mode="integer"
 window/vsync/vsync_mode=1
 
+[editor_plugins]
+
+enabled=PackedStringArray("res://addons/build_info/plugin.cfg")
+
 [input]
 
 move_left={

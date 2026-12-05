@@ -1,6 +1,7 @@
 ﻿# 导出 Windows 构建（headless），产物为 build/windows/PixelGameDemo.exe。
 param(
-    [string]$Godot = "godot"
+    [string]$Godot = "godot",
+    [string]$OutputRelative = "build/windows/PixelGameDemo.exe"
 )
 
 # PowerShell 7.3+ 的原生命令错误由脚本按实际退出码处理。
@@ -17,6 +18,22 @@ function Write-Diagnostic([string]$Message) {
     Add-Content -LiteralPath $diagnostics -Value $Message -Encoding UTF8 -ErrorAction Continue
 }
 
+function Get-BuildSha {
+    $git = Get-Command -Name git -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($null -eq $git) { return "unknown" }
+
+    $gitRoot = & $git.Path rev-parse --show-toplevel 2>$null
+    if ($LASTEXITCODE -ne 0 -or -not $gitRoot) { return "unknown" }
+    if ([IO.Path]::GetFullPath($gitRoot) -ne $projectRoot) { return "unknown" }
+
+    $sha = & $git.Path rev-parse --verify HEAD 2>$null
+    if ($LASTEXITCODE -ne 0 -or $sha -notmatch '^[a-f0-9]{40}$') { return "unknown" }
+    $status = & $git.Path status --porcelain 2>$null
+    if ($LASTEXITCODE -ne 0) { return "unknown" }
+    if ($status) { return "$sha-dirty" }
+    return $sha
+}
+
 function Invoke-Godot([string]$Stage, [string[]]$Arguments, [ref]$ExitCode) {
     $command = ConvertTo-Json -InputObject (@($godotPath) + $Arguments) -Compress
     Write-Diagnostic "$Stage command=$command"
@@ -26,9 +43,9 @@ function Invoke-Godot([string]$Stage, [string[]]$Arguments, [ref]$ExitCode) {
     $ErrorActionPreference = 'Continue'
     try {
         if ($Stage -eq "version") {
-            $version = (& $godotPath @Arguments | Out-String).Trim()
-            if (-not $version) { $version = "unavailable" }
-            Write-Diagnostic "godot_version=$version"
+            $script:godotVersion = (& $godotPath @Arguments | Out-String).Trim()
+            if (-not $script:godotVersion) { $script:godotVersion = "unknown" }
+            Write-Diagnostic "godot_version=$script:godotVersion"
         } else {
             & $godotPath @Arguments | Write-Output
         }
@@ -60,19 +77,44 @@ if ($null -eq $godotCommand) {
 $godotPath = $godotCommand.Path
 Write-Diagnostic "godot_path=$godotPath"
 
-$outputRelative = "build/windows/PixelGameDemo.exe"
-$outputPath = Join-Path $projectRoot $outputRelative
+$outputPath = [IO.Path]::GetFullPath((Join-Path $projectRoot $OutputRelative))
+$buildRoot = (Join-Path $projectRoot 'build') + [IO.Path]::DirectorySeparatorChar
+if (-not $outputPath.StartsWith($buildRoot, [StringComparison]::OrdinalIgnoreCase) -or
+    [IO.Path]::GetFileName($outputPath) -ne 'PixelGameDemo.exe') {
+    Write-Diagnostic 'entry_exit=1 导出目标必须是项目 build/ 下的 PixelGameDemo.exe。'
+    exit 1
+}
+$outputDirectory = Split-Path -Parent $outputPath
 Write-Diagnostic "artifact=$outputPath"
 
 Push-Location -LiteralPath $projectRoot
 $godotExit = $null
+$script:godotVersion = "unknown"
+$previousBuildInfo = $env:PIXEL_GAME_BUILD_INFO
 try {
     Invoke-Godot "version" @("--version") ([ref]$godotExit)
-    New-Item -ItemType Directory -Force -Path (Split-Path -Parent $outputPath) -ErrorAction Stop | Out-Null
+    $sha = Get-BuildSha
+    $buildTime = [DateTime]::UtcNow.ToString("yyyy-MM-ddTHH:mm:ss'Z'", [Globalization.CultureInfo]::InvariantCulture)
+    $buildInfo = "BUILD_SHA=$sha`nBUILD_TIME=$buildTime`nGODOT_VERSION=$script:godotVersion`nPLATFORM=windows-x86_64`n"
+    $env:PIXEL_GAME_BUILD_INFO = $buildInfo
+    Write-Diagnostic "build_sha=$sha"
+    New-Item -ItemType Directory -Force -Path $outputDirectory -ErrorAction Stop | Out-Null
     Invoke-Godot "export" @(
-        "--headless", "--path", ".", "--export-release", "Windows Desktop", $outputRelative
+        "--headless", "--path", ".", "--export-release", "Windows Desktop", $OutputRelative
     ) ([ref]$godotExit)
+    if ($godotExit -eq 0) {
+        if (-not (Test-Path -LiteralPath $outputPath -PathType Leaf)) {
+            throw "找不到导出产物 $outputPath。"
+        }
+        $buildInfoPath = Join-Path $outputDirectory 'BUILD_INFO.txt'
+        [IO.File]::WriteAllText($buildInfoPath, $buildInfo, [Text.UTF8Encoding]::new($false))
+        Write-Diagnostic "build_info=$buildInfoPath"
+    }
+} catch {
+    Write-Diagnostic "entry_exit=1 导出失败。$($_.Exception.Message)"
+    exit 1
 } finally {
+    $env:PIXEL_GAME_BUILD_INFO = $previousBuildInfo
     Pop-Location
 }
 

@@ -29,6 +29,7 @@ if ($args -contains '--export-release') {
     if ($args[4] -ne 'Windows Desktop' -or $args[5] -ne 'build/windows/PixelGameDemo.exe' -or
         -not (Test-Path -LiteralPath 'build/windows' -PathType Container)) { exit 91 }
     if ($env:PIXEL_ENTRY_CASE -eq 'export-failure') { exit 43 }
+    Set-Content -LiteralPath $args[5] -Value 'fixture' -Encoding ASCII
     exit 0
 }
 if ($env:PIXEL_ENTRY_CASE -eq 'test-failure') { exit 100 }
@@ -128,7 +129,7 @@ try {
     foreach ($case in 'missing-report', 'invalid-xml', 'zero', 'wrong-root', 'wrong-count', 'no-testcase', 'history') {
         Check-Entry 'run_tests' $case 1 @('test native_exit=0', 'JUnit 校验失败')
     }
-    Check-Entry 'export_windows' 'valid' 0 @('export command=', 'export native_exit=0', 'artifact=')
+    Check-Entry 'export_windows' 'valid' 0 @('export command=', 'export native_exit=0', 'artifact=', 'build_info=')
     Check-Entry 'export_windows' 'export-failure' 43 @('export native_exit=43')
     Check-Entry 'export_windows' 'missing-godot' 127 @('godot_path=unavailable', 'godot_version=unavailable')
 } finally {

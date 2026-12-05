@@ -69,7 +69,7 @@ powershell -ExecutionPolicy Bypass -File scripts/export_windows.ps1
 
 Godot 不在 PATH 时用 `-Godot <Godot 可执行文件路径>` 指定。
 
-产物是单个 `PixelGameDemo.exe`（PCK 内嵌），双击即进入 `room_01`，无需额外参数或资源目录。预设见 `export_presets.cfg`；`addons/`、`tests/`、`reports/`、`docs/` 不进入产物，`scripts/` 下的运行时 GDScript 正常打包，`build/` 已被忽略。
+双击 `PixelGameDemo.exe` 即进入 `room_01`。PCK 内嵌在 EXE 中，旁置 `BUILD_INFO.txt` 供试玩前核对完整 Git SHA、UTC 构建时间、Godot 版本和平台。按 F2 可查看包内记录与判定框。预设见 `export_presets.cfg`。`addons/`、`tests/`、`reports/`、`docs/` 不进入产物，运行时 GDScript 随包导出，`build/` 已被忽略。
 
 实测（Godot 4.3.stable、官方默认模板、含 Player 运行时资源）：`84,255,856` 字节（约 80.4 MiB），超过垂直切片 30 MB 预算。原因见 ADR-0001：官方默认 export template 本身约 90 MB，压到预算需要自编译精简模板；本票只记录实测，不做模板裁剪。
 

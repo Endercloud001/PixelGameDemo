@@ -91,9 +91,9 @@
 4. 构建 PC 版与 Android/Web 版各一次，确认能在手机上运行。
 
 子代理分配：
-- 独立的 ticket 可用 `subagent-driven-development` 并行实现，实现类子代理用 Sonnet；
+- 独立的 ticket 可用 `subagent-driven-development` 并行实现，实现类子代理用 Sonnet 或 GPT 6.2-Sol 等；
 - 涉及架构或手感参数设计的决策留在主代理（Opus）处理；
-- 简单的文件整理、格式化可交给 Haiku。
+- 简单的文件整理、格式化可交给 Haiku 或 DeepSeek 等。
 
 ### 步骤 7：验证与收尾
 

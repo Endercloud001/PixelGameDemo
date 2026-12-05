@@ -43,3 +43,17 @@
   退出码：`0` 全部通过，`100` 有失败或错误，`101` 有孤儿节点警告。JUnit 报告写在 `reports/report<NN>/results.xml`（`reports/` 已被忽略）。
 
 - **gdUnit4 编辑器插件默认关闭**：启用后 Godot 4.3 在 `--headless --import` 退出时会段错误（导入本身已完成）。命令行测试不依赖该插件；需要在编辑器里用 gdUnit4 面板时，在「项目设置 → 插件」手动勾选即可。
+
+### 导出 Windows 构建
+
+前置：安装与 Godot **4.3.stable** 匹配的官方导出模板（编辑器菜单「编辑器 → 管理导出模板」，或把 `Godot_v4.3-stable_export_templates.tpz` 解压到 `%APPDATA%\Godot\export_templates\4.3.stable\`）。
+
+一条命令完成导入与导出，新检出的目录可直接运行：
+
+```powershell
+godot --headless --path . --export-release "Windows Desktop" build/windows/PixelGameDemo.exe
+```
+
+产物是单个 `PixelGameDemo.exe`（PCK 内嵌），双击即进入 `room_01`，无需额外参数或资源目录。预设见 `export_presets.cfg`；`addons/`、`tests/`、`reports/`、`docs/` 不进入产物，`build/` 已被忽略。
+
+实测（Godot 4.3.stable、官方默认模板）：`84,247,664` 字节（约 80.3 MiB），超过垂直切片 30 MB 预算。原因见 ADR-0001：官方默认 export template 本身约 90 MB，压到预算需要自编译精简模板；本票只记录实测，不做模板裁剪。

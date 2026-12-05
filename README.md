@@ -44,6 +44,18 @@
 
 - **gdUnit4 编辑器插件默认关闭**：启用后 Godot 4.3 在 `--headless --import` 退出时会段错误（导入本身已完成）。命令行测试不依赖该插件；需要在编辑器里用 gdUnit4 面板时，在「项目设置 → 插件」手动勾选即可。
 
+### 攻击命中演示
+
+从默认房间与默认出生点跑一遍脚本输入演示：移动、跳跃、三次独立挥砍，敌人受击闪白与击退硬直，最后灰度淡出退场。
+
+```powershell
+# 无窗口：只输出确定性数值证据（命中事件、shader 参数、死亡淡出进度）
+godot --headless --path . res://scenes/demo/attack_hit_demo.tscn --fixed-fps 60
+
+# 有窗口：额外把关键帧截图写到 reports/demo_shots/
+godot --path . res://scenes/demo/attack_hit_demo.tscn --fixed-fps 60
+```
+
 ### 导出 Windows 构建
 
 前置：安装与 Godot **4.3.stable** 匹配的官方导出模板（编辑器菜单「编辑器 → 管理导出模板」，或把 `Godot_v4.3-stable_export_templates.tpz` 解压到 `%APPDATA%\Godot\export_templates\4.3.stable\`）。

@@ -1,0 +1,39 @@
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/ui/health_hud.gd" id="1_health_hud"]
+
+[node name="HealthHud" type="CanvasLayer"]
+script = ExtResource("1_health_hud")
+
+[node name="Lives" type="Control" parent="."]
+layout_mode = 3
+anchors_preset = 0
+offset_left = 8.0
+offset_top = 8.0
+offset_right = 32.0
+offset_bottom = 15.0
+mouse_filter = 2
+
+[node name="Block1" type="ColorRect" parent="Lives"]
+layout_mode = 0
+offset_left = 0.0
+offset_top = 0.0
+offset_right = 7.0
+offset_bottom = 7.0
+color = Color(0.86, 0.27, 0.32, 1)
+
+[node name="Block2" type="ColorRect" parent="Lives"]
+layout_mode = 0
+offset_left = 9.0
+offset_top = 0.0
+offset_right = 16.0
+offset_bottom = 7.0
+color = Color(0.86, 0.27, 0.32, 1)
+
+[node name="Block3" type="ColorRect" parent="Lives"]
+layout_mode = 0
+offset_left = 18.0
+offset_top = 0.0
+offset_right = 25.0
+offset_bottom = 7.0
+color = Color(0.86, 0.27, 0.32, 1)

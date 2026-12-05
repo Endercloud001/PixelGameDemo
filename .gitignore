@@ -25,6 +25,7 @@ Thumbs.db
 desktop.ini
 .vscode/
 .idea/
+/.orca/
 
 # 临时文件
 *.tmp

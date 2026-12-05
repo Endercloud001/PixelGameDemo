@@ -77,7 +77,18 @@ Godot 不在 PATH 时用 `-Godot <Godot 可执行文件路径>` 指定。
 
 工作流 `.github/workflows/ci.yml` 在 `windows-2022` 上提供两个具名检查，每个作业都独立检出代码并检查 `.godot`、`build`、`reports` 尚未生成。
 
-- **Clean checkout tests**：调用 `scripts/run_tests.ps1`，并断言产生非空 JUnit。
+- **Clean checkout tests**：先校验派发入口，再调用 `scripts/run_tests.ps1` 并断言产生非空 JUnit。
 - **Windows export gameplay smoke**：先做资源导入，再调用 `scripts/smoke_windows_export.ps1` 执行导出玩法与包内资源断言。
 
 工具链从 [Godot 官方 4.3-stable 发布页](https://github.com/godotengine/godot-builds/releases/tag/4.3-stable) 下载，按脚本中固定的官方 SHA-512 校验。导出作业将 Windows release 模板安装到编辑器的自包含目录。两项检查都通过绝对路径调用 Godot，JUnit 和证据日志保留 7 天，工作流权限仅为 `contents: read`。
+
+### 派发校验
+
+在仓库根目录使用 Python 3.10 或更新版本。Claude 通过项目 hook 校验自定义 Agent 的显式模型和推理强度。Orca 支持模型与推理强度选择的 worker 通过同一校验启动，`--` 后原样传入 Orca 参数。
+
+```text
+python -B scripts/hooks/dispatch_worker.py --agent codex --model gpt-6.2-sol --effort medium -- --task <task_id> --worktree current
+python -B -m unittest discover -s scripts/hooks -v
+```
+
+本地可用 `git config --local core.hooksPath .githooks` 启用提交前检查。已有自定义 hooksPath 的检出应把上面的测试命令加入现有 pre-commit。CI 会运行同一测试命令，即使检出未启用本地 Git hook。

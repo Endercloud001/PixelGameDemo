@@ -1,7 +1,7 @@
 class_name HitboxOverlay
 extends Node2D
 
-## 命中框叠加显示：只画玩家的受击框与有效帧攻击框。
+## 命中框叠加显示，同时在屏幕角落显示构建标识。
 ##
 ## F2（独立调试动作 toggle_hitbox_overlay）切换，默认关闭。
 ## 关闭时整个节点不跑 _physics_process，因此不会逐帧重绘。
@@ -11,6 +11,7 @@ extends Node2D
 ## 两种矩形都来自 Player 的整像素视觉锚点，因此与占位色块对齐。
 
 const TOGGLE_ACTION := "toggle_hitbox_overlay"
+const BUILD_INFO_PATH := "res://BUILD_INFO.txt"
 const HURTBOX_COLOR := Color(0.2, 0.9, 1.0, 1.0)
 const ATTACKBOX_COLOR := Color(1.0, 0.45, 0.1, 1.0)
 
@@ -20,6 +21,7 @@ var _player: Player
 var _enabled := false
 var _hurt_box := Rect2()
 var _attack_box := Rect2()
+@onready var _build_label := get_node_or_null("BuildDetails/BuildLabel") as Label
 
 
 func _ready() -> void:
@@ -36,6 +38,10 @@ func set_enabled(value: bool) -> void:
 		return
 	_enabled = value
 	set_physics_process(_enabled)
+	if _build_label != null:
+		if _enabled and _build_label.text.is_empty():
+			_build_label.text = _read_build_label()
+		_build_label.visible = _enabled
 	if _enabled:
 		_refresh_boxes()
 	else:
@@ -75,6 +81,25 @@ func _refresh_boxes() -> void:
 		return
 	_hurt_box = _player.get_hurt_box()
 	_attack_box = _player.get_attack_box()
+
+
+func _read_build_label() -> String:
+	var fields := {}
+	if FileAccess.file_exists(BUILD_INFO_PATH):
+		for line in FileAccess.get_file_as_string(BUILD_INFO_PATH).split("\n", false):
+			var pair := line.split("=", true, 1)
+			if pair.size() == 2 and not pair[1].strip_edges().is_empty():
+				fields[pair[0]] = pair[1].strip_edges()
+	var sha: String = fields.get("BUILD_SHA", "unknown")
+	var display_sha := sha.left(12)
+	if sha.ends_with("-dirty"):
+		display_sha += "-dirty"
+	return "SHA %s\nGodot %s\n%s  %s" % [
+		display_sha,
+		fields.get("GODOT_VERSION", "unknown"),
+		fields.get("PLATFORM", "unknown"),
+		fields.get("BUILD_TIME", "unknown"),
+	]
 
 
 func _draw() -> void:

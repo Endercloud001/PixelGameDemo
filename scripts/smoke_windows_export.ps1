@@ -36,6 +36,7 @@ $exportLog = Join-Path $evidenceDir "export.log"
 $exportErrLog = Join-Path $evidenceDir "export.stderr.log"
 $summaryPath = Join-Path $evidenceDir "summary.txt"
 $exePath = Join-Path $exportDir "PixelGameDemo.exe"
+$buildInfoPath = Join-Path $exportDir "BUILD_INFO.txt"
 $exportRelative = "build/p0-windows-smoke/$RunId/export/PixelGameDemo.exe"
 
 $script:lastStdout = ""
@@ -181,19 +182,22 @@ if (-not $versionRun.TimedOut) {
 }
 
 $commandsLog = Join-Path $evidenceDir "commands.txt"
+$shellName = if ($PSVersionTable.PSEdition -eq 'Desktop') { 'powershell.exe' } else { 'pwsh.exe' }
+$shellPath = Join-Path $PSHOME $shellName
 @(
     "project_root=$projectRoot",
     "godot=$godotSource",
     "godot_version=$godotVersion",
-    "export: '$godotSource' --headless --path . --export-release 'Windows Desktop' '$exportRelative' (cwd=$projectRoot)",
+    "export: '$shellPath' -NoProfile -ExecutionPolicy Bypass -File scripts/export_windows.ps1 -Godot '$godotSource' -OutputRelative '$exportRelative' (cwd=$projectRoot)",
     "normal: '$exePath' --headless --quit-after 60 (cwd=$exportDir)",
     "smoke:  '$exePath' --headless --fixed-fps 60 res://scenes/demo/attack_hit_demo.tscn (cwd=$exportDir)"
 ) | Set-Content -LiteralPath $commandsLog -Encoding UTF8
 
 # 1) 隔离导出。相对输出路径统一用 /，避免 Godot 在含空格路径下把 \ 当成转义。
 try {
-    $exportRun = Invoke-DotNetProcess $godotSource @(
-        "--headless", "--path", ".", "--export-release", "Windows Desktop", $exportRelative
+    $exportRun = Invoke-DotNetProcess $shellPath @(
+        "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "scripts/export_windows.ps1",
+        "-Godot", $godotSource, "-OutputRelative", $exportRelative
     ) $projectRoot $exportLog $exportErrLog 600
 } catch {
     Fail "无法启动 Godot 导出：$_"
@@ -207,7 +211,7 @@ if ($exportExit -ne 0) {
     Fail "Godot 导出失败（exit $exportExit）"
 }
 
-# 2) 产物检查：EXE 存在、非空，导出目录只有 EXE（无源码树、无独立 PCK）。
+# 2) 产物检查：EXE 和标识齐全，导出目录无源码树或独立 PCK。
 if (-not (Test-Path -LiteralPath $exePath -PathType Leaf)) {
     Fail "缺少导出产物：$exePath"
 }
@@ -215,9 +219,14 @@ $exeItem = Get-Item -LiteralPath $exePath
 if ($exeItem.Length -lt 1MB) {
     Fail "导出产物过小：$($exeItem.Length) 字节"
 }
-$foreign = @(Get-ChildItem -LiteralPath $exportDir -Force | Where-Object { $_.Name -ne "PixelGameDemo.exe" })
+if (-not (Test-Path -LiteralPath $buildInfoPath -PathType Leaf)) {
+    Fail "缺少 BUILD_INFO.txt"
+}
+$foreign = @(Get-ChildItem -LiteralPath $exportDir -Force | Where-Object {
+    $_.Name -notin @("PixelGameDemo.exe", "BUILD_INFO.txt")
+})
 if ($foreign.Count -gt 0) {
-    Fail ("导出目录不是单一 EXE，发现：" + (($foreign | ForEach-Object { $_.Name }) -join ", "))
+    Fail ("导出目录含多余文件：" + (($foreign | ForEach-Object { $_.Name }) -join ", "))
 }
 
 $presetText = Get-Content -LiteralPath (Join-Path $projectRoot "export_presets.cfg") -Raw
@@ -254,6 +263,11 @@ if ($smoke.ExitCode -ne 0) {
 }
 
 $text = $smoke.StdOut
+$buildInfoHash = (Get-FileHash -Algorithm SHA256 -LiteralPath $buildInfoPath).Hash.ToLowerInvariant()
+if ($text -notmatch "(?m)^SMOKE build_info_sha256=$buildInfoHash\s*$" -or
+    $text -notmatch '(?m)^SMOKE assert build_overlay=pass\s*$') {
+    Fail "包内构建标识、F2 叠加层或随包文件不一致"
+}
 if ($text -match '(?m)^SMOKE FAIL') {
     Fail "游戏内断言失败（见 gameplay_smoke.stdout.log）"
 }
@@ -307,6 +321,7 @@ $exeHash = (Get-FileHash -Algorithm SHA256 -LiteralPath $exePath).Hash
     "exe=$exePath",
     "exe_bytes=$($exeItem.Length)",
     "exe_sha256=$exeHash",
+    "build_info_sha256=$buildInfoHash",
     "export_exit=$exportExit",
     "normal_launch_exit=$($normal.ExitCode)",
     "gameplay_smoke_exit=$($smoke.ExitCode)",

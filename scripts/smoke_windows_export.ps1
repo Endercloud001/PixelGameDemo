@@ -1,0 +1,323 @@
+﻿# P0 Windows 导出玩法烟测（本地、隔离）：
+#   1. 用 "Windows Desktop" 预设把当前工作树导出到 build/p0-windows-smoke/<run-id>/export/；
+#   2. 只在该导出目录里启动 EXE，确认没有源码目录可回退，玩法来自内嵌 PCK；
+#   3. 复用 res://scenes/demo/attack_hit_demo.tscn，断言玩家横向移动、近战真实命中、
+#      必需运行时资源在包内且 tests/、reports/ 等开发路径未打包；
+#   4. 原始 stdout/stderr、导出日志、汇总都写到同目录 evidence/。
+#
+# 退出码：0 全部通过；1 产物/执行/证据/断言失败；127 找不到 Godot。
+# 本脚本不改 scripts/run_tests.ps1、scripts/export_windows.ps1，也不写 build/windows/。
+#
+# 用法：
+#   powershell -ExecutionPolicy Bypass -File scripts/smoke_windows_export.ps1 -Godot <godot.exe>
+#   pwsh -File scripts/smoke_windows_export.ps1 -Godot <godot.exe> -RunId my-run
+param(
+    [string]$Godot = "godot",
+    [string]$RunId = "",
+    [int]$TimeoutSeconds = 120
+)
+
+$ErrorActionPreference = "Stop"
+$PSNativeCommandUseErrorActionPreference = $false
+
+$projectRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
+if ([string]::IsNullOrWhiteSpace($RunId)) {
+    $RunId = Get-Date -Format "yyyyMMdd-HHmmss"
+}
+# 目录名不带空格/特殊字符，避免命令行参数被拆开。
+$RunId = $RunId -replace '[^A-Za-z0-9._-]', '-'
+if ([string]::IsNullOrWhiteSpace($RunId)) {
+    $RunId = "run"
+}
+$runRoot = Join-Path (Join-Path $projectRoot "build\p0-windows-smoke") $RunId
+$exportDir = Join-Path $runRoot "export"
+$evidenceDir = Join-Path $runRoot "evidence"
+$exportLog = Join-Path $evidenceDir "export.log"
+$exportErrLog = Join-Path $evidenceDir "export.stderr.log"
+$summaryPath = Join-Path $evidenceDir "summary.txt"
+$exePath = Join-Path $exportDir "PixelGameDemo.exe"
+$exportRelative = "build/p0-windows-smoke/$RunId/export/PixelGameDemo.exe"
+
+$script:lastStdout = ""
+$script:lastStderr = ""
+
+function Fail([string]$message) {
+    Write-Host ""
+    Write-Host "SMOKE RUN FAIL: $message" -ForegroundColor Red
+    Write-Host "  evidence dir: $evidenceDir"
+    if (Test-Path -LiteralPath $exportLog) {
+        Write-Host "  --- export.log tail ---"
+        Get-Content -LiteralPath $exportLog -Tail 15
+    }
+    if (Test-Path -LiteralPath $exportErrLog) {
+        $exportErrText = Get-Content -LiteralPath $exportErrLog -Raw
+        if (-not [string]::IsNullOrWhiteSpace($exportErrText)) {
+            Write-Host "  --- export.stderr.log tail ---"
+            Get-Content -LiteralPath $exportErrLog -Tail 15
+        }
+    }
+    if ($script:lastStdout -and (Test-Path -LiteralPath $script:lastStdout)) {
+        Write-Host "  --- last stdout tail ---"
+        Get-Content -LiteralPath $script:lastStdout -Tail 25
+    }
+    if ($script:lastStderr -and (Test-Path -LiteralPath $script:lastStderr)) {
+        $errText = Get-Content -LiteralPath $script:lastStderr -Raw
+        if (-not [string]::IsNullOrWhiteSpace($errText)) {
+            Write-Host "  --- last stderr tail ---"
+            Get-Content -LiteralPath $script:lastStderr -Tail 25
+        }
+    }
+    exit 1
+}
+
+# 只允许清理/写入本项目 build/p0-windows-smoke/ 下的目录，避免误删。
+$runRootFull = [System.IO.Path]::GetFullPath($runRoot).TrimEnd('\')
+$allowedRoot = [System.IO.Path]::GetFullPath(
+    (Join-Path $projectRoot "build\p0-windows-smoke")
+).TrimEnd('\')
+if (-not $runRootFull.StartsWith($allowedRoot + '\', [System.StringComparison]::OrdinalIgnoreCase)) {
+    Write-Host "拒绝写入非烟测目录：$runRootFull" -ForegroundColor Red
+    exit 1
+}
+if (Test-Path -LiteralPath $runRoot) {
+    Remove-Item -LiteralPath $runRoot -Recurse -Force
+}
+New-Item -ItemType Directory -Force -Path $exportDir, $evidenceDir | Out-Null
+
+# 定位 Godot：-Godot 参数 > GODOT 环境变量 > PATH。
+$godotSource = $null
+$godotCommand = Get-Command $Godot -ErrorAction SilentlyContinue
+if ($null -ne $godotCommand) {
+    $godotSource = $godotCommand.Source
+} elseif ($Godot -eq "godot" -and $env:GODOT -and (Test-Path -LiteralPath $env:GODOT)) {
+    $godotSource = (Resolve-Path -LiteralPath $env:GODOT).Path
+} elseif (Test-Path -LiteralPath $Godot) {
+    $godotSource = (Resolve-Path -LiteralPath $Godot).Path
+}
+if ([string]::IsNullOrWhiteSpace($godotSource)) {
+    Write-Host "无法启动 Godot：'$Godot' 不存在或不在 PATH 中，未执行烟测。" -ForegroundColor Red
+    exit 127
+}
+
+# 统一用 .NET Process 启动：不经过 PowerShell 的原生命令错误流，
+# 因此在 Windows PowerShell 5.1 和 pwsh 7 上都能稳定拿到退出码与完整输出。
+# .NET 的 Arguments 是单个字符串，带空格的参数（如预设名）必须自己加引号。
+function Quote-ProcessArgument([string]$value) {
+    if ($value -match '[\s"]') {
+        return '"' + ($value -replace '"', '\"') + '"'
+    }
+    return $value
+}
+
+function Invoke-DotNetProcess(
+    [string]$fileName,
+    [string[]]$arguments,
+    [string]$workingDirectory,
+    [string]$stdoutPath,
+    [string]$stderrPath,
+    [int]$timeoutSeconds
+) {
+    $startInfo = New-Object System.Diagnostics.ProcessStartInfo
+    $startInfo.FileName = $fileName
+    $startInfo.Arguments = (($arguments | ForEach-Object { Quote-ProcessArgument $_ }) -join " ")
+    $startInfo.WorkingDirectory = $workingDirectory
+    $startInfo.UseShellExecute = $false
+    $startInfo.RedirectStandardOutput = $true
+    $startInfo.RedirectStandardError = $true
+    $startInfo.CreateNoWindow = $true
+    try {
+        $startInfo.StandardOutputEncoding = [System.Text.Encoding]::UTF8
+        $startInfo.StandardErrorEncoding = [System.Text.Encoding]::UTF8
+    } catch {
+        # 老 .NET 没有这两个属性时退回系统默认编码。
+    }
+
+    $process = New-Object System.Diagnostics.Process
+    $process.StartInfo = $startInfo
+    if (-not $process.Start()) {
+        throw "无法启动进程：$fileName"
+    }
+    $stdoutTask = $process.StandardOutput.ReadToEndAsync()
+    $stderrTask = $process.StandardError.ReadToEndAsync()
+    $timedOut = -not $process.WaitForExit($timeoutSeconds * 1000)
+    if ($timedOut) {
+        try { $process.Kill() } catch { }
+        $process.WaitForExit()
+    }
+
+    $stdout = ""
+    $stderr = ""
+    try { $stdout = $stdoutTask.Result } catch { $stdout = "" }
+    try { $stderr = $stderrTask.Result } catch { $stderr = "" }
+    $exitCode = -1
+    if (-not $timedOut) {
+        $exitCode = $process.ExitCode
+    }
+    $process.Dispose()
+
+    Set-Content -LiteralPath $stdoutPath -Value $stdout -Encoding UTF8
+    Set-Content -LiteralPath $stderrPath -Value $stderr -Encoding UTF8
+    $script:lastStdout = $stdoutPath
+    $script:lastStderr = $stderrPath
+    return [pscustomobject]@{
+        ExitCode = $exitCode
+        TimedOut = $timedOut
+        StdOut = $stdout
+        StdErr = $stderr
+        StdOutPath = $stdoutPath
+        StdErrPath = $stderrPath
+    }
+}
+
+$versionRun = Invoke-DotNetProcess $godotSource @("--version") $projectRoot `
+    (Join-Path $evidenceDir "version.stdout.log") (Join-Path $evidenceDir "version.stderr.log") 30
+$godotVersion = ""
+if (-not $versionRun.TimedOut) {
+    $godotVersion = $versionRun.StdOut.Trim()
+}
+
+$commandsLog = Join-Path $evidenceDir "commands.txt"
+@(
+    "project_root=$projectRoot",
+    "godot=$godotSource",
+    "godot_version=$godotVersion",
+    "export: '$godotSource' --headless --path . --export-release 'Windows Desktop' '$exportRelative' (cwd=$projectRoot)",
+    "normal: '$exePath' --headless --quit-after 60 (cwd=$exportDir)",
+    "smoke:  '$exePath' --headless --fixed-fps 60 res://scenes/demo/attack_hit_demo.tscn (cwd=$exportDir)"
+) | Set-Content -LiteralPath $commandsLog -Encoding UTF8
+
+# 1) 隔离导出。相对输出路径统一用 /，避免 Godot 在含空格路径下把 \ 当成转义。
+try {
+    $exportRun = Invoke-DotNetProcess $godotSource @(
+        "--headless", "--path", ".", "--export-release", "Windows Desktop", $exportRelative
+    ) $projectRoot $exportLog $exportErrLog 600
+} catch {
+    Fail "无法启动 Godot 导出：$_"
+}
+if ($exportRun.TimedOut) {
+    Fail "Godot 导出超时（> 600 秒）"
+}
+$exportExit = $exportRun.ExitCode
+Add-Content -LiteralPath $commandsLog -Value "export_exit=$exportExit" -Encoding UTF8
+if ($exportExit -ne 0) {
+    Fail "Godot 导出失败（exit $exportExit）"
+}
+
+# 2) 产物检查：EXE 存在、非空，导出目录只有 EXE（无源码树、无独立 PCK）。
+if (-not (Test-Path -LiteralPath $exePath -PathType Leaf)) {
+    Fail "缺少导出产物：$exePath"
+}
+$exeItem = Get-Item -LiteralPath $exePath
+if ($exeItem.Length -lt 1MB) {
+    Fail "导出产物过小：$($exeItem.Length) 字节"
+}
+$foreign = @(Get-ChildItem -LiteralPath $exportDir -Force | Where-Object { $_.Name -ne "PixelGameDemo.exe" })
+if ($foreign.Count -gt 0) {
+    Fail ("导出目录不是单一 EXE，发现：" + (($foreign | ForEach-Object { $_.Name }) -join ", "))
+}
+
+$presetText = Get-Content -LiteralPath (Join-Path $projectRoot "export_presets.cfg") -Raw
+if ($presetText -notmatch '(?m)^binary_format/embed_pck=true\s*$') {
+    Fail "Windows Desktop 预设未启用内嵌 PCK（binary_format/embed_pck）"
+}
+if ($presetText -notmatch 'tests/\*' -or $presetText -notmatch 'reports/\*') {
+    Fail "Windows Desktop 预设未排除 tests/ 或 reports/"
+}
+
+# 3) 在导出目录里启动，防止从 cwd 误读源码 project.godot。
+$normal = Invoke-DotNetProcess $exePath @("--headless", "--quit-after", "60") $exportDir `
+    (Join-Path $evidenceDir "normal_launch.stdout.log") `
+    (Join-Path $evidenceDir "normal_launch.stderr.log") $TimeoutSeconds
+if ($normal.TimedOut) {
+    Fail "正常启动探测超时"
+}
+if ($normal.ExitCode -ne 0) {
+    Fail "正常启动探测退出码 $($normal.ExitCode)（应为 0）"
+}
+if (($normal.StdOut + "`n" + $normal.StdErr) -match 'SCRIPT ERROR') {
+    Fail "正常启动探测出现 SCRIPT ERROR"
+}
+
+$smoke = Invoke-DotNetProcess $exePath @(
+    "--headless", "--fixed-fps", "60", "res://scenes/demo/attack_hit_demo.tscn"
+) $exportDir (Join-Path $evidenceDir "gameplay_smoke.stdout.log") `
+    (Join-Path $evidenceDir "gameplay_smoke.stderr.log") $TimeoutSeconds
+if ($smoke.TimedOut) {
+    Fail "玩法烟测超时（> $TimeoutSeconds 秒）"
+}
+if ($smoke.ExitCode -ne 0) {
+    Fail "玩法烟测进程退出码 $($smoke.ExitCode)（应为 0）"
+}
+
+$text = $smoke.StdOut
+if ($text -match '(?m)^SMOKE FAIL') {
+    Fail "游戏内断言失败（见 gameplay_smoke.stdout.log）"
+}
+if ($text -notmatch '(?m)^SMOKE runtime exported=true') {
+    Fail "烟测不是从导出版 EXE 启动（缺少 SMOKE runtime exported=true）"
+}
+
+$moveMatch = [regex]::Match($text, '(?m)^SMOKE assert move=pass delta_x=([0-9]+(?:\.[0-9]+)?)\b')
+if (-not $moveMatch.Success) {
+    Fail "缺少横向移动证据（SMOKE assert move=pass）"
+}
+$moveDelta = [double]$moveMatch.Groups[1].Value
+if ($moveDelta -lt 64.0) {
+    Fail "玩家横向移动不足：delta_x=$moveDelta（阈值 64）"
+}
+
+$meleeMatch = [regex]::Match(
+    $text, '(?m)^SMOKE assert melee=pass hits=(\d+) enemy_health=(\d+)->(\d+)'
+)
+if (-not $meleeMatch.Success) {
+    Fail "缺少近战命中证据（SMOKE assert melee=pass）"
+}
+$meleeHits = [int]$meleeMatch.Groups[1].Value
+$healthBefore = [int]$meleeMatch.Groups[2].Value
+$healthAfter = [int]$meleeMatch.Groups[3].Value
+if ($meleeHits -lt 1 -or $healthAfter -ge $healthBefore) {
+    Fail "近战未造成真实伤害：hits=$meleeHits health=$healthBefore->$healthAfter"
+}
+
+$packMatch = [regex]::Match(
+    $text,
+    '(?m)^SMOKE assert pack=pass required=(\d+) excluded=(\d+) missing=\[\] leaked=\[\] main_scene_ok=true'
+)
+if (-not $packMatch.Success) {
+    Fail "包内资源断言未通过（缺少 pack=pass / missing=[] / leaked=[] / main_scene_ok=true）"
+}
+if ($text -notmatch '(?m)^SMOKE PASS\s*$') {
+    Fail "缺少 SMOKE PASS"
+}
+if ($text -notmatch '(?m)^DEMO PASS\s*$') {
+    Fail "缺少 DEMO PASS（三次独立命中未全部发生）"
+}
+
+$exeHash = (Get-FileHash -Algorithm SHA256 -LiteralPath $exePath).Hash
+@(
+    "P0 Windows export gameplay smoke",
+    "run_id=$RunId",
+    "project_root=$projectRoot",
+    "godot=$godotSource",
+    "godot_version=$godotVersion",
+    "exe=$exePath",
+    "exe_bytes=$($exeItem.Length)",
+    "exe_sha256=$exeHash",
+    "export_exit=$exportExit",
+    "normal_launch_exit=$($normal.ExitCode)",
+    "gameplay_smoke_exit=$($smoke.ExitCode)",
+    "move_delta_x=$moveDelta",
+    "melee_hits=$meleeHits",
+    "enemy_health=$healthBefore->$healthAfter",
+    "pack_required=$($packMatch.Groups[1].Value)",
+    "pack_excluded=$($packMatch.Groups[2].Value)",
+    "verdict=PASS"
+) | Set-Content -LiteralPath $summaryPath -Encoding UTF8
+
+Write-Host ""
+Write-Host "SMOKE RUN PASS" -ForegroundColor Green
+Write-Host "  exe:      $exePath ($($exeItem.Length) bytes)"
+Write-Host "  evidence: $evidenceDir"
+Write-Host "  exit:     export=$exportExit normal=$($normal.ExitCode) smoke=$($smoke.ExitCode)"
+Write-Host "  gameplay: move_delta_x=$moveDelta melee_hits=$meleeHits enemy_health=$healthBefore->$healthAfter"
+exit 0

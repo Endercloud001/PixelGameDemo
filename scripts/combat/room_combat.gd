@@ -17,6 +17,7 @@ signal contact_damage_dealt(amount: int)
 ## 仅在玩家攻击成功结算时发出一次，供后续票接命中特效、伤害数字与顿帧。
 ## direction：击退方向（+1 右 / -1 左）；lethal：这一下是否让敌人进入死亡。
 signal enemy_hit(damage: int, direction: int, lethal: bool)
+signal enemy_hit_at(damage: int, world_point: Vector2)
 
 @export var player_path: NodePath
 
@@ -83,7 +84,9 @@ func _settle_player_attack() -> bool:
 	_player.register_attack_target(_enemy)
 	_hit_count += 1
 	var lethal := not _enemy.is_targetable()
+	var world_point := _enemy.get_visual_anchor()
 	enemy_hit.emit(damage, _enemy.get_knockback_direction(), lethal)
+	enemy_hit_at.emit(damage, world_point)
 	return true
 
 

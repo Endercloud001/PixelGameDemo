@@ -160,6 +160,7 @@ func clear_resolved_targets() -> void:
 func reset() -> void:
 	_phase = Phase.IDLE
 	_phase_frame = 0
+	_facing = 1
 	_resolved_targets.clear()
 
 

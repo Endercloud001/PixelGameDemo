@@ -23,6 +23,12 @@ func _ready() -> void:
 	global_position = Vector2(_clamp_center_x(min_x), fixed_y)
 
 
+func reset_for_room() -> void:
+	global_position = Vector2(_clamp_center_x(min_x), fixed_y)
+	reset_smoothing()
+	force_update_scroll()
+
+
 func _physics_process(_delta: float) -> void:
 	var simulation := get_parent() as CombatSimulation
 	if simulation != null and simulation.is_combat_tick_frozen():

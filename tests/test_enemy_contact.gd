@@ -314,7 +314,7 @@ func test_invulnerability_uses_real_ticks_and_contact_cooldown_uses_combat_ticks
 	assert_int(_player.get_invulnerable_ticks()).is_equal(60)
 	assert_int(_hud.get_filled_count()).is_equal(1)
 
-	# 再过 60 个战斗 tick，生命归零并停在下限 0。
+	# 再过 60 个战斗 tick，下一次有效接触将生命扣到 0，并登记重档顿帧。
 	for i in 59 + frozen_ticks:
 		_player.position = Vector2(_enemy.position.x - 10.0, GROUND_Y)
 		_player.velocity = Vector2.ZERO
@@ -326,11 +326,21 @@ func test_invulnerability_uses_real_ticks_and_contact_cooldown_uses_combat_ticks
 	await _advance(1)
 	assert_int(_player.get_health()).is_equal(0)
 	assert_int(_hud.get_filled_count()).is_equal(0)
+	assert_int(_combat.get_contact_hit_count()).is_equal(3)
+	assert_int(_enemy.get_contact_cooldown_ticks()).is_equal(_enemy.contact_cooldown_ticks)
 
-	_player.position = Vector2(_enemy.position.x - 10.0, GROUND_Y)
-	_player.velocity = Vector2.ZERO
-	await _advance(20)
+	var heavy_ticks := _room.hit_stop_table.ticks_for(HitStopTable.Level.HEAVY)
+	assert_int(_room.get_hit_stop_remaining_ticks()).is_equal(heavy_ticks)
+	await _advance(heavy_ticks)
 	assert_int(_player.get_health()).is_equal(0)
+	assert_bool(_room.is_combat_tick_frozen()).is_true()
+	# SceneTree 在同一个物理 tick 中先清空延迟队列，再派发物理计时器。
+	var last_frozen_frame := Engine.get_physics_frames()
+	await get_tree().create_timer(0.0, true, true).timeout
+	assert_int(Engine.get_physics_frames()).is_equal(last_frozen_frame)
+	assert_int(_player.get_health()).is_equal(_player.get_max_health())
+	assert_int(_hud.get_filled_count()).is_equal(3)
+	assert_bool(_room.is_hit_stop_active()).is_false()
 
 
 func test_the_enemy_never_leaves_the_field_on_either_side() -> void:

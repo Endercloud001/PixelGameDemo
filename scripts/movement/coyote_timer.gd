@@ -32,6 +32,13 @@ func notify_grounded() -> void:
 	_consumed = false
 
 
+## 回到初始状态，下一次真实着地后才允许开启窗口。
+func reset() -> void:
+	_grounded = false
+	_left_tick = -1
+	_consumed = false
+
+
 ## 告知「在 tick 这一刻由着地变为离地」，返回这次是否开启了窗口。
 ##
 ## 只有先收到过 notify_grounded 的离地才开启窗口；初始就在空中、或已在

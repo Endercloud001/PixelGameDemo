@@ -38,6 +38,9 @@ const DEFAULT_HITSTUN_TICKS := 6
 const DEFAULT_INVULNERABILITY_TICKS := 60
 const DEFAULT_INVULNERABILITY_BLINK_INTERVAL_TICKS := 4
 
+## 仅在一次有效伤害把正数生命扣至零时发出。
+signal health_depleted
+
 ## 生命变化是画面角落生命格的唯一数据源。
 signal health_changed(current_health: int, max_health: int)
 
@@ -84,6 +87,7 @@ var _jump_cut_applied: bool = false
 var _jump_elapsed_ticks: int = 0
 var _jump_started_this_tick: bool = false
 var _was_on_floor: bool = false
+var _floor_contact_valid: bool = true
 var _health: int = DEFAULT_MAX_HEALTH
 var _invulnerable_ticks: int = 0
 var _hitstun_ticks: int = 0
@@ -121,6 +125,33 @@ func set_input_source(source: InputSource) -> void:
 
 func get_input_source() -> InputSource:
 	return _input_source
+
+
+func reset_for_room(spawn_position: Vector2) -> void:
+	global_position = spawn_position
+	velocity = Vector2.ZERO
+	facing = 1
+	_visual.scale.x = facing
+	_jumps_used = 0
+	_jumping = false
+	_jump_cut_applied = false
+	_jump_elapsed_ticks = 0
+	_jump_started_this_tick = false
+	_was_on_floor = false
+	# 瞬移后 CharacterBody2D 仍保留上次滑动的碰撞结果，等正常推进再重新采样。
+	_floor_contact_valid = false
+	_coyote.reset()
+	_input_buffer.clear_all()
+	_slash.reset()
+	_queued_slash = false
+	_invulnerable_ticks = 0
+	_hitstun_ticks = 0
+	_knockback_velocity_x = 0.0
+	_health = maxi(get_max_health(), 0)
+	_update_invulnerability_visual()
+	_update_visual_anchor()
+	_update_slash_visual()
+	health_changed.emit(_health, get_max_health())
 
 
 func get_slash_phase() -> int:
@@ -217,7 +248,10 @@ func take_damage(amount: int, source_position: Vector2) -> bool:
 	_invulnerable_ticks = invulnerability_ticks
 	_hitstun_ticks = hitstun_ticks
 	_knockback_velocity_x = _knockback_direction(source_position) * knockback_speed
+	var depleted := _health == 0
 	health_changed.emit(_health, max_health)
+	if depleted:
+		health_depleted.emit()
 	return true
 
 
@@ -268,6 +302,7 @@ func _physics_process(delta: float) -> void:
 		_update_horizontal(actions.move_axis, delta)
 		_update_vertical(actions, delta, tick)
 	move_and_slide()
+	_floor_contact_valid = true
 	_update_grounded_state(tick)
 	_update_visual_anchor()
 	_update_slash_visual()
@@ -354,8 +389,9 @@ func _update_facing(axis: float) -> void:
 
 func _update_horizontal(axis: float, delta: float) -> void:
 	var speed_cap := max_speed if _slash.is_idle() else attack_move_speed
-	var accel := acceleration if is_on_floor() else air_acceleration
-	var decel := deceleration if is_on_floor() else air_deceleration
+	var grounded := _floor_contact_valid and is_on_floor()
+	var accel := acceleration if grounded else air_acceleration
+	var decel := deceleration if grounded else air_deceleration
 	# 挥砍期间把已有速度也直接压到上限：进攻首帧不能保留地面最高速度。
 	if not _slash.is_idle():
 		velocity.x = clampf(velocity.x, -speed_cap, speed_cap)
@@ -391,7 +427,7 @@ func _try_jump(tick: int) -> bool:
 func can_jump_on(tick: int) -> bool:
 	if _jumps_used >= max_jumps:
 		return false
-	return is_on_floor() or _coyote.can_jump(tick)
+	return (_floor_contact_valid and is_on_floor()) or _coyote.can_jump(tick)
 
 
 func _start_jump(tick: int) -> void:

@@ -6,13 +6,17 @@ extends CombatSimulation
 const ENEMY_SCENE := preload("res://scenes/actors/enemy.tscn")
 
 @onready var _spawn_point: EnemySpawnPoint = $EnemySpawn
+@onready var _player_spawn: Marker2D = $SpawnPoint
 @onready var _player: Player = $Player
+@onready var _camera: FollowCamera = $Camera
 @onready var _enemies: Node2D = $Enemies
 @onready var _combat: RoomCombat = $RoomCombat
 
 @onready var _idle_enemies: Node2D = $IdleEnemies
 var _enemy_pool: ObjectPool
 var _enemy: Enemy
+var _player_defeated: bool = false
+var _reset_queued: bool = false
 
 
 func _enter_tree() -> void:
@@ -22,6 +26,15 @@ func _enter_tree() -> void:
 	if not combat.enemy_hit.is_connected(_on_enemy_hit_for_hit_stop):
 		combat.enemy_hit.connect(_on_enemy_hit_for_hit_stop)
 		combat.contact_damage_dealt.connect(_on_contact_for_hit_stop)
+	var player := $Player as Player
+	if not player.health_depleted.is_connected(_on_player_health_depleted):
+		player.health_depleted.connect(_on_player_health_depleted)
+
+
+func _physics_process(delta: float) -> void:
+	super._physics_process(delta)
+	if _player_defeated and get_hit_stop_remaining_ticks() == 0:
+		request_room_reset()
 
 
 func _on_enemy_hit_for_hit_stop(_damage: int, _direction: int, lethal: bool) -> void:
@@ -29,7 +42,38 @@ func _on_enemy_hit_for_hit_stop(_damage: int, _direction: int, lethal: bool) -> 
 
 
 func _on_contact_for_hit_stop(_damage: int) -> void:
-	request_hit_stop(HitStopTable.Level.LIGHT)
+	if not _player_defeated:
+		request_hit_stop(HitStopTable.Level.LIGHT)
+
+
+func _on_player_health_depleted() -> void:
+	_player_defeated = true
+	request_hit_stop(HitStopTable.Level.HEAVY)
+	if get_hit_stop_remaining_ticks() == 0:
+		request_room_reset()
+
+
+## 在当前物理结算完成后原地复位，也可从暂停状态请求。
+## 同一批重复请求只执行一次，场景树的暂停状态由调用方持有。
+func request_room_reset() -> void:
+	if _reset_queued or not is_inside_tree():
+		return
+	_reset_queued = true
+	_apply_room_reset.call_deferred()
+
+
+func _apply_room_reset() -> void:
+	if not is_inside_tree() or is_queued_for_deletion():
+		_reset_queued = false
+		return
+	_player_defeated = false
+	cancel_hit_stop()
+	_combat_tick_frozen = false
+	clear_pools()
+	_spawn_enemy()
+	_camera.reset_for_room()
+	_player.reset_for_room(_player_spawn.global_position)
+	_reset_queued = false
 
 
 func _ready() -> void:

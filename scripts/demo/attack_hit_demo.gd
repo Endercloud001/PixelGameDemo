@@ -145,15 +145,16 @@ func _on_enemy_hit(damage: int, direction: int, lethal: bool) -> void:
 	])
 	_last_enemy_health = _enemy.get_health()
 
+	var frozen_ticks := _room.get_hit_stop_remaining_ticks()
 	if lethal:
 		_death_start_tick = _tick
 		_schedule_capture(_tick, "death_start")
-		_schedule_capture(_tick + 9, "death_mid")
-		_schedule_capture(_tick + 17, "death_end")
+		_schedule_capture(_tick + frozen_ticks + 9, "death_mid")
+		_schedule_capture(_tick + frozen_ticks + 17, "death_end")
 	else:
 		_schedule_capture(_tick, "flash_on")
-		_schedule_capture(_tick + 4, "flash_last")
-		_schedule_capture(_tick + 5, "flash_off")
+		_schedule_capture(_tick + frozen_ticks + 4, "flash_last")
+		_schedule_capture(_tick + frozen_ticks + 5, "flash_off")
 
 
 func _schedule_capture(tick: int, shot_name: String) -> void:
@@ -175,7 +176,7 @@ func _physics_process(_delta: float) -> void:
 
 	if _death_start_tick >= 0:
 		_log_death_tick()
-		if _enemy == null or not is_instance_valid(_enemy):
+		if _room.get_enemy() != _enemy:
 			_finish()
 
 
@@ -267,7 +268,7 @@ func _decide_action() -> ActionState:
 	action.jump_held = jump_active
 	action.jump_pressed = _tick == JUMP_TICK
 
-	if _enemy == null or not is_instance_valid(_enemy) or _enemy.is_dying():
+	if _room.get_enemy() != _enemy or _enemy.is_dying():
 		return action
 
 	var distance := absf(_enemy.position.x - _player.position.x)
@@ -279,7 +280,7 @@ func _decide_action() -> ActionState:
 
 
 func _log_death_tick() -> void:
-	if _enemy == null or not is_instance_valid(_enemy):
+	if _room.get_enemy() != _enemy:
 		return
 	var elapsed := _enemy.get_death_fade_elapsed_ticks()
 	if elapsed <= 0 or elapsed > Enemy.DEFAULT_DEATH_FADE_TICKS:
@@ -334,7 +335,7 @@ func _finish() -> void:
 		_tick, _events.size(), str(healths), _death_start_tick, _shots_written
 	])
 	print("DEMO enemy_removed=%s enemies_remaining=%d player_health=%d" % [
-		str(_enemy == null or not is_instance_valid(_enemy)),
+		str(_room.get_enemy() != _enemy),
 		_room.get_node("Enemies").get_child_count(),
 		_player.get_health(),
 	])

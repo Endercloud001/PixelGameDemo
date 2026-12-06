@@ -1,4 +1,4 @@
-[gd_scene load_steps=10 format=3]
+[gd_scene load_steps=13 format=3]
 
 [ext_resource type="PackedScene" path="res://scenes/actors/player.tscn" id="1_player"]
 [ext_resource type="Script" path="res://scripts/camera/follow_camera.gd" id="2_camera"]
@@ -6,6 +6,9 @@
 [ext_resource type="Script" path="res://scripts/rooms/room.gd" id="4_room"]
 [ext_resource type="Script" path="res://scripts/combat/room_combat.gd" id="5_combat"]
 [ext_resource type="PackedScene" path="res://scenes/ui/health_hud.tscn" id="6_health_hud"]
+[ext_resource type="PackedScene" path="res://scenes/effects/hit_feedback.tscn" id="fx15_feedback"]
+[ext_resource type="Script" path="res://scripts/rooms/enemy_spawn_point.gd" id="7_enemy_spawn"]
+[ext_resource type="PackedScene" path="res://scenes/ui/touch_controls.tscn" id="14_touch_controls"]
 
 [sub_resource type="RectangleShape2D" id="RectangleShape2D_floor"]
 size = Vector2(640, 16)
@@ -26,6 +29,7 @@ color = Color(0.094, 0.102, 0.141, 1)
 
 [node name="Floor" type="StaticBody2D" parent="."]
 position = Vector2(320, 172)
+disable_mode = 2
 
 [node name="Visual" type="ColorRect" parent="Floor"]
 offset_left = -320.0
@@ -39,6 +43,7 @@ shape = SubResource("RectangleShape2D_floor")
 
 [node name="WallLeft" type="StaticBody2D" parent="."]
 position = Vector2(4, 90)
+disable_mode = 2
 
 [node name="Visual" type="ColorRect" parent="WallLeft"]
 offset_left = -4.0
@@ -52,6 +57,7 @@ shape = SubResource("RectangleShape2D_wall")
 
 [node name="WallRight" type="StaticBody2D" parent="."]
 position = Vector2(636, 90)
+disable_mode = 2
 
 [node name="Visual" type="ColorRect" parent="WallRight"]
 offset_left = -4.0
@@ -64,7 +70,8 @@ color = Color(0.263, 0.29, 0.353, 1)
 shape = SubResource("RectangleShape2D_wall")
 
 [node name="Platform" type="StaticBody2D" parent="."]
-position = Vector2(140, 115)
+position = Vector2(140, 125)
+disable_mode = 2
 
 [node name="Visual" type="ColorRect" parent="Platform"]
 offset_left = -36.0
@@ -80,10 +87,16 @@ shape = SubResource("RectangleShape2D_platform")
 position = Vector2(32, 150)
 
 [node name="EnemySpawn" type="Marker2D" parent="."]
+script = ExtResource("7_enemy_spawn")
 position = Vector2(560, 154)
 
 [node name="Player" parent="." instance=ExtResource("1_player")]
 position = Vector2(32, 150)
+disable_mode = 2
+
+[node name="IdleEnemies" type="Node2D" parent="."]
+visible = false
+process_mode = 4
 
 [node name="Enemies" type="Node2D" parent="."]
 
@@ -117,3 +130,10 @@ player_path = NodePath("../Player")
 
 [node name="HealthHud" parent="." instance=ExtResource("6_health_hud")]
 player_path = NodePath("../Player")
+
+[node name="HitFeedback" parent="." instance=ExtResource("fx15_feedback")]
+
+[node name="TouchControls" parent="." node_paths=PackedStringArray("player") instance=ExtResource("14_touch_controls")]
+player = NodePath("../Player")
+
+[connection signal="enemy_hit_at" from="RoomCombat" to="HitFeedback" method="show_hit"]

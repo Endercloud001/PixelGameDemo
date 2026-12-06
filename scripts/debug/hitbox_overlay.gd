@@ -72,6 +72,12 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func _physics_process(_delta: float) -> void:
+	refresh()
+
+
+func refresh() -> void:
+	if not _enabled:
+		return
 	_refresh_boxes()
 	queue_redraw()
 

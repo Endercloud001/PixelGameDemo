@@ -1,0 +1,11 @@
+[gd_resource type="Resource" script_class="TouchControlLayout" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/input/touch_control_layout.gd" id="1_layout"]
+
+[resource]
+script = ExtResource("1_layout")
+joystick_center = Vector2(42, 134)
+joystick_radius = 26.0
+joystick_deadzone = 0.2
+jump_button = Rect2(226, 129, 36, 36)
+attack_button = Rect2(273, 109, 36, 36)

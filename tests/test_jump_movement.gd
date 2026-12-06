@@ -151,6 +151,28 @@ func test_tapping_jump_reaches_a_much_lower_apex_than_holding() -> void:
 	assert_float(tapped["rise"]).is_less(held["rise"] - 20.0)
 
 
+func test_fixed_height_tap_reaches_the_existing_full_jump_apex() -> void:
+	var full_jump := await _run_jump(60, 70)
+	_player.fixed_jump_height = true
+	for hold_ticks in [0, 1, 60]:
+		# 0 表示两次物理采样之间已经松开，只收到按下沿。
+		var fixed_jump := await _run_jump(hold_ticks, 70)
+		assert_float(fixed_jump["rise"]).is_equal_approx(full_jump["rise"], 0.5)
+
+
+func test_fixed_height_tap_can_land_on_lowered_platform() -> void:
+	await _place_on_ground(82.0)
+	var floor_y := _player.position.y
+	_player.fixed_jump_height = true
+	var frames: Array[ActionState] = []
+	for i in 34:
+		frames.append(_frame(i == 0, false, 1.0))
+	_drive(frames)
+	await _advance(34)
+	assert_bool(_player.is_on_floor()).is_true()
+	assert_float(_player.position.y).is_equal_approx(floor_y - 42.0, 0.5)
+
+
 func test_release_on_tick_10_cuts_rise_but_tick_11_does_not() -> void:
 	# 起跳 tick 记为 0，窗口 0–10 含第 10 帧。
 	var in_window := await _release_probe(10)

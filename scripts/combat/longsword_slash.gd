@@ -18,11 +18,25 @@ const DEFAULT_DAMAGE := 1
 const DEFAULT_ATTACK_BOX := Rect2(8.0, -12.0, 32.0, 24.0)
 const TURN_WINDOW_TICKS := 2
 
-var anticipation_ticks: int
-var active_ticks: int
-var recovery_ticks: int
-var damage: int
-var attack_box: Rect2
+var parameters: FeelParameters
+var turn_window_ticks: int = TURN_WINDOW_TICKS:
+	get:
+		return parameters.read("player.attack_turn_ticks") if parameters else turn_window_ticks
+var anticipation_ticks: int:
+	get:
+		return parameters.read("player.attack_anticipation_ticks") if parameters else anticipation_ticks
+var active_ticks: int:
+	get:
+		return parameters.read("player.attack_active_ticks") if parameters else active_ticks
+var recovery_ticks: int:
+	get:
+		return parameters.read("player.attack_recovery_ticks") if parameters else recovery_ticks
+var damage: int:
+	get:
+		return parameters.read("player.attack_damage") if parameters else damage
+var attack_box: Rect2:
+	get:
+		return parameters.rect("player.attack_box") if parameters else attack_box
 
 var _phase: int = Phase.IDLE
 var _phase_frame: int = 0
@@ -105,7 +119,7 @@ func advance() -> void:
 func can_turn() -> bool:
 	if _phase != Phase.ANTICIPATION:
 		return false
-	return _phase_frame <= mini(TURN_WINDOW_TICKS, anticipation_ticks)
+	return _phase_frame <= mini(turn_window_ticks, anticipation_ticks)
 
 
 ## 在转向窗口内改变朝向；窗口外返回 false 且不改变朝向。
@@ -144,6 +158,10 @@ func register_resolved_target(target: Variant) -> bool:
 	return true
 
 
+func forget_resolved_target(target: Variant) -> void:
+	_resolved_targets.erase(target)
+
+
 func resolved_target_count() -> int:
 	return _resolved_targets.size()
 
@@ -156,6 +174,7 @@ func clear_resolved_targets() -> void:
 func reset() -> void:
 	_phase = Phase.IDLE
 	_phase_frame = 0
+	_facing = 1
 	_resolved_targets.clear()
 
 

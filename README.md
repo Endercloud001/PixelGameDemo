@@ -51,6 +51,12 @@
 
 - **gdUnit4 编辑器插件默认关闭**：启用后 Godot 4.3 在 `--headless --import` 退出时会段错误（导入本身已完成）。命令行测试不依赖该插件；需要在编辑器里用 gdUnit4 面板时，在「项目设置 → 插件」手动勾选即可。
 
+### 房间手感调试
+
+按 F1 打开面板，PgUp / PgDn 或左右按钮切换字段，输入数值后按 Enter 或 Apply。下方实时显示速度、着地、土狼与两种预存的剩余 tick、顿帧以及三池的活跃数与峰值。F5 保存整套键值到 `user://feel_parameters.json`，在新房间按 F9 可载入同一套设置。坏预设会保留当前数值。
+
+F3 首次按下会暂停房间，之后每按一次推进一个 60 Hz 物理 tick。点击 Resume 恢复连续运行。R 和 Reset R 都会把房间复位，暂停时也能操作。手机上三指按住约 0.6 秒可开关面板，松开这组触点后可以再次触发。点数值框可输入，F2 或 Boxes F2 可显示判定框。
+
 ### 攻击命中演示
 
 从默认房间与默认出生点跑一遍脚本输入演示：移动、跳跃、三次独立挥砍，敌人受击闪白与击退硬直，最后灰度淡出退场。
@@ -78,6 +84,33 @@ Godot 不在 PATH 时用 `-Godot <Godot 可执行文件路径>` 指定。
 双击 `PixelGameDemo.exe` 即进入 `room_01`。PCK 内嵌在 EXE 中，旁置 `BUILD_INFO.txt` 供试玩前核对完整 Git SHA、UTC 构建时间、Godot 版本和平台。按 F2 可查看包内记录与判定框。预设见 `export_presets.cfg`。`addons/`、`tests/`、`reports/`、`docs/` 不进入产物，运行时 GDScript 随包导出，`build/` 已被忽略。
 
 实测（Godot 4.3.stable、官方默认模板、含 Player 运行时资源）：`84,255,856` 字节（约 80.4 MiB），超过垂直切片 30 MB 预算。原因见 ADR-0001：官方默认 export template 本身约 90 MB，压到预算需要自编译精简模板；本票只记录实测，不做模板裁剪。
+
+### 手机触屏设置
+
+横屏时点右上角 **Controls**。在 **Layout** 中切换「摇杆」或「方向键」布局。方向键布局把跳跃放在左侧两个方向键之间，攻击仍在右侧，可用双拇指原地跳斩。方向键之间可以滑动换向，划过中间时松开方向，跳跃由直接点按触发。
+
+**Jump height** 可独立切换为 **Fixed**，点跳后松手也会跳到当前设置的满跳高度。首次启动默认使用摇杆和可变跳高。两项选择会在本机保存。
+
+### 导出 Android debug APK
+
+安装 Godot **4.3.stable** 的官方导出模板、JDK 17、Android SDK Platform 34 基础包（`platforms;android-34`）及 Build-Tools 34.0.0。按 Godot 的 Android 导出文档设置编辑器的 **Java SDK Path** 和 **Android SDK Path**，使用 Godot 生成的本地 Android debug keystore。首次 Gradle 构建需联网下载依赖。 [Godot 4.3 Android 导出文档](https://docs.godotengine.org/en/4.3/tutorials/export/exporting_for_android.html)
+
+在仓库根目录运行。将 `JAVA_HOME` 指向 JDK 17，并用 `ANDROID_HOME` 或 `-AndroidSdk <SDK 路径>` 指定校验工具所在的 SDK。Godot 不在 PATH 时加 `-Godot <Godot 控制台可执行文件路径>`。
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts/export_android.ps1
+```
+
+脚本会为新检出的工程安装 Gradle 构建模板，在本次导出中停用常驻 daemon，生成 `build/android/PixelGameDemo-debug.apk` 并输出字节数和 SHA-256。它检查包名 `org.pixelgamedemo.vs1`、最低 API 26（Android 8）、横屏、`arm64-v8a` 与 `x86_64`、debug 标记和签名，并核验默认场景、角色和触屏资源已打包。单独复查可调用 `scripts/verify_android_apk.ps1`。
+
+若脚本报告 Android 模板残缺，将现有 `android/` 改名备份后重跑命令，Godot 会重新解包。
+
+```powershell
+adb install -r build/android/PixelGameDemo-debug.apk
+adb shell am start -n org.pixelgamedemo.vs1/com.godot.game.GodotApp
+```
+
+启动后是 320×180 的整数缩放画面。用左侧摇杆移动，右侧两个按钮跳跃和挥砍。官方模板中的两套 ABI 均会进入 APK。生成的 `android/`、签名文件和 `build/` 保留在本地。
 
 ### CI（GitHub Actions）
 

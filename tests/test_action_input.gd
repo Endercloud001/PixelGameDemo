@@ -51,7 +51,7 @@ func test_jump_action_is_bound_to_space() -> void:
 			).is_true()
 
 
-func test_attack_action_is_bound_to_j_and_the_left_mouse_button() -> void:
+func test_keyboard_and_pointer_attacks_are_bound_to_j_and_the_left_mouse_button() -> void:
 	for action in ATTACK_BINDINGS:
 		assert_bool(InputMap.has_action(action)).override_failure_message(
 			"动作映射缺少 %s" % action
@@ -63,11 +63,11 @@ func test_attack_action_is_bound_to_j_and_the_left_mouse_button() -> void:
 			).is_true()
 
 	var left_mouse_bound := false
-	for event in InputMap.action_get_events("attack"):
+	for event in InputMap.action_get_events("attack_mouse"):
 		if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
 			left_mouse_bound = true
 	assert_bool(left_mouse_bound).override_failure_message(
-		"attack 未绑定鼠标左键"
+		"attack_mouse 未绑定鼠标左键"
 	).is_true()
 
 

@@ -45,19 +45,85 @@ const SHADER_ALPHA := "alpha"
 ## 生命变化供后续 HUD 或表现层订阅；本票只发出，不消费。
 signal health_changed(current_health: int, max_health: int)
 
-@export var move_speed: float = DEFAULT_MOVE_SPEED
-@export var stop_distance: float = DEFAULT_STOP_DISTANCE
-@export var contact_damage: int = DEFAULT_CONTACT_DAMAGE
-@export var contact_inset_pixels: int = DEFAULT_CONTACT_INSET_PIXELS
-@export var contact_cooldown_ticks: int = DEFAULT_CONTACT_COOLDOWN_TICKS
-@export var fall_gravity: float = DEFAULT_FALL_GRAVITY
-@export var field_min_x: float = DEFAULT_FIELD_MIN_X
-@export var field_max_x: float = DEFAULT_FIELD_MAX_X
-@export var max_health: int = DEFAULT_MAX_HEALTH
-@export var hurtbox_outset_pixels: int = DEFAULT_HURTBOX_OUTSET_PIXELS
-@export var hitstun_ticks: int = DEFAULT_HITSTUN_TICKS
-@export var knockback_speed: float = DEFAULT_KNOCKBACK_SPEED
-@export var death_fade_ticks: int = DEFAULT_DEATH_FADE_TICKS
+## 独立敌人淡出后自行释放。房间可接管此终点，卸下敌人并安排下一次出生。
+var on_death_fade_finished: Callable = queue_free
+
+const PARAMETER_DEFAULTS := {
+	"enemy.contact_box": CONTACT_BASE_BOX,
+	"enemy.hurt_box": HURT_BASE_BOX,
+	"enemy.move_speed": DEFAULT_MOVE_SPEED,
+	"enemy.stop_distance": DEFAULT_STOP_DISTANCE,
+	"enemy.contact_damage": DEFAULT_CONTACT_DAMAGE,
+	"enemy.contact_inset_pixels": DEFAULT_CONTACT_INSET_PIXELS,
+	"enemy.contact_cooldown_ticks": DEFAULT_CONTACT_COOLDOWN_TICKS,
+	"enemy.fall_gravity": DEFAULT_FALL_GRAVITY,
+	"enemy.field_min_x": DEFAULT_FIELD_MIN_X,
+	"enemy.field_max_x": DEFAULT_FIELD_MAX_X,
+	"enemy.max_health": DEFAULT_MAX_HEALTH,
+	"enemy.hurtbox_outset_pixels": DEFAULT_HURTBOX_OUTSET_PIXELS,
+	"enemy.hitstun_ticks": DEFAULT_HITSTUN_TICKS,
+	"enemy.knockback_speed": DEFAULT_KNOCKBACK_SPEED,
+	"enemy.death_fade_ticks": DEFAULT_DEATH_FADE_TICKS,
+}
+
+var parameters := FeelParameters.new(PARAMETER_DEFAULTS)
+## 绑定房间共享表后，导出属性只读；调参统一走面板的 edit/restore 提交。
+var _parameters_bound := false
+var _scene_bounds_applied := false
+
+@export var contact_box: Rect2 = CONTACT_BASE_BOX:
+	get: return parameters.rect("enemy.contact_box")
+	set(value): _edit_parameter("enemy.contact_box", value)
+@export var hurt_box: Rect2 = HURT_BASE_BOX:
+	get: return parameters.rect("enemy.hurt_box")
+	set(value): _edit_parameter("enemy.hurt_box", value)
+@export var move_speed: float = DEFAULT_MOVE_SPEED:
+	get: return parameters.read("enemy.move_speed")
+	set(value): _edit_parameter("enemy.move_speed", value)
+@export var stop_distance: float = DEFAULT_STOP_DISTANCE:
+	get: return parameters.read("enemy.stop_distance")
+	set(value): _edit_parameter("enemy.stop_distance", value)
+@export var contact_damage: int = DEFAULT_CONTACT_DAMAGE:
+	get: return parameters.read("enemy.contact_damage")
+	set(value): _edit_parameter("enemy.contact_damage", value)
+@export var contact_inset_pixels: int = DEFAULT_CONTACT_INSET_PIXELS:
+	get: return parameters.read("enemy.contact_inset_pixels")
+	set(value): _edit_parameter("enemy.contact_inset_pixels", value)
+@export var contact_cooldown_ticks: int = DEFAULT_CONTACT_COOLDOWN_TICKS:
+	get: return parameters.read("enemy.contact_cooldown_ticks")
+	set(value): _edit_parameter("enemy.contact_cooldown_ticks", value)
+@export var fall_gravity: float = DEFAULT_FALL_GRAVITY:
+	get: return parameters.read("enemy.fall_gravity")
+	set(value): _edit_parameter("enemy.fall_gravity", value)
+@export var field_min_x: float = DEFAULT_FIELD_MIN_X:
+	get: return parameters.read("enemy.field_min_x") if _scene_bounds_applied else field_min_x
+	set(value):
+		if _scene_bounds_applied:
+			_edit_parameter("enemy.field_min_x", value)
+		else:
+			field_min_x = value
+@export var field_max_x: float = DEFAULT_FIELD_MAX_X:
+	get: return parameters.read("enemy.field_max_x") if _scene_bounds_applied else field_max_x
+	set(value):
+		if _scene_bounds_applied:
+			_edit_parameter("enemy.field_max_x", value)
+		else:
+			field_max_x = value
+@export var max_health: int = DEFAULT_MAX_HEALTH:
+	get: return parameters.read("enemy.max_health")
+	set(value): _edit_parameter("enemy.max_health", value)
+@export var hurtbox_outset_pixels: int = DEFAULT_HURTBOX_OUTSET_PIXELS:
+	get: return parameters.read("enemy.hurtbox_outset_pixels")
+	set(value): _edit_parameter("enemy.hurtbox_outset_pixels", value)
+@export var hitstun_ticks: int = DEFAULT_HITSTUN_TICKS:
+	get: return parameters.read("enemy.hitstun_ticks")
+	set(value): _edit_parameter("enemy.hitstun_ticks", value)
+@export var knockback_speed: float = DEFAULT_KNOCKBACK_SPEED:
+	get: return parameters.read("enemy.knockback_speed")
+	set(value): _edit_parameter("enemy.knockback_speed", value)
+@export var death_fade_ticks: int = DEFAULT_DEATH_FADE_TICKS:
+	get: return parameters.read("enemy.death_fade_ticks")
+	set(value): _edit_parameter("enemy.death_fade_ticks", value)
 
 var _target: Node2D
 var _contact_cooldown: int = 0
@@ -75,6 +141,7 @@ var _visual_material: ShaderMaterial
 
 
 func _ready() -> void:
+	_apply_scene_bounds()
 	_health = maxi(max_health, 0)
 	# 场景里的 ShaderMaterial 是共享子资源：每个敌人复制一份，
 	# 闪白/灰度参数才不会串到同一场景里的其他敌人。
@@ -83,6 +150,22 @@ func _ready() -> void:
 		_visual_material = shared_material.duplicate() as ShaderMaterial
 		_visual.material = _visual_material
 	_apply_facing()
+	_apply_visual_state()
+
+
+func reset_for_spawn() -> void:
+	_health = maxi(max_health, 0)
+	_facing = -1
+	velocity = Vector2.ZERO
+	_contact_cooldown = 0
+	_moving_toward_target = false
+	_hitstun_ticks = 0
+	_knockback_velocity_x = 0.0
+	_last_knockback_direction = 0
+	_dying = false
+	_death_elapsed_ticks = 0
+	_apply_facing()
+	_update_visual_anchor()
 	_apply_visual_state()
 
 
@@ -105,13 +188,13 @@ func get_visual_anchor() -> Vector2:
 
 ## 未偏移、朝右的接触基准框（16×16）。
 func get_contact_base_box() -> Rect2:
-	return CONTACT_BASE_BOX
+	return contact_box
 
 
 ## 实际接触框（世界整数像素）：16×16 基准框每边收缩 contact_inset_pixels。
 func get_contact_box() -> Rect2:
 	return HitboxResolver.resolve(
-		CONTACT_BASE_BOX,
+		contact_box,
 		get_visual_anchor(),
 		_facing,
 		HitboxOffsets.uniform(-contact_inset_pixels)
@@ -120,13 +203,13 @@ func get_contact_box() -> Rect2:
 
 ## 未偏移、朝右的受击基准框：与 20×20 占位身体一致。
 func get_hurt_base_box() -> Rect2:
-	return HURT_BASE_BOX
+	return hurt_box
 
 
 ## 实际受击框（世界整数像素）：20×20 基准框每边扩张 hurtbox_outset_pixels。
 func get_hurt_box() -> Rect2:
 	return HitboxResolver.resolve(
-		HURT_BASE_BOX,
+		hurt_box,
 		get_visual_anchor(),
 		_facing,
 		HitboxOffsets.uniform(hurtbox_outset_pixels)
@@ -250,6 +333,10 @@ func is_within_stop_distance() -> bool:
 
 
 func _physics_process(delta: float) -> void:
+	var simulation := get_node_or_null("../..") as CombatSimulation
+	if simulation != null and simulation.is_combat_tick_frozen():
+		return
+
 	if _dying:
 		_advance_death(delta)
 		return
@@ -316,7 +403,7 @@ func _advance_death(delta: float) -> void:
 	_update_visual_anchor()
 	_apply_visual_state()
 	if _death_elapsed_ticks >= death_fade_ticks:
-		queue_free()
+		on_death_fade_finished.call()
 
 
 func _update_visual_anchor() -> void:
@@ -370,3 +457,42 @@ func _clamp_after_move() -> void:
 			or (direction < 0.0 and global_position.x < limit):
 			global_position.x = limit
 	global_position.x = clampf(global_position.x, field_min_x, field_max_x)
+
+
+## Godot 逐个写入导出属性，首次使用前再成对校验。
+func _apply_scene_bounds() -> void:
+	if _scene_bounds_applied:
+		return
+	var values := parameters.snapshot()
+	values["enemy.field_min_x"] = field_min_x
+	values["enemy.field_max_x"] = field_max_x
+	_scene_bounds_applied = true
+	if not parameters.restore(values):
+		push_warning("场景水平边界无效，使用默认边界。")
+
+
+func bind_parameters(source: FeelParameters) -> void:
+	_apply_scene_bounds()
+	parameters = parameters.bind_to(source)
+	source.changed.connect(_on_parameters_changed)
+	_parameters_bound = true
+
+
+## 独立场景的导出 setter 仍写自己的表；绑定房间共享表后忽略直接写入，
+## 运行中的调参只能经面板的 edit/restore 原子提交。
+func _edit_parameter(key: String, value: Variant) -> void:
+	if not _parameters_bound:
+		parameters.edit(key, value)
+
+
+func _on_parameters_changed(previous: Dictionary) -> void:
+	_contact_cooldown = parameters.retime_remaining("enemy.contact_cooldown_ticks", _contact_cooldown, previous)
+	_hitstun_ticks = parameters.retime_remaining("enemy.hitstun_ticks", _hitstun_ticks, previous)
+	if previous["enemy.hitstun_ticks"] != hitstun_ticks or previous["enemy.death_fade_ticks"] != death_fade_ticks:
+		var simulation := get_node_or_null("../..") as CombatSimulation
+		if simulation == null or not simulation.is_hit_stop_active():
+			_apply_visual_state()
+	var old_max: int = previous["enemy.max_health"]
+	if old_max != max_health and _health > 0:
+		_health = clampi(_health + max_health - old_max, 1, max_health)
+		health_changed.emit(_health, max_health)

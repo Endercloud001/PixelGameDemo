@@ -7,7 +7,7 @@ const ROOM_SCENE := "res://scenes/rooms/room_01.tscn"
 const PLAYER_SCENE := "res://scenes/actors/player.tscn"
 const PLATFORM_X := 140.0
 const PLATFORM_DROP_Y := 80.0
-const PLATFORM_STAND_Y := 98.0
+const PLATFORM_STAND_Y := 108.0
 const FALL_SETTLE_TICKS := 30
 const WALK_OFF_FRAME_BUDGET := 240
 const LANDING_FRAME_BUDGET := 120
@@ -144,6 +144,21 @@ func test_jumping_on_the_first_frame_after_the_window_does_not_start_a_jump() ->
 	assert_float(_player.velocity.y).is_greater(0.0)
 	assert_float(_player.velocity.y).is_greater(-_player.jump_speed)
 	assert_float(_player.position.y).is_greater(y_before_press)
+
+
+func test_coyote_grace_expires_while_hit_stop_holds_the_player_at_the_ledge() -> void:
+	await _walk_off_platform_edge()
+	var battle_room := _room as BattleRoom
+	battle_room.parameters.edit("stop.heavy_ticks", _window_ticks())
+	battle_room.request_hit_stop(HitStopTable.Level.HEAVY)
+	var ledge_position := _player.position
+	await _advance(_window_ticks() - 1)
+	_drive([_frame(true, true)])
+	await _advance(1)
+	assert_vector(_player.position).is_equal(ledge_position)
+	await _advance(1)
+	assert_bool(_player.is_on_floor()).is_false()
+	assert_float(_player.velocity.y).is_greater(0.0)
 
 
 func test_a_player_that_starts_in_the_air_gets_no_coyote_grace() -> void:

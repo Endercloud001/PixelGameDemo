@@ -38,37 +38,141 @@ const DEFAULT_HITSTUN_TICKS := 6
 const DEFAULT_INVULNERABILITY_TICKS := 60
 const DEFAULT_INVULNERABILITY_BLINK_INTERVAL_TICKS := 4
 
+## 仅在一次有效伤害把正数生命扣至零时发出。
+signal health_depleted
+
 ## 生命变化是画面角落生命格的唯一数据源。
 signal health_changed(current_health: int, max_health: int)
+signal input_source_changed(source: InputSource)
 
-@export var max_speed: float = DEFAULT_MAX_SPEED
-@export var acceleration: float = DEFAULT_ACCELERATION
-@export var deceleration: float = DEFAULT_DECELERATION
-@export var jump_speed: float = DEFAULT_JUMP_SPEED
-@export var rise_gravity: float = DEFAULT_RISE_GRAVITY
-@export var fall_gravity: float = DEFAULT_FALL_GRAVITY
-@export var max_fall_speed: float = DEFAULT_MAX_FALL_SPEED
-@export var jump_cut_factor: float = DEFAULT_JUMP_CUT_FACTOR
-@export var jump_cut_window_ticks: int = DEFAULT_JUMP_CUT_WINDOW_TICKS
-@export var max_jumps: int = DEFAULT_MAX_JUMPS
-@export var air_acceleration: float = DEFAULT_AIR_ACCELERATION
-@export var air_deceleration: float = DEFAULT_AIR_DECELERATION
-@export var coyote_window_ticks: int = DEFAULT_COYOTE_WINDOW_TICKS
-@export var jump_buffer_ticks: int = DEFAULT_JUMP_BUFFER_TICKS
-@export var attack_anticipation_ticks: int = DEFAULT_ATTACK_ANTICIPATION_TICKS
-@export var attack_active_ticks: int = DEFAULT_ATTACK_ACTIVE_TICKS
-@export var attack_recovery_ticks: int = DEFAULT_ATTACK_RECOVERY_TICKS
-@export var attack_move_speed: float = DEFAULT_ATTACK_MOVE_SPEED
-@export var attack_damage: int = DEFAULT_ATTACK_DAMAGE
-@export var attack_box: Rect2 = DEFAULT_ATTACK_BOX
-@export var hurtbox_inset_pixels: int = DEFAULT_HURTBOX_INSET_PIXELS
-@export var attackbox_outset_pixels: int = DEFAULT_ATTACKBOX_OUTSET_PIXELS
+const PARAMETER_DEFAULTS := {
+	"player.body_box": BODY_BASE_BOX,
+	"player.attack_buffer_ticks": InputBuffer.DEFAULT_ATTACK_WINDOW_TICKS,
+	"player.attack_turn_ticks": LongswordSlash.TURN_WINDOW_TICKS,
+	"player.max_speed": DEFAULT_MAX_SPEED,
+	"player.acceleration": DEFAULT_ACCELERATION,
+	"player.deceleration": DEFAULT_DECELERATION,
+	"player.jump_speed": DEFAULT_JUMP_SPEED,
+	"player.rise_gravity": DEFAULT_RISE_GRAVITY,
+	"player.fall_gravity": DEFAULT_FALL_GRAVITY,
+	"player.max_fall_speed": DEFAULT_MAX_FALL_SPEED,
+	"player.jump_cut_factor": DEFAULT_JUMP_CUT_FACTOR,
+	"player.jump_cut_window_ticks": DEFAULT_JUMP_CUT_WINDOW_TICKS,
+	"player.max_jumps": DEFAULT_MAX_JUMPS,
+	"player.air_acceleration": DEFAULT_AIR_ACCELERATION,
+	"player.air_deceleration": DEFAULT_AIR_DECELERATION,
+	"player.coyote_window_ticks": DEFAULT_COYOTE_WINDOW_TICKS,
+	"player.jump_buffer_ticks": DEFAULT_JUMP_BUFFER_TICKS,
+	"player.attack_anticipation_ticks": DEFAULT_ATTACK_ANTICIPATION_TICKS,
+	"player.attack_active_ticks": DEFAULT_ATTACK_ACTIVE_TICKS,
+	"player.attack_recovery_ticks": DEFAULT_ATTACK_RECOVERY_TICKS,
+	"player.attack_move_speed": DEFAULT_ATTACK_MOVE_SPEED,
+	"player.attack_damage": DEFAULT_ATTACK_DAMAGE,
+	"player.attack_box": DEFAULT_ATTACK_BOX,
+	"player.hurtbox_inset_pixels": DEFAULT_HURTBOX_INSET_PIXELS,
+	"player.attackbox_outset_pixels": DEFAULT_ATTACKBOX_OUTSET_PIXELS,
+	"player.max_health": DEFAULT_MAX_HEALTH,
+	"player.knockback_speed": DEFAULT_KNOCKBACK_SPEED,
+	"player.hitstun_ticks": DEFAULT_HITSTUN_TICKS,
+	"player.invulnerability_ticks": DEFAULT_INVULNERABILITY_TICKS,
+	"player.invulnerability_blink_interval_ticks": DEFAULT_INVULNERABILITY_BLINK_INTERVAL_TICKS,
+}
 
-@export var max_health: int = DEFAULT_MAX_HEALTH
-@export var knockback_speed: float = DEFAULT_KNOCKBACK_SPEED
-@export var hitstun_ticks: int = DEFAULT_HITSTUN_TICKS
-@export var invulnerability_ticks: int = DEFAULT_INVULNERABILITY_TICKS
-@export var invulnerability_blink_interval_ticks: int = DEFAULT_INVULNERABILITY_BLINK_INTERVAL_TICKS
+var parameters := FeelParameters.new(PARAMETER_DEFAULTS)
+## 绑定房间共享表后，导出属性只读；调参统一走面板的 edit/restore 提交。
+var _parameters_bound := false
+
+@export var body_box: Rect2 = BODY_BASE_BOX:
+	get: return parameters.rect("player.body_box")
+	set(value): _edit_parameter("player.body_box", value)
+@export var attack_buffer_ticks: int = InputBuffer.DEFAULT_ATTACK_WINDOW_TICKS:
+	get: return parameters.read("player.attack_buffer_ticks")
+	set(value): _edit_parameter("player.attack_buffer_ticks", value)
+@export var attack_turn_ticks: int = LongswordSlash.TURN_WINDOW_TICKS:
+	get: return parameters.read("player.attack_turn_ticks")
+	set(value): _edit_parameter("player.attack_turn_ticks", value)
+@export var max_speed: float = DEFAULT_MAX_SPEED:
+	get: return parameters.read("player.max_speed")
+	set(value): _edit_parameter("player.max_speed", value)
+@export var acceleration: float = DEFAULT_ACCELERATION:
+	get: return parameters.read("player.acceleration")
+	set(value): _edit_parameter("player.acceleration", value)
+@export var deceleration: float = DEFAULT_DECELERATION:
+	get: return parameters.read("player.deceleration")
+	set(value): _edit_parameter("player.deceleration", value)
+@export var jump_speed: float = DEFAULT_JUMP_SPEED:
+	get: return parameters.read("player.jump_speed")
+	set(value): _edit_parameter("player.jump_speed", value)
+@export var rise_gravity: float = DEFAULT_RISE_GRAVITY:
+	get: return parameters.read("player.rise_gravity")
+	set(value): _edit_parameter("player.rise_gravity", value)
+@export var fall_gravity: float = DEFAULT_FALL_GRAVITY:
+	get: return parameters.read("player.fall_gravity")
+	set(value): _edit_parameter("player.fall_gravity", value)
+@export var max_fall_speed: float = DEFAULT_MAX_FALL_SPEED:
+	get: return parameters.read("player.max_fall_speed")
+	set(value): _edit_parameter("player.max_fall_speed", value)
+@export var jump_cut_factor: float = DEFAULT_JUMP_CUT_FACTOR:
+	get: return parameters.read("player.jump_cut_factor")
+	set(value): _edit_parameter("player.jump_cut_factor", value)
+@export var jump_cut_window_ticks: int = DEFAULT_JUMP_CUT_WINDOW_TICKS:
+	get: return parameters.read("player.jump_cut_window_ticks")
+	set(value): _edit_parameter("player.jump_cut_window_ticks", value)
+@export var max_jumps: int = DEFAULT_MAX_JUMPS:
+	get: return parameters.read("player.max_jumps")
+	set(value): _edit_parameter("player.max_jumps", value)
+@export var air_acceleration: float = DEFAULT_AIR_ACCELERATION:
+	get: return parameters.read("player.air_acceleration")
+	set(value): _edit_parameter("player.air_acceleration", value)
+@export var air_deceleration: float = DEFAULT_AIR_DECELERATION:
+	get: return parameters.read("player.air_deceleration")
+	set(value): _edit_parameter("player.air_deceleration", value)
+@export var coyote_window_ticks: int = DEFAULT_COYOTE_WINDOW_TICKS:
+	get: return parameters.read("player.coyote_window_ticks")
+	set(value): _edit_parameter("player.coyote_window_ticks", value)
+@export var jump_buffer_ticks: int = DEFAULT_JUMP_BUFFER_TICKS:
+	get: return parameters.read("player.jump_buffer_ticks")
+	set(value): _edit_parameter("player.jump_buffer_ticks", value)
+@export var attack_anticipation_ticks: int = DEFAULT_ATTACK_ANTICIPATION_TICKS:
+	get: return parameters.read("player.attack_anticipation_ticks")
+	set(value): _edit_parameter("player.attack_anticipation_ticks", value)
+@export var attack_active_ticks: int = DEFAULT_ATTACK_ACTIVE_TICKS:
+	get: return parameters.read("player.attack_active_ticks")
+	set(value): _edit_parameter("player.attack_active_ticks", value)
+@export var attack_recovery_ticks: int = DEFAULT_ATTACK_RECOVERY_TICKS:
+	get: return parameters.read("player.attack_recovery_ticks")
+	set(value): _edit_parameter("player.attack_recovery_ticks", value)
+@export var attack_move_speed: float = DEFAULT_ATTACK_MOVE_SPEED:
+	get: return parameters.read("player.attack_move_speed")
+	set(value): _edit_parameter("player.attack_move_speed", value)
+@export var attack_damage: int = DEFAULT_ATTACK_DAMAGE:
+	get: return parameters.read("player.attack_damage")
+	set(value): _edit_parameter("player.attack_damage", value)
+@export var attack_box: Rect2 = DEFAULT_ATTACK_BOX:
+	get: return parameters.rect("player.attack_box")
+	set(value): _edit_parameter("player.attack_box", value)
+@export var hurtbox_inset_pixels: int = DEFAULT_HURTBOX_INSET_PIXELS:
+	get: return parameters.read("player.hurtbox_inset_pixels")
+	set(value): _edit_parameter("player.hurtbox_inset_pixels", value)
+@export var attackbox_outset_pixels: int = DEFAULT_ATTACKBOX_OUTSET_PIXELS:
+	get: return parameters.read("player.attackbox_outset_pixels")
+	set(value): _edit_parameter("player.attackbox_outset_pixels", value)
+
+@export var max_health: int = DEFAULT_MAX_HEALTH:
+	get: return parameters.read("player.max_health")
+	set(value): _edit_parameter("player.max_health", value)
+@export var knockback_speed: float = DEFAULT_KNOCKBACK_SPEED:
+	get: return parameters.read("player.knockback_speed")
+	set(value): _edit_parameter("player.knockback_speed", value)
+@export var hitstun_ticks: int = DEFAULT_HITSTUN_TICKS:
+	get: return parameters.read("player.hitstun_ticks")
+	set(value): _edit_parameter("player.hitstun_ticks", value)
+@export var invulnerability_ticks: int = DEFAULT_INVULNERABILITY_TICKS:
+	get: return parameters.read("player.invulnerability_ticks")
+	set(value): _edit_parameter("player.invulnerability_ticks", value)
+@export var invulnerability_blink_interval_ticks: int = DEFAULT_INVULNERABILITY_BLINK_INTERVAL_TICKS:
+	get: return parameters.read("player.invulnerability_blink_interval_ticks")
+	set(value): _edit_parameter("player.invulnerability_blink_interval_ticks", value)
 
 var facing: int = 1
 
@@ -80,10 +184,12 @@ var _queued_slash: bool = false
 var _tick: int = 0
 var _jumps_used: int = 0
 var _jumping: bool = false
-var _jump_cut_applied: bool = false
+var fixed_jump_height: bool = false
+var _can_cut_jump: bool = false
 var _jump_elapsed_ticks: int = 0
 var _jump_started_this_tick: bool = false
 var _was_on_floor: bool = false
+var _floor_contact_valid: bool = true
 var _health: int = DEFAULT_MAX_HEALTH
 var _invulnerable_ticks: int = 0
 var _hitstun_ticks: int = 0
@@ -91,6 +197,7 @@ var _knockback_velocity_x: float = 0.0
 
 @onready var _visual: Node2D = $Visual
 @onready var _slash_visual: ColorRect = $Visual/Slash
+@onready var _combat_simulation := get_parent() as CombatSimulation
 
 
 func _ready() -> void:
@@ -99,7 +206,7 @@ func _ready() -> void:
 	_coyote = CoyoteTimer.new(coyote_window_ticks)
 	_input_buffer = InputBuffer.new({
 		InputBuffer.JUMP: jump_buffer_ticks,
-		InputBuffer.ATTACK: InputBuffer.DEFAULT_ATTACK_WINDOW_TICKS,
+		InputBuffer.ATTACK: attack_buffer_ticks,
 	})
 	_slash = LongswordSlash.new(
 		attack_anticipation_ticks,
@@ -108,6 +215,7 @@ func _ready() -> void:
 		attack_damage,
 		attack_box
 	)
+	_slash.turn_window_ticks = attack_turn_ticks
 	_queued_slash = false
 	_health = maxi(max_health, 0)
 	_update_visual_anchor()
@@ -115,11 +223,41 @@ func _ready() -> void:
 
 
 func set_input_source(source: InputSource) -> void:
+	if source == _input_source:
+		return
 	_input_source = source
+	input_source_changed.emit(source)
 
 
 func get_input_source() -> InputSource:
 	return _input_source
+
+
+func reset_for_room(spawn_position: Vector2) -> void:
+	global_position = spawn_position
+	velocity = Vector2.ZERO
+	facing = 1
+	_visual.scale.x = facing
+	_jumps_used = 0
+	_jumping = false
+	_can_cut_jump = false
+	_jump_elapsed_ticks = 0
+	_jump_started_this_tick = false
+	_was_on_floor = false
+	# 瞬移后 CharacterBody2D 仍保留上次滑动的碰撞结果，等正常推进再重新采样。
+	_floor_contact_valid = false
+	_coyote.reset()
+	_input_buffer.clear_all()
+	_slash.reset()
+	_queued_slash = false
+	_invulnerable_ticks = 0
+	_hitstun_ticks = 0
+	_knockback_velocity_x = 0.0
+	_health = maxi(get_max_health(), 0)
+	_update_invulnerability_visual()
+	_update_visual_anchor()
+	_update_slash_visual()
+	health_changed.emit(_health, get_max_health())
 
 
 func get_slash_phase() -> int:
@@ -146,12 +284,12 @@ func get_visual_anchor() -> Vector2:
 
 ## 未偏移、朝右的玩家身体基准框（16×28）。
 func get_body_base_box() -> Rect2:
-	return BODY_BASE_BOX
+	return body_box
 
 
 ## 实际受击框（世界整数像素）：16×28 基准框每边收缩 hurtbox_inset_pixels。
 func get_hurt_box() -> Rect2:
-	return _resolve_hit_box(BODY_BASE_BOX, facing, -hurtbox_inset_pixels)
+	return _resolve_hit_box(body_box, facing, -hurtbox_inset_pixels)
 
 
 ## 未偏移、朝右的攻击基准框（32×24），供对照与测试保留。
@@ -216,7 +354,10 @@ func take_damage(amount: int, source_position: Vector2) -> bool:
 	_invulnerable_ticks = invulnerability_ticks
 	_hitstun_ticks = hitstun_ticks
 	_knockback_velocity_x = _knockback_direction(source_position) * knockback_speed
+	var depleted := _health == 0
 	health_changed.emit(_health, max_health)
+	if depleted:
+		health_depleted.emit()
 	return true
 
 
@@ -231,6 +372,10 @@ func _knockback_direction(source_position: Vector2) -> float:
 ## 登记本次挥砍已结算的目标；同一目标重复登记返回 false。
 func register_attack_target(target: Variant) -> bool:
 	return _slash.register_resolved_target(target)
+
+
+func forget_attack_target(target: Variant) -> void:
+	_slash.forget_resolved_target(target)
 
 
 func is_attack_target_resolved(target: Variant) -> bool:
@@ -251,6 +396,10 @@ func _physics_process(delta: float) -> void:
 	if actions.attack_pressed:
 		_input_buffer.record(InputBuffer.ATTACK, tick)
 
+	if _combat_simulation != null and _combat_simulation.is_combat_tick_frozen():
+		return
+
+	_update_invulnerability_visual()
 	_update_slash(tick)
 	if _hitstun_ticks > 0:
 		_update_hitstun(delta)
@@ -259,6 +408,7 @@ func _physics_process(delta: float) -> void:
 		_update_horizontal(actions.move_axis, delta)
 		_update_vertical(actions, delta, tick)
 	move_and_slide()
+	_floor_contact_valid = true
 	_update_grounded_state(tick)
 	_update_visual_anchor()
 	_update_slash_visual()
@@ -301,11 +451,10 @@ func _start_slash() -> void:
 	_slash.start(facing)
 
 
-## 每 tick 的计时器：只处理按真实物理 tick 推进的无敌与闪烁。
+## 无敌按真实物理 tick 计时，闪烁画面随战斗模拟暂停。
 func _tick_status_timers() -> void:
 	if _invulnerable_ticks > 0:
 		_invulnerable_ticks -= 1
-	_update_invulnerability_visual()
 
 
 ## 无敌期间按固定间隔闪烁；无敌结束后一定恢复可见。
@@ -346,8 +495,9 @@ func _update_facing(axis: float) -> void:
 
 func _update_horizontal(axis: float, delta: float) -> void:
 	var speed_cap := max_speed if _slash.is_idle() else attack_move_speed
-	var accel := acceleration if is_on_floor() else air_acceleration
-	var decel := deceleration if is_on_floor() else air_deceleration
+	var grounded := is_grounded()
+	var accel := acceleration if grounded else air_acceleration
+	var decel := deceleration if grounded else air_deceleration
 	# 挥砍期间把已有速度也直接压到上限：进攻首帧不能保留地面最高速度。
 	if not _slash.is_idle():
 		velocity.x = clampf(velocity.x, -speed_cap, speed_cap)
@@ -383,7 +533,7 @@ func _try_jump(tick: int) -> bool:
 func can_jump_on(tick: int) -> bool:
 	if _jumps_used >= max_jumps:
 		return false
-	return is_on_floor() or _coyote.can_jump(tick)
+	return is_grounded() or _coyote.can_jump(tick)
 
 
 func _start_jump(tick: int) -> void:
@@ -392,7 +542,7 @@ func _start_jump(tick: int) -> void:
 		_coyote.consume()
 	_jumps_used += 1
 	_jumping = true
-	_jump_cut_applied = false
+	_can_cut_jump = not fixed_jump_height
 	_jump_elapsed_ticks = 0
 	_jump_started_this_tick = true
 	# 起跳 tick 记为 0，本 tick 不叠加重力，初速保持为配置值。
@@ -407,7 +557,7 @@ func _apply_gravity(delta: float) -> void:
 
 
 func _apply_jump_cut(actions: ActionState) -> void:
-	if not _jumping or _jump_cut_applied:
+	if not _can_cut_jump:
 		return
 	if actions.jump_held:
 		return
@@ -416,7 +566,7 @@ func _apply_jump_cut(actions: ActionState) -> void:
 	if velocity.y >= 0.0:
 		return
 	velocity.y *= jump_cut_factor
-	_jump_cut_applied = true
+	_can_cut_jump = false
 
 
 func _update_grounded_state(tick: int) -> void:
@@ -427,7 +577,7 @@ func _update_grounded_state(tick: int) -> void:
 		_jumps_used = 0
 		_jumping = false
 		_jump_elapsed_ticks = 0
-		_jump_cut_applied = false
+		_can_cut_jump = false
 		# 本 tick 采样时角色还在空中，起跳判断看不到真实着地；
 		# move_and_slide 之后确认落地，再试一次未消费的按下。
 		_try_jump(tick)
@@ -438,3 +588,46 @@ func _update_grounded_state(tick: int) -> void:
 			_coyote.notify_left_ground(tick)
 	_was_on_floor = on_floor
 	_jump_started_this_tick = false
+
+
+func bind_parameters(source: FeelParameters) -> void:
+	parameters = parameters.bind_to(source)
+	_slash.parameters = source
+	_coyote.parameters = source
+	_input_buffer.parameters = source
+	source.changed.connect(_on_parameters_changed)
+	_parameters_bound = true
+
+
+## 独立场景的导出 setter 仍写自己的表；绑定房间共享表后忽略直接写入，
+## 运行中的调参只能经面板的 edit/restore 原子提交。
+func _edit_parameter(key: String, value: Variant) -> void:
+	if not _parameters_bound:
+		parameters.edit(key, value)
+
+
+func _on_parameters_changed(previous: Dictionary) -> void:
+	_invulnerable_ticks = parameters.retime_remaining("player.invulnerability_ticks", _invulnerable_ticks, previous)
+	_hitstun_ticks = parameters.retime_remaining("player.hitstun_ticks", _hitstun_ticks, previous)
+	if previous["player.invulnerability_ticks"] != invulnerability_ticks \
+			or previous["player.invulnerability_blink_interval_ticks"] != invulnerability_blink_interval_ticks:
+		if _combat_simulation == null or not _combat_simulation.is_hit_stop_active():
+			_update_invulnerability_visual()
+	var old_max: int = previous["player.max_health"]
+	if old_max != max_health:
+		if _health > 0:
+			_health = clampi(_health + max_health - old_max, 1, max_health)
+		health_changed.emit(_health, max_health)
+
+
+func is_grounded() -> bool:
+	return _floor_contact_valid and is_on_floor()
+
+
+func get_window_readings() -> Dictionary:
+	var tick := maxi(0, _tick - 1)
+	return {
+		"coyote": _coyote.remaining(tick),
+		"jump": _input_buffer.remaining(InputBuffer.JUMP, tick),
+		"attack": _input_buffer.remaining(InputBuffer.ATTACK, tick),
+	}

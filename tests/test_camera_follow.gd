@@ -93,13 +93,13 @@ func test_room_is_two_screens_wide_and_keeps_existing_landmarks() -> void:
 	assert_float((_room.get_node("WallLeft") as Node2D).position.x).is_equal(4.0)
 	assert_float((_room.get_node("WallRight") as Node2D).position.x).is_equal(636.0)
 
-	# 出生点、平台相对左端的位置与视觉高度保持不变。
+	# 出生点和平台到左墙的距离保持不变，平台顶面距地面 42 px。
 	var spawn := _room.get_node("SpawnPoint") as Node2D
 	assert_float(spawn.position.x).is_equal(32.0)
 	assert_float(spawn.position.y).is_equal(150.0)
 	var platform := _room.get_node("Platform") as Node2D
 	assert_float(platform.position.x).is_equal(140.0)
-	assert_float(platform.position.y).is_equal(115.0)
+	assert_float(platform.position.y).is_equal(125.0)
 
 
 func test_camera_starts_at_left_edge_center() -> void:

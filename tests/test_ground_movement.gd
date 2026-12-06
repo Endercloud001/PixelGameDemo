@@ -152,7 +152,7 @@ func test_platform_supports_player_and_walking_off_it_falls() -> void:
 	_player.velocity = Vector2.ZERO
 	await _advance(40)
 	assert_bool(_player.is_on_floor()).is_true()
-	assert_float(_player.position.y).is_between(97.0, 99.0)
+	assert_float(_player.position.y).is_between(107.0, 109.0)
 
 	_drive(_repeat(1.0, 120))
 	var left_platform := false

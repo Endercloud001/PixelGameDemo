@@ -220,6 +220,7 @@ func test_hitstun_holds_the_120_knockback_for_six_ticks_over_held_input_and_slas
 	await _advance(1)
 	assert_int(_player.get_health()).is_equal(2)
 	assert_bool(_player.is_in_hitstun()).is_true()
+	await _advance(_room.get_hit_stop_remaining_ticks())
 	# 朝右按住输入、且正在挥砍，但击退优先级更高：方向仍是远离敌人（向左）。
 	for i in 6:
 		await _advance(1)
@@ -237,6 +238,7 @@ func test_input_pressed_during_hitstun_is_sampled_and_jumps_when_hitstun_ends() 
 	_place_bodies(300.0, 312.0)
 	await _advance(1)
 	assert_bool(_player.is_in_hitstun()).is_true()
+	await _advance(_room.get_hit_stop_remaining_ticks())
 
 	# 硬直第 1 个 tick 按下跳跃：采样与预存照常发生，但硬直期间不执行。
 	var jump_frame := ActionState.new()
@@ -284,12 +286,13 @@ func test_invulnerability_blinks_then_ends_visible_after_sixty_ticks() -> void:
 	assert_bool(visual.visible).is_true()
 
 
-func test_contact_and_invulnerability_expire_at_exactly_sixty_ticks() -> void:
+func test_invulnerability_uses_real_ticks_and_contact_cooldown_uses_combat_ticks() -> void:
 	_place_bodies(300.0, 312.0)
 	await _advance(1)
 	assert_int(_player.get_health()).is_equal(2)
+	var frozen_ticks := _room.get_hit_stop_remaining_ticks()
 
-	# 每一 tick 都重新贴回敌人，保证接触持续存在；无敌与敌人冷却都应拒绝结算。
+	# 每一 tick 都重新贴回敌人，保证接触持续存在。
 	for i in 59:
 		_player.position = Vector2(_enemy.position.x - 10.0, GROUND_Y)
 		_player.velocity = Vector2.ZERO
@@ -297,6 +300,13 @@ func test_contact_and_invulnerability_expire_at_exactly_sixty_ticks() -> void:
 	assert_int(_player.get_health()).is_equal(2)
 	assert_int(_player.get_invulnerable_ticks()).is_equal(1)
 
+	for ticks_left in range(frozen_ticks, 0, -1):
+		_player.position = Vector2(_enemy.position.x - 10.0, GROUND_Y)
+		_player.velocity = Vector2.ZERO
+		await _advance(1)
+		assert_int(_player.get_invulnerable_ticks()).is_equal(0)
+		assert_int(_enemy.get_contact_cooldown_ticks()).is_equal(ticks_left)
+		assert_int(_player.get_health()).is_equal(2)
 	_player.position = Vector2(_enemy.position.x - 10.0, GROUND_Y)
 	_player.velocity = Vector2.ZERO
 	await _advance(1)
@@ -304,8 +314,8 @@ func test_contact_and_invulnerability_expire_at_exactly_sixty_ticks() -> void:
 	assert_int(_player.get_invulnerable_ticks()).is_equal(60)
 	assert_int(_hud.get_filled_count()).is_equal(1)
 
-	# 再过一个完整的 60 tick，生命归零并停在下限 0。
-	for i in 59:
+	# 再过 60 个战斗 tick，下一次有效接触将生命扣到 0，并登记重档顿帧。
+	for i in 59 + frozen_ticks:
 		_player.position = Vector2(_enemy.position.x - 10.0, GROUND_Y)
 		_player.velocity = Vector2.ZERO
 		await _advance(1)
@@ -316,11 +326,21 @@ func test_contact_and_invulnerability_expire_at_exactly_sixty_ticks() -> void:
 	await _advance(1)
 	assert_int(_player.get_health()).is_equal(0)
 	assert_int(_hud.get_filled_count()).is_equal(0)
+	assert_int(_combat.get_contact_hit_count()).is_equal(3)
+	assert_int(_enemy.get_contact_cooldown_ticks()).is_equal(_enemy.contact_cooldown_ticks)
 
-	_player.position = Vector2(_enemy.position.x - 10.0, GROUND_Y)
-	_player.velocity = Vector2.ZERO
-	await _advance(20)
+	var heavy_ticks := _room.hit_stop_table.ticks_for(HitStopTable.Level.HEAVY)
+	assert_int(_room.get_hit_stop_remaining_ticks()).is_equal(heavy_ticks)
+	await _advance(heavy_ticks)
 	assert_int(_player.get_health()).is_equal(0)
+	assert_bool(_room.is_combat_tick_frozen()).is_true()
+	# SceneTree 在同一个物理 tick 中先清空延迟队列，再派发物理计时器。
+	var last_frozen_frame := Engine.get_physics_frames()
+	await get_tree().create_timer(0.0, true, true).timeout
+	assert_int(Engine.get_physics_frames()).is_equal(last_frozen_frame)
+	assert_int(_player.get_health()).is_equal(_player.get_max_health())
+	assert_int(_hud.get_filled_count()).is_equal(3)
+	assert_bool(_room.is_hit_stop_active()).is_false()
 
 
 func test_the_enemy_never_leaves_the_field_on_either_side() -> void:

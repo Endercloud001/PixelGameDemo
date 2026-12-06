@@ -1,0 +1,15 @@
+[gd_scene load_steps=4 format=3]
+
+[ext_resource type="Script" path="res://scripts/input/touch_controls.gd" id="1_touch_controls"]
+[ext_resource type="Resource" path="res://scenes/ui/touch_control_layout.tres" id="2_layout"]
+[ext_resource type="PackedScene" path="res://scenes/ui/touch_settings.tscn" id="3_settings"]
+
+[node name="TouchControls" type="CanvasLayer"]
+process_mode = 3
+layer = 2
+script = ExtResource("1_touch_controls")
+layout = ExtResource("2_layout")
+
+[node name="Visual" type="Node2D" parent="."]
+
+[node name="Settings" parent="." instance=ExtResource("3_settings")]

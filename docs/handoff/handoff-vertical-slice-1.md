@@ -62,12 +62,12 @@
 - **生命归零**：短暂顿帧 + 房间重置，**不做**死亡界面与重开流程。
 - **对象池两段式**：#15/#16 先直接实例化留基线，#17 再统一入池。
 - **导出配置**：`export_presets.cfg` **入库**，`export_credentials.cfg` 忽略。
-- **性能硬指标**：Android 8 / 2GB / Adreno 5xx；60 FPS 目标、45 FPS 底线；内存 ≤250MB；包体 Android ≤25MB、Windows ≤30MB（数字待精简模板验证后修订）。
+- **性能硬指标**：Android 8 / 2GB / Adreno 5xx；60 FPS 目标、45 FPS 底线；内存 ≤250MB；包体按 [ADR-0002](../ADRs/0002-package-size-metrics.md) 分口径——原始产物 Windows ≤90MB、Android 双 ABI debug ≤55MB（VS2 门禁），下载体积 30/25MB（产品目标），原始产物 30/25MB 为模板裁剪后的 stretch。
 - **第一原则**：流畅永远高于堆砌视觉效果。
 
 ## 7. 已知风险与未验证项
 
-1. **Android 导出模板未验证**。ADR-0001 记录 Godot 默认包体偏大（~90MB），需自编译精简模板。ticket #21 只承诺产出可安装 debug APK 并记录实测，**不承担**压到 25MB。
+1. **Android 导出模板未验证**。ADR-0001 记录 Godot 默认包体偏大（~90MB），需自编译精简模板。ticket #21 只承诺产出可安装 debug APK 并记录实测，**不承担**压到 25MB（目标口径见 [ADR-0002](../ADRs/0002-package-size-metrics.md)）。
 2. **程序化美术是最大风险**。角色关键帧必须人工或 AI 辅助后人工修整，`docs/research/art_pipeline_survey.md` 有 4 条未验证假设。
 3. **默认参数表全是初值**，没有实测。80 px/s 走速这类数字只是试玩起点，不是验收标准。
 4. **`gh --blocked-by` 吃的是 issue 号，不是 ticket 编号**。ticket 编号 N 对应 issue 号 N+1（spec 占了 #1）。手工加依赖时注意。

@@ -537,7 +537,7 @@
 - 音频、粒子、屏幕震动、相机冲击等表现层强化。
 - 手柄支持（接口预留，不在本切片验收）。
 - iOS 构建。
-- 包体大小门禁（Android ≤ 25MB / Windows ≤ 30MB 的目标仍有效，但依赖 ADR-0001 记录的 export template 精简验证，不在本切片强制）。
+- 包体大小门禁（原 Android ≤25MB / Windows ≤30MB 已由 [ADR-0002](../ADRs/0002-package-size-metrics.md) 的分口径目标取代：VS2 原始产物门禁 Windows ≤90MB、Android 双 ABI debug ≤55MB；30/25MB 为下载体积产品目标与原始产物 stretch goal。本切片不强制）。
 
 ## Further Notes
 

@@ -1,6 +1,6 @@
 # 基础构想（Basic Idea）
 
-> 状态：v1.1（2026-12-05），grilling 第 1–9 轮全部收敛，第 4 步（需求访谈）完成。
+> 状态：v1.1（2026-12-05），v1.2 修订包体目标口径（见 ADR-0002）；grilling 第 1–9 轮全部收敛，第 4 步（需求访谈）完成。
 > 标记说明：【已定】= 已在访谈中确认；【提议】= agent 建议、待用户确认；【待定】= 仍需讨论。
 > 完整问答见 `docs/grilling/2026-12-04-grilling-session.md`。
 
@@ -17,13 +17,15 @@
 
 ## 2. 性能与体积目标
 
-【已定，数字待「空项目 → 精简模板」验证后修订】
+【已定；包体口径见 [ADR-0002](../ADRs/0002-package-size-metrics.md)，原始产物为 VS2 门禁】
 
 - 目标机型基线：Android 8、2GB 内存、Adreno 5xx 级别 GPU。
 - 帧率：目标 60 FPS，底线 45 FPS，战斗中不允许持续低于底线。
 - 运行内存：≤ 250MB。
-- 安装包：Android ≤ 25MB，Windows ≤ 30MB。
-- 包体能否达标取决于 Godot export template 能否精简到位，见 `docs/ADRs/0001-engine-choice.md`。
+- 原始产物（硬门禁）：Windows ≤90MB 单 EXE，Android ≤55MB 双 ABI debug APK。
+- 下载体积（产品目标）：Windows ≤30MB（压缩），Android ≤25MB/设备（AAB arm64 release；交付变更需审批）。
+- 安装后体积：单列报告，不参与门禁。
+- 原始产物 30/25MB 为模板裁剪成功后的 stretch goal；1/100 不采纳。包体能否进一步下降取决于 Godot export template 能否精简到位，见 [ADR-0001](../ADRs/0001-engine-choice.md) 与 [ADR-0002](../ADRs/0002-package-size-metrics.md)。
 
 ## 3. 技术栈
 

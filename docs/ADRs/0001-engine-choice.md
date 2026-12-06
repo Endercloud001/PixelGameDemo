@@ -20,7 +20,7 @@
 
 ## 代价与风险
 
-- **默认包体大。** 空项目在 Windows 上接近 90MB，必须自编译精简 export template 才能压到 5–10MB 级别。这条链路是 C++ / SCons，出错时排查成本高。**缓解措施：在第一周就完成一次「空项目 → 5MB」的打通验证，而不是等玩法做完再处理。**
+- **默认包体大。** 空项目在 Windows 上接近 90MB，必须自编译精简 export template 才能压到 5–10MB 级别（该数字为未验证估计；包体目标口径见 [ADR-0002](0002-package-size-metrics.md)）。这条链路是 C++ / SCons，出错时排查成本高。**缓解措施：在第一周就完成一次「空项目 → 5MB」的打通验证，而不是等玩法做完再处理。**
 - **2D 合批缺少官方 4.x 文档**，且自定义 `draw_mesh` 会打断合批。缓解措施：同类精灵共用图集、避免混排自定义绘制、用 profiler 的 2D draw call 计数验证，不靠直觉。
 - **iOS 构建必须 macOS + Xcode**，这是所有原生引擎的共同约束。需要一个 Mac 或云 CI 才能出 iOS 包。
 
@@ -35,5 +35,7 @@
 | raylib | 是库而非引擎，场景、资源管线、UI、音频都要自己写，单人维护成本反而更高。 |
 
 ## 相关决策
+
+- 包体大小的分口径目标见 [ADR-0002](0002-package-size-metrics.md)。本 ADR 只保留引擎选型与「模板需自编译」的风险；包体数字以后者为准。
 
 技术清单中已明确排除 **ASTC**、**Basis Universal** 与 **Texture Carving**，理由见 `docs/research/engine_and_tech_survey.md` 第 5 节与 4.5 节。核心结论：对像素风小图，块压缩在磁盘上反而更大，而显存占用对 1GB 基线不构成瓶颈；且 Compatibility 渲染器下高质量压缩开关不生效。

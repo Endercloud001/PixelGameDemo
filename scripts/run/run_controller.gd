@@ -9,8 +9,14 @@ extends Control
 const ROOM_SCENE := preload("res://scenes/rooms/room_01.tscn")
 const PLAYABLE_TYPES: Array = [RouteGenerator.TYPE_COMBAT, RouteGenerator.TYPE_EVENT]
 const EVENT_HOLD_TICKS := 45
+## 显示失败或结算后先忽略输入这么多 tick，避免触屏补发的模拟鼠标事件立刻触发重开。
+const RESTART_GRACE_TICKS := 30
 const EVENT_TEXT := "事件（占位）\n本轮不进入事件内容"
 const DEFEAT_TEXT := "战斗失败\n按任意键以同一种子重开"
+const SUMMARY_TITLE := "本轮试玩结束"
+const SUMMARY_MARKS_TITLE := "累计印记："
+const SUMMARY_NO_MARKS := "无"
+const SUMMARY_FOOTER := "按任意键重开"
 
 @export var start_seed: int = 1
 
@@ -21,6 +27,7 @@ var _room: BattleRoom
 var _offered: Array = []
 var _awaiting_contract := false
 var _awaiting_restart := false
+var _restart_grace_ticks := 0
 var _event_ticks_left := 0
 var _selection_accepted := false
 
@@ -32,6 +39,7 @@ var _selection_accepted := false
 
 
 func _ready() -> void:
+	UiFont.apply_tree(_message)
 	_catalog = ContractDraft.load_catalog(ContractDraft.CATALOG_PATH)
 	_route_view.node_selected.connect(_on_node_selected)
 	_contract_view.contract_chosen.connect(_on_contract_chosen)
@@ -45,6 +53,7 @@ func start_run(seed_value: int) -> void:
 	_offered = []
 	_awaiting_contract = false
 	_awaiting_restart = false
+	_restart_grace_ticks = 0
 	_event_ticks_left = 0
 	_contract_view.visible = false
 	_message.visible = false
@@ -97,6 +106,8 @@ func get_message_text() -> String:
 
 
 func _physics_process(_delta: float) -> void:
+	if _restart_grace_ticks > 0:
+		_restart_grace_ticks -= 1
 	if _event_ticks_left <= 0:
 		return
 	_event_ticks_left -= 1
@@ -106,7 +117,7 @@ func _physics_process(_delta: float) -> void:
 
 
 func _input(event: InputEvent) -> void:
-	if not _awaiting_restart or not _is_press(event):
+	if not _awaiting_restart or _restart_grace_ticks > 0 or not _is_press(event):
 		return
 	get_viewport().set_input_as_handled()
 	start_run(_run_state.seed_value)
@@ -177,10 +188,48 @@ func _on_battle_lost() -> void:
 	_freeze_room()
 	_show_message(DEFEAT_TEXT)
 	_awaiting_restart = true
+	_restart_grace_ticks = RESTART_GRACE_TICKS
 
 
 func _show_map() -> void:
 	_route_view.show_route(_route, _run_state.current_position(), PLAYABLE_TYPES)
+	if _is_slice_end():
+		_show_summary()
+
+
+## 下一个可走节点本轮不可玩（或已无节点）时，本轮试玩到此结束。
+func _is_slice_end() -> bool:
+	var position := _run_state.current_position()
+	var next_floor: int = position["floor_index"]
+	var next_node: int = position["node_index"] + 1
+	if next_floor < 0:
+		next_floor = 0
+		next_node = 0
+	elif next_node >= RouteGenerator.NODES_PER_FLOOR:
+		next_floor += 1
+		next_node = 0
+	var entry := RouteGenerator.node_at(_route, next_floor, next_node)
+	return entry.is_empty() or not PLAYABLE_TYPES.has(entry.get("type"))
+
+
+func get_summary_text() -> String:
+	var lines: Array[String] = [SUMMARY_TITLE, "", SUMMARY_MARKS_TITLE]
+	var marks := RunBuild.merge([], _run_state.selected_marks)
+	if marks.is_empty():
+		lines.append(SUMMARY_NO_MARKS)
+	for mark: Dictionary in marks:
+		lines.append(ContractView.describe_mark(mark))
+	lines.append("")
+	lines.append(SUMMARY_FOOTER)
+	return "\n".join(lines)
+
+
+func _show_summary() -> void:
+	_clear_room_input()
+	_route_view.visible = false
+	_show_message(get_summary_text())
+	_awaiting_restart = true
+	_restart_grace_ticks = RESTART_GRACE_TICKS
 
 
 func _show_message(text: String) -> void:

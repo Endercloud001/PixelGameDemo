@@ -7,13 +7,22 @@ extends CanvasLayer
 ## RunState 后再调用 show_route 刷新。提交后在下次 show_route 前锁定输入。
 
 signal node_selected(floor_index: int, node_index: int)
+## 点击了不能进入的节点时发出，reason 为 REASON_* 之一，同时在画面底部显示提示。
+signal node_rejected(floor_index: int, node_index: int, reason: String)
+
+const REASON_PLACEHOLDER := "placeholder"
+const REASON_UNREACHABLE := "unreachable"
+const HINT_TEXTS := {
+	REASON_PLACEHOLDER: "该节点本轮尚未开放",
+	REASON_UNREACHABLE: "需要先通过前面的节点",
+}
+const HINT_SECONDS := 1.6
 
 const NODE_SIZE := Vector2(30, 36)
 const NODE_STEP_X := 36.0
 const ORIGIN_X := 28.0
 const FLOOR_ROW_Y: Array[float] = [128.0, 76.0, 24.0]
 const BORDER := 2.0
-const FONT_SIZE := 8
 const PLACEHOLDER_TEXT := "仅占位"
 
 const TYPE_COLORS := {
@@ -43,16 +52,20 @@ var _route: Array = []
 var _current := {"floor_index": -1, "node_index": -1}
 var _playable_types: Array = []
 var _locked := false
+var _hint_ticks_left := 0
 
 @onready var _container: Control = $Nodes
+@onready var _hint: Label = $Hint
 
 
 func _ready() -> void:
+	UiFont.apply_tree(self)
+	_hint.visible = false
 	for floor_index in RouteGenerator.FLOOR_COUNT:
 		var floor_label := Label.new()
 		floor_label.name = "Floor%d" % floor_index
 		floor_label.text = "%d层" % (floor_index + 1)
-		floor_label.add_theme_font_size_override("font_size", FONT_SIZE)
+		UiFont.apply(floor_label)
 		floor_label.position = Vector2(4, FLOOR_ROW_Y[floor_index] + 12)
 		floor_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		_container.add_child(floor_label)
@@ -68,6 +81,8 @@ func show_route(route: Array, current: Dictionary, playable_types: Array) -> voi
 	}
 	_playable_types = playable_types
 	_locked = false
+	_hint.visible = false
+	_hint_ticks_left = 0
 	visible = true
 	for key: Vector2i in _nodes:
 		_render_node(key.x, key.y)
@@ -79,11 +94,39 @@ func get_node_rect(floor_index: int, node_index: int) -> Control:
 
 ## 只放行游标的同层下一节点或下一层首个节点；成功后锁定到下次 show_route。
 func select_node(floor_index: int, node_index: int) -> bool:
-	if _locked or not is_node_selectable(floor_index, node_index):
+	if _locked:
+		return false
+	if not is_node_selectable(floor_index, node_index):
+		_reject(floor_index, node_index)
+		return false
+	if not is_node_playable(floor_index, node_index):
+		_reject(floor_index, node_index, REASON_PLACEHOLDER)
 		return false
 	_locked = true
 	node_selected.emit(floor_index, node_index)
 	return true
+
+
+func get_hint_text() -> String:
+	return _hint.text if _hint.visible else ""
+
+
+func _reject(floor_index: int, node_index: int, reason := "") -> void:
+	if RouteGenerator.node_at(_route, floor_index, node_index).is_empty():
+		return
+	if reason.is_empty():
+		reason = REASON_PLACEHOLDER if not is_node_playable(floor_index, node_index) else REASON_UNREACHABLE
+	_hint.text = HINT_TEXTS[reason]
+	_hint.visible = true
+	_hint_ticks_left = int(HINT_SECONDS * 60.0)
+	node_rejected.emit(floor_index, node_index, reason)
+
+
+func _physics_process(_delta: float) -> void:
+	if _hint_ticks_left > 0:
+		_hint_ticks_left -= 1
+		if _hint_ticks_left == 0:
+			_hint.visible = false
 
 
 func is_node_selectable(floor_index: int, node_index: int) -> bool:
@@ -149,7 +192,7 @@ func _build_node(floor_index: int, node_index: int) -> void:
 func _make_label(label_name: String, top: float, width: float) -> Label:
 	var label := Label.new()
 	label.name = label_name
-	label.add_theme_font_size_override("font_size", FONT_SIZE)
+	UiFont.apply(label, UiFont.SIZE_SMALL)
 	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	label.clip_text = true
 	label.position = Vector2(0, top)

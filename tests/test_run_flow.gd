@@ -247,8 +247,11 @@ func test_event_node_shows_placeholder_and_returns_to_map() -> void:
 	assert_dict(_run.get_run_state().current_position()).is_equal({"floor_index": 0, "node_index": 2})
 	assert_bool(_run.select_node(0, 3)).is_false()
 
-	assert_bool(await _wait_until(func() -> bool: return _route_view().visible)).is_true()
-	assert_str(_run.get_message_text()).is_empty()
+	# 种子 11 在事件节点 (0,2) 之后是商店 (0,3)，返回地图触发本轮试玩结算。
+	assert_bool(await _wait_until(_run.is_awaiting_restart)).is_true()
+	assert_bool(_route_view().visible).is_false()
+	assert_str(_run.get_message_text()).is_equal(_run.get_summary_text())
+	assert_str(_run.get_message_text()).contains(RunController.SUMMARY_TITLE)
 	assert_that(_run.get_current_room()).is_null()
 	assert_bool(_route_view().is_node_selectable(0, 3)).is_true()
 	assert_bool(_route_view().is_node_playable(0, 3)).is_false()
@@ -268,12 +271,18 @@ func test_defeat_waits_for_input_then_restarts_with_the_same_seed() -> void:
 	assert_bool(await _wait_until(_run.is_awaiting_restart)).is_true()
 	assert_str(_run.get_message_text()).is_equal(RunController.DEFEAT_TEXT)
 	assert_bool(_run.is_awaiting_contract()).is_false()
-	await _ticks(4)
-	assert_bool(_run.is_awaiting_restart()).is_true()
 
 	var key := InputEventKey.new()
 	key.keycode = KEY_SPACE
 	key.pressed = true
+	await _ticks(4)
+	# 处于重开输入缓冲期内，按键不得立刻触发重开。
+	_run.get_viewport().push_input(key)
+	assert_bool(_run.is_awaiting_restart()).is_true()
+	assert_str(_run.get_message_text()).is_equal(RunController.DEFEAT_TEXT)
+
+	await _ticks(RunController.RESTART_GRACE_TICKS)
+	assert_bool(_run.is_awaiting_restart()).is_true()
 	_run.get_viewport().push_input(key)
 	assert_bool(_run.is_awaiting_restart()).is_false()
 	assert_that(_run.get_current_room()).is_null()
@@ -282,3 +291,68 @@ func test_defeat_waits_for_input_then_restarts_with_the_same_seed() -> void:
 	_assert_initial_state(_run.get_run_state())
 	assert_bool(_run.select_node(0, 0)).is_true()
 	assert_int(_run.get_current_room().get_player().get_health()).is_equal(RunState.INITIAL_HEALTH)
+
+
+func test_second_battle_ends_with_summary_merging_same_mark_id_and_restarts() -> void:
+	# 种子 1 第 1 层为 [combat, combat, shop, ...]，第二场后直接进入结算。
+	_run.start_run(1)
+	assert_str(RouteGenerator.node_at(_run.get_route(), 0, 2)["type"]).is_equal(RouteGenerator.TYPE_SHOP)
+	await _enter_and_win(0, 0)
+	# 种子 1 首场提供 float_fall_common (-8% / -4%)，次场提供 float_fall_rare (-12% / -5%)。
+	assert_str(_run.get_offered_contracts()[1]["id"]).is_equal("float_fall_common")
+	assert_bool(_run.choose_contract(1)).is_true()
+	assert_bool(_run.is_awaiting_restart()).is_false()
+
+	await _enter_and_win(0, 1)
+	assert_str(_run.get_offered_contracts()[0]["id"]).is_equal("float_fall_rare")
+	assert_bool(_run.choose_contract(0)).is_true()
+
+	assert_bool(_run.is_awaiting_restart()).is_true()
+	var summary := _run.get_summary_text()
+	assert_str(_run.get_message_text()).is_equal(summary)
+	assert_str(summary).contains("本轮试玩结束")
+	assert_str(summary).contains("下落重力 -12%")
+	assert_str(summary).not_contains("下落重力 -8%")
+	assert_str(summary).contains("移动速度 -5%")
+	assert_str(summary).not_contains("移动速度 -4%")
+	assert_str(summary).contains("按任意键重开")
+
+	await _ticks(RunController.RESTART_GRACE_TICKS)
+	var key := InputEventKey.new()
+	key.keycode = KEY_SPACE
+	key.pressed = true
+	_run.get_viewport().push_input(key)
+	assert_bool(_run.is_awaiting_restart()).is_false()
+	assert_str(_run.get_message_text()).is_empty()
+	assert_bool(_route_view().visible).is_true()
+	var reset_state := _run.get_run_state()
+	assert_int(reset_state.seed_value).is_equal(1)
+	assert_int(reset_state.floor_index).is_equal(-1)
+	assert_int(reset_state.node_index).is_equal(-1)
+	assert_int(reset_state.health).is_equal(RunState.INITIAL_HEALTH)
+	assert_array(reset_state.selected_marks).is_empty()
+	assert_int(reset_state.reward_index).is_zero()
+
+
+func _assert_label_font(label: Label, expected_font: FontFile, expected_size: int) -> void:
+	assert_object(label).is_not_null()
+	assert_object(label.get_theme_font("font")).is_same(expected_font)
+	assert_int(label.get_theme_font_size("font_size")).is_equal(expected_size)
+
+
+func test_ui_labels_use_pixel_fonts_at_native_sizes() -> void:
+	var route := _route_view()
+	_assert_label_font(route.get_node("Title") as Label, UiFont.FONT_10, UiFont.SIZE_NORMAL)
+	_assert_label_font(route.get_node("Hint") as Label, UiFont.FONT_10, UiFont.SIZE_NORMAL)
+	_assert_label_font(route.get_node("Nodes/Floor0") as Label, UiFont.FONT_10, UiFont.SIZE_NORMAL)
+	var node_rect := route.get_node_rect(0, 0)
+	_assert_label_font(node_rect.get_node("Fill/Type") as Label, UiFont.FONT_8, UiFont.SIZE_SMALL)
+	_assert_label_font(node_rect.get_node("Fill/Placeholder") as Label, UiFont.FONT_8, UiFont.SIZE_SMALL)
+
+	var contract := _contract_view()
+	_assert_label_font(contract.get_node("Title") as Label, UiFont.FONT_10, UiFont.SIZE_NORMAL)
+	var card := contract.get_card_rect(0)
+	for part in ["Rarity", "Positive", "Negative"]:
+		_assert_label_font(card.get_node("Fill/" + part) as Label, UiFont.FONT_10, UiFont.SIZE_NORMAL)
+
+	_assert_label_font(_run.get_node("Message/Label") as Label, UiFont.FONT_10, UiFont.SIZE_NORMAL)

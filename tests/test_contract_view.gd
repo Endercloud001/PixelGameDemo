@@ -62,11 +62,11 @@ func test_cards_show_rarity_and_both_marks() -> void:
 	assert_str(_view.get_card_text(1, "Rarity")).is_equal("普通")
 	assert_str(_view.get_card_text(2, "Rarity")).is_equal("稀有")
 	assert_str(_view.get_card_text(0, "Positive")).contains("移动速度 +12%")
-	assert_str(_view.get_card_text(0, "Negative")).contains("起跳初速 −5%")
+	assert_str(_view.get_card_text(0, "Negative")).contains("起跳初速 -5%")
 	assert_str(_view.get_card_text(1, "Positive")).contains("挥砍移速 +15%")
 	assert_str(_view.get_card_text(1, "Negative")).is_equal("无负面")
-	assert_str(_view.get_card_text(2, "Positive")).contains("下落重力 −16%")
-	assert_str(_view.get_card_text(2, "Negative")).contains("移动速度 −6%")
+	assert_str(_view.get_card_text(2, "Positive")).contains("下落重力 -16%")
+	assert_str(_view.get_card_text(2, "Negative")).contains("移动速度 -6%")
 
 
 func test_unknown_effect_falls_back_to_raw_key() -> void:
@@ -76,7 +76,7 @@ func test_unknown_effect_falls_back_to_raw_key() -> void:
 		"mark": {"id": "x", "kind": "general", "effect": "player.unknown_stat", "amount": -0.05},
 		"negative_mark": null,
 	}])
-	assert_str(_view.get_card_text(0, "Positive")).contains("player.unknown_stat −5%")
+	assert_str(_view.get_card_text(0, "Positive")).contains("player.unknown_stat -5%")
 	assert_bool(_view.get_card_rect(1).visible).is_false()
 	assert_bool(_view.choose(1)).is_false()
 

@@ -17,7 +17,6 @@ offset_top = 8.0
 offset_right = 316.0
 offset_bottom = 20.0
 mouse_filter = 2
-theme_override_font_sizes/font_size = 8
 text = "选择一份契约"
 horizontal_alignment = 1
 

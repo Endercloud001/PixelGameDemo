@@ -55,7 +55,9 @@
 | 平台 | 路径 | 字节数 | SHA-256 |
 |---|---|---|---|
 | Windows x86_64 | `C:/Users/Endercloud/AppData/Roaming/orca/chat-scratch/1772a1089618de4bb2f2cee246b893db/vertical-slice-13-21/ci-windows-7395c44-5670af/build/p0-windows-smoke/release-recheck-7395c44/export/PixelGameDemo.exe` | 84,368,016 | `2D235C767B7E66AE4D2214B28C5A2288566601A9ECA0CD5E815ADEAE8A827B30` |
-| Android debug（arm64-v8a + x86_64） | `E:/Learning Files/Codex Project/PixelGameDemo/.orca/workspaces/PixelGameDemo/vs1-integration/build/android/PixelGameDemo-debug.apk` | 53,812,032 | `33B3538E428113C0533F9B31097B10B4424BA59F49759063D5F73F67B8A92F2D` |
+| Android debug（arm64-v8a + x86_64） | `E:/Learning Files/Codex Project/PixelGameDemo/build/baselines/android-vs1/PixelGameDemo-debug.apk` | 53,812,032 | `33B3538E428113C0533F9B31097B10B4424BA59F49759063D5F73F67B8A92F2D` |
+
+Android APK 原位于 `vs1-integration` 工作树；该工作树回收前已复制到主仓库 `build/baselines/android-vs1/`，字节数与 SHA-256 不变。
 
 两个文件均可读，实测值与任务给出的基线一致。README 里较早记录的 `84,255,856` 字节是上一次导出结果，PCK 内容变化后与本次验收值相差 112,160 字节；**以本次 84,368,016 为基线**。
 

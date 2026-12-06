@@ -1,0 +1,254 @@
+extends GdUnitTestSuite
+
+## RunState 纯逻辑单测：不加载场景，只驱动游标、战斗上报与奖励领取。
+
+const MARK_SPEED := {"id": "mark_speed", "amount": 12}
+const MARK_JUMP := {"id": "mark_jump", "amount": -4}
+
+
+func _state_at_node(floor_index: int, node_index: int, run_seed: int = 7) -> RunState:
+	var state := RunState.new(run_seed)
+	assert_bool(state.advance_to(floor_index, node_index)).is_true()
+	return state
+
+
+func _state_in_battle(floor_index: int, node_index: int, run_seed: int = 7) -> RunState:
+	var state := _state_at_node(floor_index, node_index, run_seed)
+	state.begin_battle()
+	return state
+
+
+func test_a_new_run_waits_before_the_first_node() -> void:
+	var state := RunState.new(1234)
+
+	assert_int(state.seed_value).is_equal(1234)
+	assert_int(state.floor_index).is_equal(-1)
+	assert_int(state.node_index).is_equal(-1)
+	assert_int(state.health).is_equal(RunState.INITIAL_HEALTH)
+	assert_array(state.selected_marks).is_empty()
+	assert_int(state.reward_index).is_equal(0)
+	assert_int(state.pity_offset_permille).is_equal(RunState.INITIAL_PITY_OFFSET_PERMILLE)
+	assert_dict(state.current_position()).is_equal({"floor_index": -1, "node_index": -1})
+	assert_str(state.pending_reward_id()).is_equal("")
+	assert_bool(state.can_claim_reward("reward_0")).is_false()
+
+
+func test_the_default_constructor_uses_seed_zero() -> void:
+	var state := RunState.new()
+
+	assert_int(state.seed_value).is_equal(0)
+	assert_int(state.health).is_equal(RunState.INITIAL_HEALTH)
+	assert_int(state.pity_offset_permille).is_equal(-500)
+
+
+func test_reset_restores_every_field_after_progress() -> void:
+	var state := _state_in_battle(0, 0)
+	state.report_battle_result(true)
+	assert_bool(state.claim_reward("reward_0", [MARK_SPEED])).is_true()
+	state.health = 1
+	state.apply_pity_update(250)
+	assert_bool(state.advance_to(1, 3)).is_true()
+	state.begin_battle()
+	state.report_battle_result(true)
+
+	state.reset(4242)
+
+	assert_int(state.seed_value).is_equal(4242)
+	assert_int(state.floor_index).is_equal(-1)
+	assert_int(state.node_index).is_equal(-1)
+	assert_int(state.health).is_equal(RunState.INITIAL_HEALTH)
+	assert_array(state.selected_marks).is_empty()
+	assert_int(state.reward_index).is_equal(0)
+	assert_int(state.pity_offset_permille).is_equal(RunState.INITIAL_PITY_OFFSET_PERMILLE)
+	assert_str(state.pending_reward_id()).is_equal("")
+	assert_bool(state.can_claim_reward("reward_0")).is_false()
+
+
+func test_advance_to_accepts_forward_steps() -> void:
+	var state := RunState.new(3)
+
+	assert_bool(state.advance_to(0, 0)).is_true()
+	assert_dict(state.current_position()).is_equal({"floor_index": 0, "node_index": 0})
+	assert_bool(state.advance_to(0, 1)).is_true()
+	assert_bool(state.advance_to(1, 0)).is_true()
+	assert_bool(state.advance_to(1, 5)).is_true()
+	assert_dict(state.current_position()).is_equal({"floor_index": 1, "node_index": 5})
+
+
+func test_advance_to_rejects_backwards_and_skipping_layers() -> void:
+	var state := RunState.new(3)
+	assert_bool(state.advance_to(0, 0)).is_true()
+	assert_bool(state.advance_to(1, 0)).is_true()
+	assert_bool(state.advance_to(1, 1)).is_true()
+	var before := state.snapshot()
+
+	assert_bool(state.advance_to(0, 6)).is_false()
+	assert_bool(state.advance_to(1, 0)).is_false()
+	assert_bool(state.advance_to(1, 1)).is_false()
+	assert_bool(state.advance_to(3, 0)).is_false()
+	assert_bool(state.advance_to(-1, 0)).is_false()
+	assert_dict(state.snapshot()).is_equal(before)
+
+
+func test_advance_to_cannot_skip_the_first_floor() -> void:
+	var state := RunState.new(3)
+
+	assert_bool(state.advance_to(1, 0)).is_false()
+	assert_bool(state.advance_to(0, -1)).is_false()
+	assert_dict(state.current_position()).is_equal({"floor_index": -1, "node_index": -1})
+
+
+func test_pending_reward_requires_a_won_report() -> void:
+	var state := _state_in_battle(0, 0)
+	assert_str(state.pending_reward_id()).is_equal("")
+
+	state.report_battle_result(false)
+	assert_str(state.pending_reward_id()).is_equal("")
+	assert_bool(state.can_claim_reward("reward_0")).is_false()
+	assert_int(state.reward_index).is_equal(0)
+
+	state.begin_battle()
+	state.report_battle_result(true)
+	assert_str(state.pending_reward_id()).is_equal("reward_0")
+	assert_bool(state.can_claim_reward("reward_0")).is_true()
+
+
+func test_pending_reward_id_follows_the_reward_index() -> void:
+	var state := _state_in_battle(0, 0)
+	state.report_battle_result(true)
+	assert_bool(state.claim_reward("reward_0", [MARK_SPEED])).is_true()
+
+	assert_bool(state.advance_to(0, 1)).is_true()
+	state.begin_battle()
+	state.report_battle_result(true)
+	assert_str(state.pending_reward_id()).is_equal("reward_1")
+	assert_bool(state.can_claim_reward("reward_1")).is_true()
+	assert_bool(state.can_claim_reward("reward_0")).is_false()
+
+
+func test_claim_reward_appends_marks_and_advances_the_index_once() -> void:
+	var state := _state_in_battle(0, 0)
+	state.report_battle_result(true)
+
+	assert_bool(state.claim_reward("reward_0", [MARK_SPEED, MARK_JUMP])).is_true()
+	assert_int(state.reward_index).is_equal(1)
+	assert_array(state.selected_marks).is_equal([MARK_SPEED, MARK_JUMP])
+	assert_str(state.pending_reward_id()).is_equal("")
+	assert_bool(state.can_claim_reward("reward_0")).is_false()
+
+	var changes := [0]
+	state.changed.connect(func() -> void: changes[0] += 1)
+	assert_bool(state.claim_reward("reward_0", [MARK_SPEED])).is_false()
+	assert_int(changes[0]).is_equal(0)
+	assert_int(state.reward_index).is_equal(1)
+	assert_array(state.selected_marks).is_equal([MARK_SPEED, MARK_JUMP])
+
+
+func test_claim_reward_rejects_unfinished_battles_and_wrong_ids() -> void:
+	var state := _state_in_battle(0, 0)
+	var before_report := state.snapshot()
+
+	assert_bool(state.claim_reward("reward_0", [MARK_SPEED])).is_false()
+	assert_dict(state.snapshot()).is_equal(before_report)
+
+	state.report_battle_result(true)
+	var after_report := state.snapshot()
+	assert_bool(state.can_claim_reward("reward_1")).is_false()
+	assert_bool(state.can_claim_reward("")).is_false()
+	assert_bool(state.claim_reward("reward_1", [MARK_SPEED])).is_false()
+	assert_bool(state.claim_reward("", [MARK_SPEED])).is_false()
+	assert_dict(state.snapshot()).is_equal(after_report)
+
+
+func test_a_lost_battle_leaves_nothing_to_claim() -> void:
+	var state := _state_in_battle(0, 0)
+
+	state.report_battle_result(false)
+
+	assert_str(state.pending_reward_id()).is_equal("")
+	assert_bool(state.claim_reward("reward_0", [MARK_SPEED])).is_false()
+	assert_int(state.reward_index).is_equal(0)
+	assert_array(state.selected_marks).is_empty()
+
+
+func test_begin_battle_before_the_first_node_is_ignored() -> void:
+	var state := RunState.new(5)
+	var changes := [0]
+	state.changed.connect(func() -> void: changes[0] += 1)
+
+	state.begin_battle()
+
+	assert_int(changes[0]).is_equal(0)
+	assert_bool(state.can_claim_reward("reward_0")).is_false()
+
+
+func test_apply_pity_update_stores_the_offset() -> void:
+	var state := RunState.new(5)
+
+	state.apply_pity_update(200)
+	assert_int(state.pity_offset_permille).is_equal(200)
+	state.apply_pity_update(RunState.INITIAL_PITY_OFFSET_PERMILLE)
+	assert_int(state.pity_offset_permille).is_equal(RunState.INITIAL_PITY_OFFSET_PERMILLE)
+
+
+func test_snapshot_round_trip_preserves_every_field() -> void:
+	var state := _state_in_battle(0, 0, 99)
+	state.report_battle_result(true)
+	assert_bool(state.claim_reward("reward_0", [MARK_SPEED])).is_true()
+	assert_bool(state.advance_to(1, 2)).is_true()
+	state.begin_battle()
+	state.report_battle_result(true)
+	state.health = 2
+	state.apply_pity_update(150)
+
+	var snap := state.snapshot()
+	var restored := RunState.from_snapshot(snap)
+
+	assert_dict(restored.snapshot()).is_equal(snap)
+	assert_int(restored.seed_value).is_equal(99)
+	assert_str(restored.pending_reward_id()).is_equal("reward_1")
+	assert_bool(restored.can_claim_reward("reward_1")).is_true()
+
+
+func test_snapshot_does_not_share_selected_marks() -> void:
+	var state := _state_in_battle(0, 0)
+	state.report_battle_result(true)
+	assert_bool(state.claim_reward("reward_0", [MARK_SPEED])).is_true()
+
+	var snap := state.snapshot()
+	(snap["selected_marks"] as Array).append(MARK_JUMP)
+
+	assert_array(state.selected_marks).is_equal([MARK_SPEED])
+
+
+func test_changed_fires_once_per_accepted_state_change() -> void:
+	var state := RunState.new(9)
+	var changes := [0]
+	state.changed.connect(func() -> void: changes[0] += 1)
+
+	state.reset(10)
+	assert_int(changes[0]).is_equal(1)
+
+	assert_bool(state.advance_to(0, 0)).is_true()
+	assert_int(changes[0]).is_equal(2)
+
+	assert_bool(state.advance_to(0, 0)).is_false()
+	assert_int(changes[0]).is_equal(2)
+
+	state.begin_battle()
+	assert_int(changes[0]).is_equal(3)
+
+	state.begin_battle()
+	assert_int(changes[0]).is_equal(3)
+
+	state.report_battle_result(true)
+	assert_int(changes[0]).is_equal(4)
+
+	assert_bool(state.claim_reward("reward_0", [MARK_SPEED])).is_true()
+	assert_int(changes[0]).is_equal(5)
+
+	state.apply_pity_update(150)
+	assert_int(changes[0]).is_equal(6)
+
+	state.apply_pity_update(150)
+	assert_int(changes[0]).is_equal(6)

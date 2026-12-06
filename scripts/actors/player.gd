@@ -195,6 +195,15 @@ var _invulnerable_ticks: int = 0
 var _hitstun_ticks: int = 0
 var _knockback_velocity_x: float = 0.0
 
+# 局内印记只在本局的 Player 实例上计算，不写回 FeelParameters。
+var _run_marks: Array = []
+var _run_multipliers: Dictionary = {}
+var _effective_max_speed: float = DEFAULT_MAX_SPEED
+var _effective_jump_speed: float = DEFAULT_JUMP_SPEED
+var _effective_fall_gravity: float = DEFAULT_FALL_GRAVITY
+var _effective_coyote_window_ticks: int = DEFAULT_COYOTE_WINDOW_TICKS
+var _effective_attack_move_speed: float = DEFAULT_ATTACK_MOVE_SPEED
+
 @onready var _visual: Node2D = $Visual
 @onready var _slash_visual: ColorRect = $Visual/Slash
 @onready var _combat_simulation := get_parent() as CombatSimulation
@@ -203,7 +212,9 @@ var _knockback_velocity_x: float = 0.0
 func _ready() -> void:
 	if _input_source == null:
 		_input_source = DeviceInputSource.new()
-	_coyote = CoyoteTimer.new(coyote_window_ticks)
+	_refresh_effective_values()
+	_coyote = CoyoteTimer.new(_effective_coyote_window_ticks)
+	_sync_run_coyote()
 	_input_buffer = InputBuffer.new({
 		InputBuffer.JUMP: jump_buffer_ticks,
 		InputBuffer.ATTACK: attack_buffer_ticks,
@@ -257,6 +268,42 @@ func reset_for_room(spawn_position: Vector2) -> void:
 	_update_invulnerability_visual()
 	_update_visual_anchor()
 	_update_slash_visual()
+	health_changed.emit(_health, get_max_health())
+
+
+## 设置本局的印记（契约里选中的 mark 与 negative_mark 的扁平数组）。
+##
+## 一次性从 FeelParameters 的基值算出有效值并缓存，之后的物理推进只读缓存；
+## 参数表本身保持不变，因此不会污染全局配置和后续房间的基准。
+func apply_run_marks(marks: Array) -> void:
+	_run_marks = marks.duplicate(true)
+	_run_multipliers = RunBuild.multipliers(_run_marks)
+	_refresh_effective_values()
+	_sync_run_coyote()
+
+
+## 当前生效倍率表，供调试或测试读取；返回副本，调用方改动不影响本局。
+func get_run_multipliers() -> Dictionary:
+	return _run_multipliers.duplicate()
+
+
+## 当前生效值（基值已乘局内倍率），供调试或测试读取；不写回参数表。
+func get_run_effective_values() -> Dictionary:
+	return {
+		"player.max_speed": _effective_max_speed,
+		"player.jump_speed": _effective_jump_speed,
+		"player.fall_gravity": _effective_fall_gravity,
+		"player.coyote_window_ticks": _effective_coyote_window_ticks,
+		"player.attack_move_speed": _effective_attack_move_speed,
+	}
+
+
+## 直接设置当前生命（跨房间传递用），钳制在 0..max_health。
+func set_health(value: int) -> void:
+	var clamped := clampi(value, 0, maxi(get_max_health(), 0))
+	if clamped == _health:
+		return
+	_health = clamped
 	health_changed.emit(_health, get_max_health())
 
 
@@ -494,7 +541,7 @@ func _update_facing(axis: float) -> void:
 
 
 func _update_horizontal(axis: float, delta: float) -> void:
-	var speed_cap := max_speed if _slash.is_idle() else attack_move_speed
+	var speed_cap := _effective_max_speed if _slash.is_idle() else _effective_attack_move_speed
 	var grounded := is_grounded()
 	var accel := acceleration if grounded else air_acceleration
 	var decel := deceleration if grounded else air_deceleration
@@ -546,11 +593,11 @@ func _start_jump(tick: int) -> void:
 	_jump_elapsed_ticks = 0
 	_jump_started_this_tick = true
 	# 起跳 tick 记为 0，本 tick 不叠加重力，初速保持为配置值。
-	velocity.y = -jump_speed
+	velocity.y = -_effective_jump_speed
 
 
 func _apply_gravity(delta: float) -> void:
-	var gravity := rise_gravity if velocity.y < 0.0 else fall_gravity
+	var gravity := rise_gravity if velocity.y < 0.0 else _effective_fall_gravity
 	velocity.y += gravity * delta
 	if velocity.y > max_fall_speed:
 		velocity.y = max_fall_speed
@@ -593,8 +640,9 @@ func _update_grounded_state(tick: int) -> void:
 func bind_parameters(source: FeelParameters) -> void:
 	parameters = parameters.bind_to(source)
 	_slash.parameters = source
-	_coyote.parameters = source
 	_input_buffer.parameters = source
+	_refresh_effective_values()
+	_sync_run_coyote()
 	source.changed.connect(_on_parameters_changed)
 	_parameters_bound = true
 
@@ -618,6 +666,44 @@ func _on_parameters_changed(previous: Dictionary) -> void:
 		if _health > 0:
 			_health = clampi(_health + max_health - old_max, 1, max_health)
 		health_changed.emit(_health, max_health)
+	# 热改基值后按仍生效的局内印记重算缓存，物理推进立即使用新值。
+	_refresh_effective_values()
+	_sync_run_coyote()
+
+
+## 用当前基值与局内印记刷新缓存有效值。任何效果键缺失时都等于基值。
+func _refresh_effective_values() -> void:
+	_effective_max_speed = RunBuild.apply_to(
+		float(parameters.read("player.max_speed")), "player.max_speed", _run_marks
+	)
+	_effective_jump_speed = RunBuild.apply_to(
+		float(parameters.read("player.jump_speed")), "player.jump_speed", _run_marks
+	)
+	_effective_fall_gravity = RunBuild.apply_to(
+		float(parameters.read("player.fall_gravity")), "player.fall_gravity", _run_marks
+	)
+	_effective_coyote_window_ticks = maxi(roundi(RunBuild.apply_to(
+		float(parameters.read("player.coyote_window_ticks")),
+		"player.coyote_window_ticks",
+		_run_marks
+	)), 1)
+	_effective_attack_move_speed = RunBuild.apply_to(
+		float(parameters.read("player.attack_move_speed")), "player.attack_move_speed", _run_marks
+	)
+
+
+## 土狼窗口的读入点：没有局内倍率时沿用基值表的实时读取（保留热改）；
+## 局内倍率改变窗口时让计时器脱离参数表，按缓存有效值重建，不能留旧窗口。
+func _sync_run_coyote() -> void:
+	if _coyote == null:
+		return
+	var multiplier := float(_run_multipliers.get("player.coyote_window_ticks", 1.0))
+	if is_equal_approx(multiplier, 1.0):
+		_coyote.parameters = parameters
+		return
+	_coyote.parameters = null
+	if _coyote.window_ticks() != _effective_coyote_window_ticks:
+		_coyote = CoyoteTimer.new(_effective_coyote_window_ticks)
 
 
 func is_grounded() -> bool:

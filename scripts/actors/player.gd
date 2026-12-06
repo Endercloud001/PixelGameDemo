@@ -44,34 +44,132 @@ signal health_depleted
 ## 生命变化是画面角落生命格的唯一数据源。
 signal health_changed(current_health: int, max_health: int)
 
-@export var max_speed: float = DEFAULT_MAX_SPEED
-@export var acceleration: float = DEFAULT_ACCELERATION
-@export var deceleration: float = DEFAULT_DECELERATION
-@export var jump_speed: float = DEFAULT_JUMP_SPEED
-@export var rise_gravity: float = DEFAULT_RISE_GRAVITY
-@export var fall_gravity: float = DEFAULT_FALL_GRAVITY
-@export var max_fall_speed: float = DEFAULT_MAX_FALL_SPEED
-@export var jump_cut_factor: float = DEFAULT_JUMP_CUT_FACTOR
-@export var jump_cut_window_ticks: int = DEFAULT_JUMP_CUT_WINDOW_TICKS
-@export var max_jumps: int = DEFAULT_MAX_JUMPS
-@export var air_acceleration: float = DEFAULT_AIR_ACCELERATION
-@export var air_deceleration: float = DEFAULT_AIR_DECELERATION
-@export var coyote_window_ticks: int = DEFAULT_COYOTE_WINDOW_TICKS
-@export var jump_buffer_ticks: int = DEFAULT_JUMP_BUFFER_TICKS
-@export var attack_anticipation_ticks: int = DEFAULT_ATTACK_ANTICIPATION_TICKS
-@export var attack_active_ticks: int = DEFAULT_ATTACK_ACTIVE_TICKS
-@export var attack_recovery_ticks: int = DEFAULT_ATTACK_RECOVERY_TICKS
-@export var attack_move_speed: float = DEFAULT_ATTACK_MOVE_SPEED
-@export var attack_damage: int = DEFAULT_ATTACK_DAMAGE
-@export var attack_box: Rect2 = DEFAULT_ATTACK_BOX
-@export var hurtbox_inset_pixels: int = DEFAULT_HURTBOX_INSET_PIXELS
-@export var attackbox_outset_pixels: int = DEFAULT_ATTACKBOX_OUTSET_PIXELS
+const PARAMETER_DEFAULTS := {
+	"player.body_box": BODY_BASE_BOX,
+	"player.attack_buffer_ticks": InputBuffer.DEFAULT_ATTACK_WINDOW_TICKS,
+	"player.attack_turn_ticks": LongswordSlash.TURN_WINDOW_TICKS,
+	"player.max_speed": DEFAULT_MAX_SPEED,
+	"player.acceleration": DEFAULT_ACCELERATION,
+	"player.deceleration": DEFAULT_DECELERATION,
+	"player.jump_speed": DEFAULT_JUMP_SPEED,
+	"player.rise_gravity": DEFAULT_RISE_GRAVITY,
+	"player.fall_gravity": DEFAULT_FALL_GRAVITY,
+	"player.max_fall_speed": DEFAULT_MAX_FALL_SPEED,
+	"player.jump_cut_factor": DEFAULT_JUMP_CUT_FACTOR,
+	"player.jump_cut_window_ticks": DEFAULT_JUMP_CUT_WINDOW_TICKS,
+	"player.max_jumps": DEFAULT_MAX_JUMPS,
+	"player.air_acceleration": DEFAULT_AIR_ACCELERATION,
+	"player.air_deceleration": DEFAULT_AIR_DECELERATION,
+	"player.coyote_window_ticks": DEFAULT_COYOTE_WINDOW_TICKS,
+	"player.jump_buffer_ticks": DEFAULT_JUMP_BUFFER_TICKS,
+	"player.attack_anticipation_ticks": DEFAULT_ATTACK_ANTICIPATION_TICKS,
+	"player.attack_active_ticks": DEFAULT_ATTACK_ACTIVE_TICKS,
+	"player.attack_recovery_ticks": DEFAULT_ATTACK_RECOVERY_TICKS,
+	"player.attack_move_speed": DEFAULT_ATTACK_MOVE_SPEED,
+	"player.attack_damage": DEFAULT_ATTACK_DAMAGE,
+	"player.attack_box": DEFAULT_ATTACK_BOX,
+	"player.hurtbox_inset_pixels": DEFAULT_HURTBOX_INSET_PIXELS,
+	"player.attackbox_outset_pixels": DEFAULT_ATTACKBOX_OUTSET_PIXELS,
+	"player.max_health": DEFAULT_MAX_HEALTH,
+	"player.knockback_speed": DEFAULT_KNOCKBACK_SPEED,
+	"player.hitstun_ticks": DEFAULT_HITSTUN_TICKS,
+	"player.invulnerability_ticks": DEFAULT_INVULNERABILITY_TICKS,
+	"player.invulnerability_blink_interval_ticks": DEFAULT_INVULNERABILITY_BLINK_INTERVAL_TICKS,
+}
 
-@export var max_health: int = DEFAULT_MAX_HEALTH
-@export var knockback_speed: float = DEFAULT_KNOCKBACK_SPEED
-@export var hitstun_ticks: int = DEFAULT_HITSTUN_TICKS
-@export var invulnerability_ticks: int = DEFAULT_INVULNERABILITY_TICKS
-@export var invulnerability_blink_interval_ticks: int = DEFAULT_INVULNERABILITY_BLINK_INTERVAL_TICKS
+var parameters := FeelParameters.new(PARAMETER_DEFAULTS)
+
+@export var body_box: Rect2 = BODY_BASE_BOX:
+	get: return parameters.rect("player.body_box")
+	set(value): parameters.edit("player.body_box", value)
+@export var attack_buffer_ticks: int = InputBuffer.DEFAULT_ATTACK_WINDOW_TICKS:
+	get: return parameters.read("player.attack_buffer_ticks")
+	set(value): parameters.edit("player.attack_buffer_ticks", value)
+@export var attack_turn_ticks: int = LongswordSlash.TURN_WINDOW_TICKS:
+	get: return parameters.read("player.attack_turn_ticks")
+	set(value): parameters.edit("player.attack_turn_ticks", value)
+@export var max_speed: float = DEFAULT_MAX_SPEED:
+	get: return parameters.read("player.max_speed")
+	set(value): parameters.edit("player.max_speed", value)
+@export var acceleration: float = DEFAULT_ACCELERATION:
+	get: return parameters.read("player.acceleration")
+	set(value): parameters.edit("player.acceleration", value)
+@export var deceleration: float = DEFAULT_DECELERATION:
+	get: return parameters.read("player.deceleration")
+	set(value): parameters.edit("player.deceleration", value)
+@export var jump_speed: float = DEFAULT_JUMP_SPEED:
+	get: return parameters.read("player.jump_speed")
+	set(value): parameters.edit("player.jump_speed", value)
+@export var rise_gravity: float = DEFAULT_RISE_GRAVITY:
+	get: return parameters.read("player.rise_gravity")
+	set(value): parameters.edit("player.rise_gravity", value)
+@export var fall_gravity: float = DEFAULT_FALL_GRAVITY:
+	get: return parameters.read("player.fall_gravity")
+	set(value): parameters.edit("player.fall_gravity", value)
+@export var max_fall_speed: float = DEFAULT_MAX_FALL_SPEED:
+	get: return parameters.read("player.max_fall_speed")
+	set(value): parameters.edit("player.max_fall_speed", value)
+@export var jump_cut_factor: float = DEFAULT_JUMP_CUT_FACTOR:
+	get: return parameters.read("player.jump_cut_factor")
+	set(value): parameters.edit("player.jump_cut_factor", value)
+@export var jump_cut_window_ticks: int = DEFAULT_JUMP_CUT_WINDOW_TICKS:
+	get: return parameters.read("player.jump_cut_window_ticks")
+	set(value): parameters.edit("player.jump_cut_window_ticks", value)
+@export var max_jumps: int = DEFAULT_MAX_JUMPS:
+	get: return parameters.read("player.max_jumps")
+	set(value): parameters.edit("player.max_jumps", value)
+@export var air_acceleration: float = DEFAULT_AIR_ACCELERATION:
+	get: return parameters.read("player.air_acceleration")
+	set(value): parameters.edit("player.air_acceleration", value)
+@export var air_deceleration: float = DEFAULT_AIR_DECELERATION:
+	get: return parameters.read("player.air_deceleration")
+	set(value): parameters.edit("player.air_deceleration", value)
+@export var coyote_window_ticks: int = DEFAULT_COYOTE_WINDOW_TICKS:
+	get: return parameters.read("player.coyote_window_ticks")
+	set(value): parameters.edit("player.coyote_window_ticks", value)
+@export var jump_buffer_ticks: int = DEFAULT_JUMP_BUFFER_TICKS:
+	get: return parameters.read("player.jump_buffer_ticks")
+	set(value): parameters.edit("player.jump_buffer_ticks", value)
+@export var attack_anticipation_ticks: int = DEFAULT_ATTACK_ANTICIPATION_TICKS:
+	get: return parameters.read("player.attack_anticipation_ticks")
+	set(value): parameters.edit("player.attack_anticipation_ticks", value)
+@export var attack_active_ticks: int = DEFAULT_ATTACK_ACTIVE_TICKS:
+	get: return parameters.read("player.attack_active_ticks")
+	set(value): parameters.edit("player.attack_active_ticks", value)
+@export var attack_recovery_ticks: int = DEFAULT_ATTACK_RECOVERY_TICKS:
+	get: return parameters.read("player.attack_recovery_ticks")
+	set(value): parameters.edit("player.attack_recovery_ticks", value)
+@export var attack_move_speed: float = DEFAULT_ATTACK_MOVE_SPEED:
+	get: return parameters.read("player.attack_move_speed")
+	set(value): parameters.edit("player.attack_move_speed", value)
+@export var attack_damage: int = DEFAULT_ATTACK_DAMAGE:
+	get: return parameters.read("player.attack_damage")
+	set(value): parameters.edit("player.attack_damage", value)
+@export var attack_box: Rect2 = DEFAULT_ATTACK_BOX:
+	get: return parameters.rect("player.attack_box")
+	set(value): parameters.edit("player.attack_box", value)
+@export var hurtbox_inset_pixels: int = DEFAULT_HURTBOX_INSET_PIXELS:
+	get: return parameters.read("player.hurtbox_inset_pixels")
+	set(value): parameters.edit("player.hurtbox_inset_pixels", value)
+@export var attackbox_outset_pixels: int = DEFAULT_ATTACKBOX_OUTSET_PIXELS:
+	get: return parameters.read("player.attackbox_outset_pixels")
+	set(value): parameters.edit("player.attackbox_outset_pixels", value)
+
+@export var max_health: int = DEFAULT_MAX_HEALTH:
+	get: return parameters.read("player.max_health")
+	set(value): parameters.edit("player.max_health", value)
+@export var knockback_speed: float = DEFAULT_KNOCKBACK_SPEED:
+	get: return parameters.read("player.knockback_speed")
+	set(value): parameters.edit("player.knockback_speed", value)
+@export var hitstun_ticks: int = DEFAULT_HITSTUN_TICKS:
+	get: return parameters.read("player.hitstun_ticks")
+	set(value): parameters.edit("player.hitstun_ticks", value)
+@export var invulnerability_ticks: int = DEFAULT_INVULNERABILITY_TICKS:
+	get: return parameters.read("player.invulnerability_ticks")
+	set(value): parameters.edit("player.invulnerability_ticks", value)
+@export var invulnerability_blink_interval_ticks: int = DEFAULT_INVULNERABILITY_BLINK_INTERVAL_TICKS:
+	get: return parameters.read("player.invulnerability_blink_interval_ticks")
+	set(value): parameters.edit("player.invulnerability_blink_interval_ticks", value)
 
 var facing: int = 1
 
@@ -104,7 +202,7 @@ func _ready() -> void:
 	_coyote = CoyoteTimer.new(coyote_window_ticks)
 	_input_buffer = InputBuffer.new({
 		InputBuffer.JUMP: jump_buffer_ticks,
-		InputBuffer.ATTACK: InputBuffer.DEFAULT_ATTACK_WINDOW_TICKS,
+		InputBuffer.ATTACK: attack_buffer_ticks,
 	})
 	_slash = LongswordSlash.new(
 		attack_anticipation_ticks,
@@ -113,6 +211,7 @@ func _ready() -> void:
 		attack_damage,
 		attack_box
 	)
+	_slash.turn_window_ticks = attack_turn_ticks
 	_queued_slash = false
 	_health = maxi(max_health, 0)
 	_update_visual_anchor()
@@ -178,12 +277,12 @@ func get_visual_anchor() -> Vector2:
 
 ## 未偏移、朝右的玩家身体基准框（16×28）。
 func get_body_base_box() -> Rect2:
-	return BODY_BASE_BOX
+	return body_box
 
 
 ## 实际受击框（世界整数像素）：16×28 基准框每边收缩 hurtbox_inset_pixels。
 func get_hurt_box() -> Rect2:
-	return _resolve_hit_box(BODY_BASE_BOX, facing, -hurtbox_inset_pixels)
+	return _resolve_hit_box(body_box, facing, -hurtbox_inset_pixels)
 
 
 ## 未偏移、朝右的攻击基准框（32×24），供对照与测试保留。
@@ -482,3 +581,27 @@ func _update_grounded_state(tick: int) -> void:
 			_coyote.notify_left_ground(tick)
 	_was_on_floor = on_floor
 	_jump_started_this_tick = false
+
+
+func bind_parameters(source: FeelParameters) -> void:
+	parameters = parameters.bind_to(source)
+	_slash.parameters = source
+	_coyote.parameters = source
+	_input_buffer.parameters = source
+	source.changed.connect(_on_parameters_changed)
+
+
+func _on_parameters_changed(previous: Dictionary) -> void:
+	var old_max: int = previous["player.max_health"]
+	if old_max != max_health and _health > 0:
+		_health = clampi(_health + max_health - old_max, 1, max_health)
+		health_changed.emit(_health, max_health)
+
+
+func get_window_readings() -> Dictionary:
+	var tick := maxi(0, _tick - 1)
+	return {
+		"coyote": _coyote.remaining(tick),
+		"jump": _input_buffer.remaining(InputBuffer.JUMP, tick),
+		"attack": _input_buffer.remaining(InputBuffer.ATTACK, tick),
+	}

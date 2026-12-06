@@ -9,10 +9,29 @@ const DEFAULT_MAX_X := 480.0
 ## 垂直位置固定，跳跃与下落时画面不上下晃。
 const DEFAULT_FIXED_Y := 90.0
 
-@export var deadzone_width: float = DEFAULT_DEADZONE_WIDTH
-@export var min_x: float = DEFAULT_MIN_X
-@export var max_x: float = DEFAULT_MAX_X
-@export var fixed_y: float = DEFAULT_FIXED_Y
+const PARAMETER_DEFAULTS := {
+	"camera.deadzone_width": DEFAULT_DEADZONE_WIDTH,
+	"camera.pixel_snap": 1,
+	"camera.clamp_to_bounds": 1,
+	"camera.min_x": DEFAULT_MIN_X,
+	"camera.max_x": DEFAULT_MAX_X,
+	"camera.fixed_y": DEFAULT_FIXED_Y,
+}
+
+var parameters := FeelParameters.new(PARAMETER_DEFAULTS)
+
+@export var deadzone_width: float = DEFAULT_DEADZONE_WIDTH:
+	get: return parameters.read("camera.deadzone_width")
+	set(value): parameters.edit("camera.deadzone_width", value)
+@export var min_x: float = DEFAULT_MIN_X:
+	get: return parameters.read("camera.min_x")
+	set(value): parameters.edit("camera.min_x", value)
+@export var max_x: float = DEFAULT_MAX_X:
+	get: return parameters.read("camera.max_x")
+	set(value): parameters.edit("camera.max_x", value)
+@export var fixed_y: float = DEFAULT_FIXED_Y:
+	get: return parameters.read("camera.fixed_y")
+	set(value): parameters.edit("camera.fixed_y", value)
 @export var target_path: NodePath
 
 var _target: Node2D
@@ -20,7 +39,7 @@ var _target: Node2D
 
 func _ready() -> void:
 	_target = get_node_or_null(target_path) as Node2D
-	global_position = Vector2(_clamp_center_x(min_x), fixed_y)
+	global_position = Vector2(_clamp_center_x(min_x), _center_y())
 
 
 func reset_for_room() -> void:
@@ -47,9 +66,19 @@ func _physics_process(_delta: float) -> void:
 	elif target_x - camera_x < -half:
 		camera_x = target_x + half
 
-	global_position = Vector2(_clamp_center_x(camera_x), fixed_y)
+	global_position = Vector2(_clamp_center_x(camera_x), _center_y())
 
 
 ## 摄像机中心强制为整数像素，并夹取在房间可见范围内。
 func _clamp_center_x(value: float) -> float:
-	return float(clampi(roundi(value), roundi(min_x), roundi(max_x)))
+	if parameters.read("camera.clamp_to_bounds"):
+		value = clampf(value, min_x, max_x)
+	return roundf(value) if parameters.read("camera.pixel_snap") else value
+
+
+func _center_y() -> float:
+	return roundf(fixed_y) if parameters.read("camera.pixel_snap") else fixed_y
+
+
+func bind_parameters(source: FeelParameters) -> void:
+	parameters = parameters.bind_to(source)

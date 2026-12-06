@@ -7,9 +7,23 @@ const DEFAULT_LIGHT_TICKS := 3
 const DEFAULT_MEDIUM_TICKS := 6
 const DEFAULT_HEAVY_TICKS := 10
 
-var light_ticks: int = DEFAULT_LIGHT_TICKS
-var medium_ticks: int = DEFAULT_MEDIUM_TICKS
-var heavy_ticks: int = DEFAULT_HEAVY_TICKS
+const PARAMETER_DEFAULTS := {
+	"stop.light_ticks": DEFAULT_LIGHT_TICKS,
+	"stop.medium_ticks": DEFAULT_MEDIUM_TICKS,
+	"stop.heavy_ticks": DEFAULT_HEAVY_TICKS,
+}
+
+var parameters := FeelParameters.new(PARAMETER_DEFAULTS)
+
+var light_ticks: int = DEFAULT_LIGHT_TICKS:
+	get: return parameters.read("stop.light_ticks")
+	set(value): parameters.edit("stop.light_ticks", maxi(value, 0))
+var medium_ticks: int = DEFAULT_MEDIUM_TICKS:
+	get: return parameters.read("stop.medium_ticks")
+	set(value): parameters.edit("stop.medium_ticks", maxi(value, 0))
+var heavy_ticks: int = DEFAULT_HEAVY_TICKS:
+	get: return parameters.read("stop.heavy_ticks")
+	set(value): parameters.edit("stop.heavy_ticks", maxi(value, 0))
 
 
 func ticks_for(level: int) -> int:
@@ -22,3 +36,7 @@ func ticks_for(level: int) -> int:
 			return maxi(heavy_ticks, 0)
 		_:
 			return 0
+
+
+func bind_parameters(source: FeelParameters) -> void:
+	parameters = parameters.bind_to(source)

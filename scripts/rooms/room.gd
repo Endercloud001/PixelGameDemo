@@ -13,6 +13,8 @@ const ENEMY_SCENE := preload("res://scenes/actors/enemy.tscn")
 @onready var _combat: RoomCombat = $RoomCombat
 
 @onready var _idle_enemies: Node2D = $IdleEnemies
+var parameters := FeelParameters.new()
+var panel: FeelPanel
 var _enemy_pool: ObjectPool
 var _enemy: Enemy
 var _player_defeated: bool = false
@@ -77,11 +79,35 @@ func _apply_room_reset() -> void:
 
 
 func _ready() -> void:
+	_bind_parameters()
 	_enemy_pool = ObjectPool.new(_create_enemy, _reset_enemy, _park_enemy, 8, 16,
 			ObjectPool.Overflow.REJECT)
 	_enemy_pool.prewarm()
 	_spawn_point.spawn_requested.connect(_spawn_enemy)
 	_spawn_enemy()
+	_setup_feel_panel()
+
+
+func _setup_feel_panel() -> void:
+	panel = FeelPanel.new()
+	panel.name = "FeelPanel"
+	add_child(panel)
+	panel.setup(self)
+
+
+func _bind_parameters() -> void:
+	_player.bind_parameters(parameters)
+	_spawn_point.bind_parameters(parameters)
+	$Camera.bind_parameters(parameters)
+	hit_stop_table.bind_parameters(parameters)
+	parameters.register("spawn.x", _spawn_point.position.x)
+	parameters.register("spawn.y", _spawn_point.position.y)
+	parameters.changed.connect(_update_spawn_position)
+
+
+func _update_spawn_position(previous: Dictionary) -> void:
+	if previous["spawn.x"] != parameters.read("spawn.x") or previous["spawn.y"] != parameters.read("spawn.y"):
+		_spawn_point.position = Vector2(parameters.read("spawn.x"), parameters.read("spawn.y"))
 
 
 func get_enemy() -> Enemy:
@@ -112,7 +138,9 @@ func _reset_enemy(enemy: Enemy) -> void:
 
 
 func _create_enemy() -> Enemy:
-	return ENEMY_SCENE.instantiate() as Enemy
+	var enemy := ENEMY_SCENE.instantiate() as Enemy
+	enemy.bind_parameters(parameters)
+	return enemy
 
 
 func _park_enemy(enemy: Enemy) -> void:

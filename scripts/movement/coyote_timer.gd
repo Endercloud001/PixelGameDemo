@@ -10,6 +10,7 @@ extends RefCounted
 
 const DEFAULT_WINDOW_TICKS := 6
 
+var parameters: FeelParameters
 var _window_ticks: int
 var _grounded: bool = false
 var _left_tick: int = -1
@@ -22,7 +23,7 @@ func _init(window_ticks: int = DEFAULT_WINDOW_TICKS) -> void:
 
 ## 构造时给定的宽限帧数。
 func window_ticks() -> int:
-	return _window_ticks
+	return parameters.read("player.coyote_window_ticks") if parameters else _window_ticks
 
 
 ## 告知「已着地」：下一次离地会重新开启完整窗口。
@@ -60,7 +61,7 @@ func can_jump(tick: int) -> bool:
 	if _left_tick < 0 or _consumed:
 		return false
 	var elapsed := tick - _left_tick
-	return elapsed >= 1 and elapsed <= _window_ticks
+	return elapsed >= 1 and elapsed <= window_ticks()
 
 
 ## 消费这次可起跳机会，返回是否真的消费到了。
@@ -71,3 +72,9 @@ func consume() -> bool:
 		return false
 	_consumed = true
 	return true
+
+
+func remaining(tick: int) -> int:
+	if _consumed or _left_tick < 0:
+		return 0
+	return maxi(0, window_ticks() - maxi(tick - _left_tick, 0))

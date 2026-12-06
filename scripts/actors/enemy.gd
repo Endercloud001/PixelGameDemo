@@ -48,19 +48,71 @@ signal health_changed(current_health: int, max_health: int)
 ## 独立敌人淡出后自行释放。房间可接管此终点，卸下敌人并安排下一次出生。
 var on_death_fade_finished: Callable = queue_free
 
-@export var move_speed: float = DEFAULT_MOVE_SPEED
-@export var stop_distance: float = DEFAULT_STOP_DISTANCE
-@export var contact_damage: int = DEFAULT_CONTACT_DAMAGE
-@export var contact_inset_pixels: int = DEFAULT_CONTACT_INSET_PIXELS
-@export var contact_cooldown_ticks: int = DEFAULT_CONTACT_COOLDOWN_TICKS
-@export var fall_gravity: float = DEFAULT_FALL_GRAVITY
-@export var field_min_x: float = DEFAULT_FIELD_MIN_X
-@export var field_max_x: float = DEFAULT_FIELD_MAX_X
-@export var max_health: int = DEFAULT_MAX_HEALTH
-@export var hurtbox_outset_pixels: int = DEFAULT_HURTBOX_OUTSET_PIXELS
-@export var hitstun_ticks: int = DEFAULT_HITSTUN_TICKS
-@export var knockback_speed: float = DEFAULT_KNOCKBACK_SPEED
-@export var death_fade_ticks: int = DEFAULT_DEATH_FADE_TICKS
+const PARAMETER_DEFAULTS := {
+	"enemy.contact_box": CONTACT_BASE_BOX,
+	"enemy.hurt_box": HURT_BASE_BOX,
+	"enemy.move_speed": DEFAULT_MOVE_SPEED,
+	"enemy.stop_distance": DEFAULT_STOP_DISTANCE,
+	"enemy.contact_damage": DEFAULT_CONTACT_DAMAGE,
+	"enemy.contact_inset_pixels": DEFAULT_CONTACT_INSET_PIXELS,
+	"enemy.contact_cooldown_ticks": DEFAULT_CONTACT_COOLDOWN_TICKS,
+	"enemy.fall_gravity": DEFAULT_FALL_GRAVITY,
+	"enemy.field_min_x": DEFAULT_FIELD_MIN_X,
+	"enemy.field_max_x": DEFAULT_FIELD_MAX_X,
+	"enemy.max_health": DEFAULT_MAX_HEALTH,
+	"enemy.hurtbox_outset_pixels": DEFAULT_HURTBOX_OUTSET_PIXELS,
+	"enemy.hitstun_ticks": DEFAULT_HITSTUN_TICKS,
+	"enemy.knockback_speed": DEFAULT_KNOCKBACK_SPEED,
+	"enemy.death_fade_ticks": DEFAULT_DEATH_FADE_TICKS,
+}
+
+var parameters := FeelParameters.new(PARAMETER_DEFAULTS)
+
+@export var contact_box: Rect2 = CONTACT_BASE_BOX:
+	get: return parameters.rect("enemy.contact_box")
+	set(value): parameters.edit("enemy.contact_box", value)
+@export var hurt_box: Rect2 = HURT_BASE_BOX:
+	get: return parameters.rect("enemy.hurt_box")
+	set(value): parameters.edit("enemy.hurt_box", value)
+@export var move_speed: float = DEFAULT_MOVE_SPEED:
+	get: return parameters.read("enemy.move_speed")
+	set(value): parameters.edit("enemy.move_speed", value)
+@export var stop_distance: float = DEFAULT_STOP_DISTANCE:
+	get: return parameters.read("enemy.stop_distance")
+	set(value): parameters.edit("enemy.stop_distance", value)
+@export var contact_damage: int = DEFAULT_CONTACT_DAMAGE:
+	get: return parameters.read("enemy.contact_damage")
+	set(value): parameters.edit("enemy.contact_damage", value)
+@export var contact_inset_pixels: int = DEFAULT_CONTACT_INSET_PIXELS:
+	get: return parameters.read("enemy.contact_inset_pixels")
+	set(value): parameters.edit("enemy.contact_inset_pixels", value)
+@export var contact_cooldown_ticks: int = DEFAULT_CONTACT_COOLDOWN_TICKS:
+	get: return parameters.read("enemy.contact_cooldown_ticks")
+	set(value): parameters.edit("enemy.contact_cooldown_ticks", value)
+@export var fall_gravity: float = DEFAULT_FALL_GRAVITY:
+	get: return parameters.read("enemy.fall_gravity")
+	set(value): parameters.edit("enemy.fall_gravity", value)
+@export var field_min_x: float = DEFAULT_FIELD_MIN_X:
+	get: return parameters.read("enemy.field_min_x")
+	set(value): parameters.edit("enemy.field_min_x", value)
+@export var field_max_x: float = DEFAULT_FIELD_MAX_X:
+	get: return parameters.read("enemy.field_max_x")
+	set(value): parameters.edit("enemy.field_max_x", value)
+@export var max_health: int = DEFAULT_MAX_HEALTH:
+	get: return parameters.read("enemy.max_health")
+	set(value): parameters.edit("enemy.max_health", value)
+@export var hurtbox_outset_pixels: int = DEFAULT_HURTBOX_OUTSET_PIXELS:
+	get: return parameters.read("enemy.hurtbox_outset_pixels")
+	set(value): parameters.edit("enemy.hurtbox_outset_pixels", value)
+@export var hitstun_ticks: int = DEFAULT_HITSTUN_TICKS:
+	get: return parameters.read("enemy.hitstun_ticks")
+	set(value): parameters.edit("enemy.hitstun_ticks", value)
+@export var knockback_speed: float = DEFAULT_KNOCKBACK_SPEED:
+	get: return parameters.read("enemy.knockback_speed")
+	set(value): parameters.edit("enemy.knockback_speed", value)
+@export var death_fade_ticks: int = DEFAULT_DEATH_FADE_TICKS:
+	get: return parameters.read("enemy.death_fade_ticks")
+	set(value): parameters.edit("enemy.death_fade_ticks", value)
 
 var _target: Node2D
 var _contact_cooldown: int = 0
@@ -124,13 +176,13 @@ func get_visual_anchor() -> Vector2:
 
 ## 未偏移、朝右的接触基准框（16×16）。
 func get_contact_base_box() -> Rect2:
-	return CONTACT_BASE_BOX
+	return contact_box
 
 
 ## 实际接触框（世界整数像素）：16×16 基准框每边收缩 contact_inset_pixels。
 func get_contact_box() -> Rect2:
 	return HitboxResolver.resolve(
-		CONTACT_BASE_BOX,
+		contact_box,
 		get_visual_anchor(),
 		_facing,
 		HitboxOffsets.uniform(-contact_inset_pixels)
@@ -139,13 +191,13 @@ func get_contact_box() -> Rect2:
 
 ## 未偏移、朝右的受击基准框：与 20×20 占位身体一致。
 func get_hurt_base_box() -> Rect2:
-	return HURT_BASE_BOX
+	return hurt_box
 
 
 ## 实际受击框（世界整数像素）：20×20 基准框每边扩张 hurtbox_outset_pixels。
 func get_hurt_box() -> Rect2:
 	return HitboxResolver.resolve(
-		HURT_BASE_BOX,
+		hurt_box,
 		get_visual_anchor(),
 		_facing,
 		HitboxOffsets.uniform(hurtbox_outset_pixels)
@@ -393,3 +445,15 @@ func _clamp_after_move() -> void:
 			or (direction < 0.0 and global_position.x < limit):
 			global_position.x = limit
 	global_position.x = clampf(global_position.x, field_min_x, field_max_x)
+
+
+func bind_parameters(source: FeelParameters) -> void:
+	parameters = parameters.bind_to(source)
+	source.changed.connect(_on_parameters_changed)
+
+
+func _on_parameters_changed(previous: Dictionary) -> void:
+	var old_max: int = previous["enemy.max_health"]
+	if old_max != max_health and _health > 0:
+		_health = clampi(_health + max_health - old_max, 1, max_health)
+		health_changed.emit(_health, max_health)

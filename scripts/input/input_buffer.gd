@@ -18,6 +18,7 @@ const DEFAULT_WINDOWS := {
 	ATTACK: DEFAULT_ATTACK_WINDOW_TICKS,
 }
 
+var parameters: FeelParameters
 var _windows: Dictionary = {}
 var _pressed_ticks: Dictionary = {}
 var _consumed: Dictionary = {}
@@ -32,6 +33,8 @@ func _init(windows: Dictionary = {}) -> void:
 
 ## 该动作配置的窗口长度；未配置的动作返回 0。
 func window_ticks(action: StringName) -> int:
+	if parameters and action in [JUMP, ATTACK]:
+		return parameters.read("player.%s_buffer_ticks" % action)
 	return int(_windows.get(action, 0))
 
 
@@ -52,7 +55,7 @@ func has_buffered(action: StringName, tick: int) -> bool:
 	if not _pressed_ticks.has(action):
 		return false
 	var age := tick - int(_pressed_ticks[action])
-	return age >= 0 and age <= int(_windows[action])
+	return age >= 0 and age <= window_ticks(action)
 
 
 ## 消费窗口内的按下；成功返回真，并把这次按下标记为已消费。
@@ -80,6 +83,12 @@ func clear_all() -> void:
 func advance(tick: int) -> void:
 	for action in _pressed_ticks.keys():
 		var age := tick - int(_pressed_ticks[action])
-		if age < 0 or age > int(_windows[action]):
+		if age < 0 or age > window_ticks(action):
 			_pressed_ticks.erase(action)
 			_consumed.erase(action)
+
+
+func remaining(action: StringName, tick: int) -> int:
+	if not has_buffered(action, tick):
+		return 0
+	return window_ticks(action) - (tick - int(_pressed_ticks[action]))

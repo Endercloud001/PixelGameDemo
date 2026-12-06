@@ -8,6 +8,7 @@ var _attack_was_held: bool = false
 var _touch_axis: float = 0.0
 var _touch_jump_held: bool = false
 var _touch_attack_held: bool = false
+var _touch_state_cleared: bool = false
 var mouse_attack_enabled := true
 var mouse_attack_requires_release := false
 
@@ -18,15 +19,32 @@ func set_touch_state(axis: float, jump_held: bool, attack_held: bool) -> void:
 	_touch_attack_held = attack_held
 
 
+## 生命周期中断会终止旧触点，即使两次触摸之间没有物理 tick。
+func clear_touch_state() -> void:
+	set_touch_state(0.0, false, false)
+	_jump_was_held = _jump_was_held and Input.is_action_pressed("jump")
+	_attack_was_held = _attack_was_held and _is_device_attack_held()
+	_touch_state_cleared = true
+
+
 func poll(_tick: int) -> ActionState:
 	var left := maxf(Input.get_action_strength("move_left"), -_touch_axis)
 	var right := maxf(Input.get_action_strength("move_right"), _touch_axis)
 	var state := ActionState.of_axis(right - left)
-	state.jump_held = Input.is_action_pressed("jump") or _touch_jump_held
-	state.jump_pressed = state.jump_held and not _jump_was_held
+	var device_jump_held := Input.is_action_pressed("jump")
+	var device_attack_held := _is_device_attack_held()
+	var jump_was_held := _jump_was_held and (not _touch_state_cleared or device_jump_held)
+	var attack_was_held := _attack_was_held and (not _touch_state_cleared or device_attack_held)
+	state.jump_held = device_jump_held or _touch_jump_held
+	state.jump_pressed = state.jump_held and not jump_was_held
 	_jump_was_held = state.jump_held
-	var mouse_attack := mouse_attack_enabled and not mouse_attack_requires_release and Input.is_action_pressed("attack_mouse")
-	var attack_held := Input.is_action_pressed("attack") or _touch_attack_held or mouse_attack
-	state.attack_pressed = attack_held and not _attack_was_held
+	var attack_held := device_attack_held or _touch_attack_held
+	state.attack_pressed = attack_held and not attack_was_held
 	_attack_was_held = attack_held
+	_touch_state_cleared = false
 	return state
+
+
+func _is_device_attack_held() -> bool:
+	var mouse_attack := mouse_attack_enabled and not mouse_attack_requires_release and Input.is_action_pressed("attack_mouse")
+	return Input.is_action_pressed("attack") or mouse_attack

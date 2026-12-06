@@ -43,6 +43,7 @@ signal health_depleted
 
 ## 生命变化是画面角落生命格的唯一数据源。
 signal health_changed(current_health: int, max_health: int)
+signal input_source_changed(source: InputSource)
 
 const PARAMETER_DEFAULTS := {
 	"player.body_box": BODY_BASE_BOX,
@@ -219,7 +220,10 @@ func _ready() -> void:
 
 
 func set_input_source(source: InputSource) -> void:
+	if source == _input_source:
+		return
 	_input_source = source
+	input_source_changed.emit(source)
 
 
 func get_input_source() -> InputSource:

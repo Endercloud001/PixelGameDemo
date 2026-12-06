@@ -24,11 +24,19 @@ var _touchscreen_available := false
 
 
 func _ready() -> void:
-	if player != null:
-		_source = player.get_input_source() as DeviceInputSource
 	_touchscreen_available = DisplayServer.is_touchscreen_available()
 	_visual.visible = _gameplay_enabled and _touchscreen_available
 	_visual.draw.connect(_draw_controls)
+	if player != null:
+		player.input_source_changed.connect(_bind_input_source)
+		_bind_input_source(player.get_input_source())
+
+
+func _bind_input_source(source: InputSource) -> void:
+	if _source != null:
+		_source.clear_touch_state()
+	_source = source as DeviceInputSource
+	_publish()
 
 
 ## 含未分配给摇杆或按钮的触点，暂停操作时也可用于识别长按手势。
@@ -105,7 +113,10 @@ func _clear_captures() -> void:
 	_jump_touch = NO_TOUCH
 	_attack_touch = NO_TOUCH
 	_stick_offset = Vector2.ZERO
-	_publish()
+	if _source != null:
+		_source.clear_touch_state()
+	if is_node_ready():
+		_visual.queue_redraw()
 
 
 func _publish() -> void:
@@ -128,6 +139,8 @@ func _notification(what: int) -> void:
 
 
 func _exit_tree() -> void:
+	if is_instance_valid(player) and player.input_source_changed.is_connected(_bind_input_source):
+		player.input_source_changed.disconnect(_bind_input_source)
 	_active_touches.clear()
 	_clear_captures()
 	_source = null

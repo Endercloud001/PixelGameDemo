@@ -77,7 +77,7 @@ func test_real_catalog_values_match_the_plan() -> void:
 	assert_float(by_id["move_speed_epic"]["negative_mark"]["amount"]).is_equal_approx(-0.06, 0.0001)
 	assert_float(by_id["float_fall_rare"]["mark"]["amount"]).is_equal_approx(-0.12, 0.0001)
 	assert_float(by_id["jump_burst_epic"]["negative_mark"]["amount"]).is_equal_approx(0.10, 0.0001)
-	assert_int(int(by_id["coyote_grace_epic"]["mark"]["amount"])).is_equal(3)
+	assert_float(by_id["coyote_grace_epic"]["mark"]["amount"]).is_equal_approx(0.5, 0.0001)
 	for rarity in ContractDraft.RARITIES:
 		var sword: Dictionary = by_id["sword_gait_" + rarity]
 		assert_str(sword["mark"]["kind"]).is_equal("sword")

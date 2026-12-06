@@ -125,6 +125,8 @@ func test_select_node_only_accepts_adjacent_nodes() -> void:
 	assert_bool(_view.select_node(2, 0)).is_false()
 	assert_bool(_view.select_node(1, 1)).is_false()
 	assert_bool(_view.select_node(5, 0)).is_false()
+	# 未走到本层末节点时不得跨层。
+	assert_bool(_view.select_node(1, 0)).is_false()
 	assert_array(_selections).is_empty()
 
 	assert_bool(_view.select_node(0, 3)).is_true()

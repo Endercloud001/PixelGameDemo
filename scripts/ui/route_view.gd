@@ -91,9 +91,16 @@ func is_node_selectable(floor_index: int, node_index: int) -> bool:
 		return false
 	var cursor_floor: int = _current["floor_index"]
 	var cursor_node: int = _current["node_index"]
+	if cursor_floor < 0:
+		return floor_index == 0 and node_index == 0
 	if floor_index == cursor_floor and node_index == cursor_node + 1:
 		return true
-	return floor_index == cursor_floor + 1 and node_index == 0
+	# 跨层只允许从本层末节点（含 Boss）进入下一层首个节点。
+	return (
+		floor_index == cursor_floor + 1
+		and node_index == 0
+		and cursor_node == RouteGenerator.NODES_PER_FLOOR - 1
+	)
 
 
 func is_node_current(floor_index: int, node_index: int) -> bool:

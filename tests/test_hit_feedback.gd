@@ -1,7 +1,6 @@
 extends GdUnitTestSuite
 
 const ROOM := "res://scenes/rooms/room_01.tscn"
-const FEEDBACK := preload("res://scenes/effects/hit_feedback.tscn")
 
 
 class TickProbe extends Node:
@@ -11,20 +10,18 @@ class TickProbe extends Node:
 		ticked.emit()
 
 
-class FrozenRoom extends Node2D:
-	var frozen := true
-
-	func is_hit_stop_active() -> bool:
-		return frozen
-
-
-func test_three_sword_hits_create_six_distinct_nodes_and_leave_none() -> void:
+func test_three_sword_hits_reuse_prewarmed_nodes_and_leave_none_active() -> void:
 	var runner := scene_runner(ROOM)
 	var room := runner.scene() as BattleRoom
 	var feedback := room.get_node("HitFeedback") as Node2D
 	feedback.position = Vector2(7, -3)
 	var probe := TickProbe.new()
 	room.add_child(probe)
+	var prewarmed := {}
+	for effect in feedback.get_children():
+		prewarmed[effect.get_instance_id()] = true
+	assert_int(prewarmed.size()).is_equal(28)
+	var used := {}
 	var created: Array[int] = []
 	feedback.child_entered_tree.connect(func(node: Node): created.append(node.get_instance_id()))
 	var combat := room.get_node("RoomCombat") as RoomCombat
@@ -48,53 +45,93 @@ func test_three_sword_hits_create_six_distinct_nodes_and_leave_none() -> void:
 			if hits.size() == expected_hits:
 				break
 		assert_int(hits.size()).is_equal(expected_hits)
-		assert_int(feedback.get_child_count()).is_equal(2)
-		if feedback.get_child_count() != 2:
-			return
-		var burst := feedback.get_child(0) as Node2D
-		var number := feedback.get_child(1) as Label
+		var burst = _visible_effect(feedback, false)
+		var number = _visible_effect(feedback, true)
+		assert_bool(prewarmed.has(burst.get_instance_id())).is_true()
+		assert_bool(prewarmed.has(number.get_instance_id())).is_true()
+		used[burst.get_instance_id()] = true
+		used[number.get_instance_id()] = true
 		assert_vector(hits.back()).is_equal(enemy.get_visual_anchor())
 		assert_vector(burst.global_position).is_equal(hits.back())
 		assert_vector(number.global_position).is_equal(enemy.get_visual_anchor() + Vector2(-8, -24))
 		assert_str(number.text).is_equal("1")
+		assert_int(room.get_pool_stats().hit_burst.active).is_equal(1)
+		assert_int(room.get_pool_stats().damage_number.active).is_equal(1)
+		var start_y: float = number.position.y
+		var frozen_ticks := room.get_hit_stop_remaining_ticks()
+		assert_int(frozen_ticks).is_greater(0)
 		for tick in 40:
 			await probe.ticked
-		assert_int(feedback.get_child_count()).is_equal(0)
+			if tick < frozen_ticks:
+				assert_bool(room.is_combat_tick_frozen()).is_true()
+				assert_int(burst.age).is_zero()
+				assert_int(number.age).is_zero()
+				assert_float(number.position.y).is_equal(start_y)
+			elif tick == frozen_ticks:
+				assert_int(burst.age).is_equal(1)
+				assert_int(number.age).is_equal(1)
+			elif tick == frozen_ticks + 2:
+				assert_bool(burst.visible).is_false()
+				assert_float(number.position.y).is_equal(start_y - 1)
+				assert_bool(number.visible).is_true()
+			elif tick == frozen_ticks + 15:
+				assert_bool(number.visible).is_false()
+		assert_int(room.get_pool_stats().hit_burst.active).is_zero()
+		assert_int(room.get_pool_stats().damage_number.active).is_zero()
 	assert_int(combat.get_hit_count()).is_equal(3)
-	var unique := {}
-	for id in created:
-		unique[id] = true
-	assert_int(created.size()).is_equal(6)
-	assert_int(unique.size()).is_equal(6)
+	assert_int(created.size()).is_zero()
+	print("POOL hits=%d prewarmed=%d used=%d new=%d final=%s" % [
+		combat.get_hit_count(), prewarmed.size(), used.size(), created.size(), room.get_pool_stats()
+	])
 
 
-func test_frozen_hit_shows_immediately_then_ages_only_on_unfrozen_ticks() -> void:
-	var room: FrozenRoom = auto_free(FrozenRoom.new())
+func _visible_effect(feedback: Node, number: bool) -> CanvasItem:
+	for effect in feedback.get_children():
+		if effect.visible and (effect is Label) == number:
+			return effect
+	return null
+
+
+func test_overlapping_feedback_recycles_oldest_and_room_reset_keeps_capacity() -> void:
+	var runner := scene_runner(ROOM)
+	var room := runner.scene() as BattleRoom
+	var feedback := room.get_node("HitFeedback")
+	feedback.show_hit(1, Vector2.ZERO)
+	var burst := _visible_effect(feedback, false)
+	var number := _visible_effect(feedback, true) as Label
+	for i in range(2, 41):
+		feedback.show_hit(i, Vector2(i, 0))
+	var stats := room.get_pool_stats()
+	assert_int(stats.hit_burst.active).is_equal(16)
+	assert_int(stats.hit_burst.capacity).is_equal(16)
+	assert_int(stats.damage_number.active).is_equal(12)
+	assert_int(stats.damage_number.capacity).is_equal(12)
+	assert_str(number.text).is_equal("37")
+	assert_vector(burst.global_position).is_equal(Vector2(33, 0))
+	assert_int(stats.enemy.capacity).is_equal(8)
+	var enemy := room.get_enemy()
+	room.get_player().register_attack_target(enemy)
+	enemy.take_damage(1, Vector2.ZERO)
+	room.clear_pools()
+	for pool in room.get_pool_stats().values():
+		assert_int(pool.active).is_zero()
+	room.respawn_enemy_now()
+	assert_that(room.get_enemy()).is_same(enemy)
+	assert_bool(room.get_player().is_attack_target_resolved(enemy)).is_false()
+	assert_int(enemy.get_health()).is_equal(enemy.max_health)
+	assert_int(room.get_pool_stats().enemy.capacity).is_equal(8)
+	assert_int(feedback.get_child_count()).is_equal(28)
+
+
+func test_freeing_room_disposes_all_idle_and_active_instances() -> void:
+	var room := load(ROOM).instantiate() as BattleRoom
 	add_child(room)
-	var feedback := FEEDBACK.instantiate()
-	room.add_child(feedback)
-	var probe := TickProbe.new()
-	room.add_child(probe)
-	feedback.show_hit(1, Vector2(100, 80))
-	var burst := feedback.get_child(0)
-	var number := feedback.get_child(1) as Label
-	var start_y := number.position.y
-	for tick in 5:
-		await probe.ticked
-	assert_bool(burst.is_visible_in_tree()).is_true()
-	assert_bool(number.is_visible_in_tree()).is_true()
-	assert_float(number.position.y).is_equal(start_y)
-	room.frozen = false
-	for tick in 2:
-		await probe.ticked
-		assert_bool(burst.is_visible_in_tree()).is_true()
-	await probe.ticked
-	assert_bool(burst.is_queued_for_deletion()).is_true()
-	assert_float(number.position.y).is_equal(start_y - 1)
-	for tick in 12:
-		await probe.ticked
-	assert_bool(number.is_visible_in_tree()).is_true()
-	await probe.ticked
-	assert_bool(number.is_queued_for_deletion()).is_true()
-	await probe.ticked
-	assert_int(feedback.get_child_count()).is_equal(0)
+	var ids: Array[int] = []
+	for parent_name in ["IdleEnemies", "Enemies", "HitFeedback"]:
+		for item in room.get_node(parent_name).get_children():
+			ids.append(item.get_instance_id())
+	room.get_node("HitFeedback").show_hit(1, Vector2.ZERO)
+	room.free()
+	assert_int(ids.size()).is_equal(36)
+	for id in ids:
+		assert_bool(is_instance_id_valid(id)).is_false()

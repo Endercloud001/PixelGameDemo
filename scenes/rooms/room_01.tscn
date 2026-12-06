@@ -89,6 +89,10 @@ position = Vector2(560, 154)
 [node name="Player" parent="." instance=ExtResource("1_player")]
 position = Vector2(32, 150)
 
+[node name="IdleEnemies" type="Node2D" parent="."]
+visible = false
+process_mode = 4
+
 [node name="Enemies" type="Node2D" parent="."]
 
 [node name="Camera" type="Camera2D" parent="."]

@@ -78,8 +78,8 @@ func test_zero_delay_replaces_the_enemy_in_the_fade_completion_frame() -> void:
 	var old := _kill_enemy()
 	old.death_fade_ticks = 1
 	await _enemies.child_entered_tree
-	assert_int(old.get_death_fade_elapsed_ticks()).is_equal(1)
-	assert_bool(old.is_queued_for_deletion()).is_true()
+	assert_that(_room.get_enemy()).is_same(old)
+	assert_int(old.get_death_fade_elapsed_ticks()).is_zero()
 	assert_bool(_room.get_enemy().is_targetable()).is_true()
 	assert_int(_peak_count).is_equal(1)
 
@@ -115,3 +115,20 @@ func test_hit_stop_freezes_the_remaining_respawn_ticks() -> void:
 	host.frozen = false
 	await get_tree().physics_frame
 	assert_int(births.size()).is_equal(1)
+
+
+func test_rejected_zero_delay_spawn_retries_on_a_later_tick() -> void:
+	var marker := EnemySpawnPoint.new()
+	_room.add_child(marker)
+	marker.respawn_delay_ticks = 0
+	var attempts: Array[int] = []
+	marker.spawn_requested.connect(func():
+		attempts.append(Engine.get_physics_frames())
+		if attempts.size() == 1:
+			marker.retry_respawn()
+	)
+	marker.schedule_respawn()
+	assert_int(attempts.size()).is_equal(1)
+	await marker.spawn_requested
+	assert_int(attempts.size()).is_equal(2)
+	assert_bool(marker.is_physics_processing()).is_false()

@@ -4,17 +4,23 @@ const LIFETIME := 3
 const GOLD := Color("#ffda56")
 const DIRECTIONS := [Vector2(-1, -1), Vector2(1, -1), Vector2(-1, 1), Vector2(1, 1)]
 
-var spawn_frame := Engine.get_physics_frames()
+var spawn_frame := 0
 var age := 0
 
 
-func advance() -> void:
+func reset() -> void:
+	age = 0
+	spawn_frame = Engine.get_physics_frames()
+	show()
+	queue_redraw()
+
+
+func advance() -> bool:
 	age += 1
 	if age >= LIFETIME:
-		hide()
-		queue_free()
-	else:
-		queue_redraw()
+		return true
+	queue_redraw()
+	return false
 
 
 func _draw() -> void:

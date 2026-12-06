@@ -89,6 +89,22 @@ func _ready() -> void:
 	_apply_visual_state()
 
 
+func reset_for_spawn() -> void:
+	_health = maxi(max_health, 0)
+	_facing = -1
+	velocity = Vector2.ZERO
+	_contact_cooldown = 0
+	_moving_toward_target = false
+	_hitstun_ticks = 0
+	_knockback_velocity_x = 0.0
+	_last_knockback_direction = 0
+	_dying = false
+	_death_elapsed_ticks = 0
+	_apply_facing()
+	_update_visual_anchor()
+	_apply_visual_state()
+
+
 func set_target(target: Node2D) -> void:
 	_target = target
 

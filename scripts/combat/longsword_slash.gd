@@ -144,6 +144,10 @@ func register_resolved_target(target: Variant) -> bool:
 	return true
 
 
+func forget_resolved_target(target: Variant) -> void:
+	_resolved_targets.erase(target)
+
+
 func resolved_target_count() -> int:
 	return _resolved_targets.size()
 

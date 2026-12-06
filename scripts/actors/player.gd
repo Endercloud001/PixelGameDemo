@@ -234,6 +234,10 @@ func register_attack_target(target: Variant) -> bool:
 	return _slash.register_resolved_target(target)
 
 
+func forget_attack_target(target: Variant) -> void:
+	_slash.forget_resolved_target(target)
+
+
 func is_attack_target_resolved(target: Variant) -> bool:
 	return _slash.is_target_resolved(target)
 

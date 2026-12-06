@@ -26,6 +26,11 @@ func schedule_respawn() -> void:
 		set_physics_process(true)
 
 
+func retry_respawn() -> void:
+	_remaining_ticks = maxi(1, respawn_delay_ticks)
+	set_physics_process(true)
+
+
 func _physics_process(_delta: float) -> void:
 	var room := get_parent()
 	if room.has_method(&"is_hit_stop_active") and room.call(&"is_hit_stop_active"):

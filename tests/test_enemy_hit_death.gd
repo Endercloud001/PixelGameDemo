@@ -357,8 +357,8 @@ func test_the_death_fade_runs_eighteen_ticks_with_grayscale_and_alpha_then_remov
 	assert_int(_enemy.get_death_fade_elapsed_ticks()).is_equal(18)
 	assert_float(_enemy.get_visual_alpha()).is_equal_approx(0.0, 0.001)
 	assert_float(_enemy.get_visual_grayscale()).is_equal_approx(1.0, 0.001)
-	assert_bool(_enemy.is_queued_for_deletion()).is_true()
+	assert_int(_room.get_pool_stats().enemy.active).is_zero()
 
 	await _advance(2)
-	assert_bool(is_instance_valid(_enemy)).is_false()
+	assert_bool(_enemy.is_visible_in_tree()).is_false()
 	assert_int(_room.get_node("Enemies").get_child_count()).is_equal(0)

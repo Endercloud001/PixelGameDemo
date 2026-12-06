@@ -2,7 +2,7 @@ extends Label
 
 const LIFETIME := 16
 
-var spawn_frame := Engine.get_physics_frames()
+var spawn_frame := 0
 var age := 0
 
 
@@ -15,10 +15,17 @@ func _ready() -> void:
 	add_theme_color_override("font_outline_color", Color("#342a26"))
 
 
-func advance() -> void:
+func reset() -> void:
+	age = 0
+	spawn_frame = Engine.get_physics_frames()
+	show()
+	queue_redraw()
+
+
+func advance() -> bool:
 	age += 1
 	if age >= LIFETIME:
-		hide()
-		queue_free()
-	elif age % 3 == 0:
+		return true
+	if age % 3 == 0:
 		position.y -= 1
+	return false

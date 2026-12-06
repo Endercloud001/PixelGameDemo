@@ -10,6 +10,8 @@ const ENEMY_SCENE := preload("res://scenes/actors/enemy.tscn")
 @onready var _enemies: Node2D = $Enemies
 @onready var _combat: RoomCombat = $RoomCombat
 
+@onready var _idle_enemies: Node2D = $IdleEnemies
+var _enemy_pool: ObjectPool
 var _enemy: Enemy
 
 
@@ -31,6 +33,9 @@ func _on_contact_for_hit_stop(_damage: int) -> void:
 
 
 func _ready() -> void:
+	_enemy_pool = ObjectPool.new(_create_enemy, _reset_enemy, _park_enemy, 8, 16,
+			ObjectPool.Overflow.REJECT)
+	_enemy_pool.prewarm()
 	_spawn_point.spawn_requested.connect(_spawn_enemy)
 	_spawn_enemy()
 
@@ -46,24 +51,40 @@ func get_player() -> Player:
 func _spawn_enemy() -> void:
 	if is_instance_valid(_enemy):
 		return
-	_enemy = _acquire_enemy()
-	_enemy.position = _enemies.to_local(_spawn_point.global_position)
-	_enemy.set_target(_player)
-	_enemy.on_death_fade_finished = _on_enemy_fade_finished
+	_enemy = _enemy_pool.acquire() as Enemy
+	if _enemy == null:
+		_spawn_point.retry_respawn()
+		return
+	_idle_enemies.remove_child(_enemy)
 	_enemies.add_child(_enemy)
 	_combat.setup(_player, _enemy)
 
 
-func _acquire_enemy() -> Enemy:
+func _reset_enemy(enemy: Enemy) -> void:
+	enemy.position = _enemies.to_local(_spawn_point.global_position)
+	enemy.set_target(_player)
+	enemy.on_death_fade_finished = _on_enemy_fade_finished
+	enemy.reset_for_spawn()
+
+
+func _create_enemy() -> Enemy:
 	return ENEMY_SCENE.instantiate() as Enemy
+
+
+func _park_enemy(enemy: Enemy) -> void:
+	if enemy.get_parent() == _enemies:
+		_enemies.remove_child(enemy)
+	enemy.set_target(null)
+	enemy.on_death_fade_finished = Callable()
+	_idle_enemies.add_child(enemy)
 
 
 func _release_enemy() -> void:
 	var retired := _enemy
 	_enemy = null
 	_combat.setup(_player, null)
-	_enemies.remove_child(retired)
-	retired.queue_free()
+	_player.forget_attack_target(retired)
+	_enemy_pool.release(retired)
 
 
 func _on_enemy_fade_finished() -> void:
@@ -76,3 +97,16 @@ func respawn_enemy_now() -> void:
 	if is_instance_valid(_enemy):
 		_release_enemy()
 	_spawn_enemy()
+
+
+func get_pool_stats() -> Dictionary:
+	var result: Dictionary = $HitFeedback.pool_stats()
+	result["enemy"] = _enemy_pool.stats()
+	return result
+
+
+func clear_pools() -> void:
+	_spawn_point.cancel_respawn()
+	$HitFeedback.clear_active()
+	if _enemy != null:
+		_release_enemy()

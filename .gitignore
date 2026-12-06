@@ -7,6 +7,8 @@ data_*/
 # 导出配置
 # export_presets.cfg 入库，保证克隆后 agent 能直接导出；签名凭据单独忽略
 export_credentials.cfg
+*.keystore
+*.jks
 
 # 构建输出
 build/

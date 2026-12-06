@@ -79,6 +79,25 @@ Godot 不在 PATH 时用 `-Godot <Godot 可执行文件路径>` 指定。
 
 实测（Godot 4.3.stable、官方默认模板、含 Player 运行时资源）：`84,255,856` 字节（约 80.4 MiB），超过垂直切片 30 MB 预算。原因见 ADR-0001：官方默认 export template 本身约 90 MB，压到预算需要自编译精简模板；本票只记录实测，不做模板裁剪。
 
+### 导出 Android debug APK
+
+安装 Godot **4.3.stable** 的官方导出模板、JDK 17、Android SDK Platform 34 基础包（`platforms;android-34`）及 Build-Tools 34.0.0。按 Godot 的 Android 导出文档设置编辑器的 **Java SDK Path** 和 **Android SDK Path**，使用 Godot 生成的本地 Android debug keystore。首次 Gradle 构建需联网下载依赖。 [Godot 4.3 Android 导出文档](https://docs.godotengine.org/en/4.3/tutorials/export/exporting_for_android.html)
+
+在仓库根目录运行。将 `JAVA_HOME` 指向 JDK 17，并用 `ANDROID_HOME` 或 `-AndroidSdk <SDK 路径>` 指定校验工具所在的 SDK。Godot 不在 PATH 时加 `-Godot <Godot 控制台可执行文件路径>`。
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts/export_android.ps1
+```
+
+脚本会为新检出的工程安装 Gradle 构建模板，导出 `build/android/PixelGameDemo-debug.apk`，输出实际字节数和 SHA-256。它用 `aapt` 和 `apksigner` 检查包名 `org.pixelgamedemo.vs1`、最低 API 26（Android 8）、横屏、`arm64-v8a` 与 `x86_64`、debug 标记和签名。单独复查可调用 `scripts/verify_android_apk.ps1`。
+
+```powershell
+adb install -r build/android/PixelGameDemo-debug.apk
+adb shell am start -n org.pixelgamedemo.vs1/com.godot.game.GodotApp
+```
+
+启动后是 320×180 的整数缩放画面。用左侧摇杆移动，右侧两个按钮跳跃和挥砍。官方模板中的两套 ABI 均会进入 APK。生成的 `android/`、签名文件和 `build/` 保留在本地。
+
 ### CI（GitHub Actions）
 
 工作流 `.github/workflows/ci.yml` 在 `windows-2022` 上提供两个具名检查，每个作业都独立检出代码并检查 `.godot`、`build`、`reports` 尚未生成。

@@ -28,10 +28,34 @@ $temporaryApk = Join-Path $outputDirectory "pending-$([Guid]::NewGuid().ToString
 $exportLock = [IO.File]::Open((Join-Path $outputDirectory '.export.lock'), 'OpenOrCreate', 'ReadWrite', 'None')
 try {
     $exportArgs = @('--export-debug', 'Android debug', $temporaryApk)
-    if (-not (Test-Path -LiteralPath (Join-Path $projectRoot 'android/.build_version') -PathType Leaf)) {
+    $templateDirectory = Join-Path $projectRoot 'android'
+    if (Test-Path -LiteralPath $templateDirectory) {
+        $templateFiles = @(
+            '.build_version'
+            'build/build.gradle'
+            'build/settings.gradle'
+            'build/gradlew.bat'
+            'build/gradle/wrapper/gradle-wrapper.jar'
+            'build/gradle/wrapper/gradle-wrapper.properties'
+        )
+        $missing = @($templateFiles | Where-Object {
+            -not (Test-Path -LiteralPath (Join-Path $templateDirectory $_) -PathType Leaf)
+        })
+        if ($missing.Count -gt 0) {
+            throw "Incomplete Android template at '$templateDirectory'. Missing: $($missing -join ', '). Move the android directory aside to preserve its contents, then rerun this command."
+        }
+    } else {
         $exportArgs = @('--install-android-build-template') + $exportArgs
     }
-    Invoke-Godot 'Android export' $exportArgs
+
+    # A persistent Gradle daemon can keep the Godot Windows console wrapper open.
+    $previousGradleOpts = $env:GRADLE_OPTS
+    $env:GRADLE_OPTS = "$previousGradleOpts -Dorg.gradle.daemon=false".Trim()
+    try {
+        Invoke-Godot 'Android export' $exportArgs
+    } finally {
+        $env:GRADLE_OPTS = $previousGradleOpts
+    }
     & (Join-Path $PSScriptRoot 'verify_android_apk.ps1') -Apk $temporaryApk -AndroidSdk $AndroidSdk
     Move-Item -LiteralPath $temporaryApk -Destination $outputApk -Force
     Write-Output "apk=$outputApk"

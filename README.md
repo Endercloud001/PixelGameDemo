@@ -93,7 +93,9 @@ Godot 不在 PATH 时用 `-Godot <Godot 可执行文件路径>` 指定。
 powershell -ExecutionPolicy Bypass -File scripts/export_android.ps1
 ```
 
-脚本会为新检出的工程安装 Gradle 构建模板，导出 `build/android/PixelGameDemo-debug.apk`，输出实际字节数和 SHA-256。它用 `aapt` 和 `apksigner` 检查包名 `org.pixelgamedemo.vs1`、最低 API 26（Android 8）、横屏、`arm64-v8a` 与 `x86_64`、debug 标记和签名。单独复查可调用 `scripts/verify_android_apk.ps1`。
+脚本会为新检出的工程安装 Gradle 构建模板，在本次导出中停用常驻 daemon，生成 `build/android/PixelGameDemo-debug.apk` 并输出字节数和 SHA-256。它检查包名 `org.pixelgamedemo.vs1`、最低 API 26（Android 8）、横屏、`arm64-v8a` 与 `x86_64`、debug 标记和签名，并核验默认场景、角色和触屏资源已打包。单独复查可调用 `scripts/verify_android_apk.ps1`。
+
+若脚本报告 Android 模板残缺，将现有 `android/` 改名备份后重跑命令，Godot 会重新解包。
 
 ```powershell
 adb install -r build/android/PixelGameDemo-debug.apk

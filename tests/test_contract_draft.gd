@@ -1,0 +1,274 @@
+extends GdUnitTestSuite
+
+## ContractDraft 纯逻辑单测：目录校验、万分比权重、注入 rng 的抽取与怜悯偏移。
+
+const TEMP_CATALOG_PATH := "user://test_contract_draft_catalog.json"
+const GROUPS := ["move_speed", "jump_velocity", "sword_gait", "float_fall", "jump_burst", "coyote_grace"]
+
+
+func after_test() -> void:
+	if FileAccess.file_exists(TEMP_CATALOG_PATH):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(TEMP_CATALOG_PATH))
+
+
+func _mark(id: String, kind: String = "general", amount: float = 0.1) -> Dictionary:
+	return {"id": id, "kind": kind, "effect": "player.max_speed", "amount": amount}
+
+
+func _contract(id: String, rarity: String) -> Dictionary:
+	return {"id": id, "rarity": rarity, "mark": _mark(id + "_up"), "negative_mark": _mark(id + "_down", "general", -0.05)}
+
+
+## 每档恰好 3 条的最小合法目录。
+func _minimal_catalog() -> Array:
+	var catalog := []
+	for rarity in ContractDraft.RARITIES:
+		for index in 3:
+			catalog.append(_contract("%s_%d" % [rarity, index], rarity))
+	return catalog
+
+
+func _real_catalog() -> Array:
+	return ContractDraft.load_catalog(ContractDraft.CATALOG_PATH)
+
+
+func _has_error(errors: Array[String], fragment: String) -> bool:
+	for message in errors:
+		if message.contains(fragment):
+			return true
+	return false
+
+
+func _ids(contracts: Array) -> Array:
+	return contracts.map(func(contract: Dictionary) -> String: return contract["id"])
+
+
+func _seeded(seed_value: int) -> RandomNumberGenerator:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed_value
+	return rng
+
+
+func _write_temp(text: String) -> void:
+	var file := FileAccess.open(TEMP_CATALOG_PATH, FileAccess.WRITE)
+	file.store_string(text)
+	file.close()
+
+
+func test_real_catalog_has_six_groups_by_three_rarities() -> void:
+	var catalog := _real_catalog()
+	assert_int(catalog.size()).is_equal(18)
+	assert_array(ContractDraft.validate(catalog)).is_empty()
+
+	var ids := _ids(catalog)
+	for group in GROUPS:
+		for rarity in ContractDraft.RARITIES:
+			assert_array(ids).contains(["%s_%s" % [group, rarity]])
+	for rarity in ContractDraft.RARITIES:
+		assert_int(catalog.filter(func(c: Dictionary) -> bool: return c["rarity"] == rarity).size()).is_equal(6)
+
+
+func test_real_catalog_values_match_the_plan() -> void:
+	var by_id := {}
+	for contract in _real_catalog():
+		by_id[contract["id"]] = contract
+
+	assert_float(by_id["move_speed_common"]["mark"]["amount"]).is_equal_approx(0.08, 0.0001)
+	assert_float(by_id["move_speed_epic"]["negative_mark"]["amount"]).is_equal_approx(-0.06, 0.0001)
+	assert_float(by_id["float_fall_rare"]["mark"]["amount"]).is_equal_approx(-0.12, 0.0001)
+	assert_float(by_id["jump_burst_epic"]["negative_mark"]["amount"]).is_equal_approx(0.10, 0.0001)
+	assert_int(int(by_id["coyote_grace_epic"]["mark"]["amount"])).is_equal(3)
+	for rarity in ContractDraft.RARITIES:
+		var sword: Dictionary = by_id["sword_gait_" + rarity]
+		assert_str(sword["mark"]["kind"]).is_equal("sword")
+		assert_object(sword["negative_mark"]).is_null()
+		assert_str(by_id["move_speed_" + rarity]["mark"]["kind"]).is_equal("general")
+
+
+func test_minimal_valid_catalog_has_no_errors() -> void:
+	assert_array(ContractDraft.validate(_minimal_catalog())).is_empty()
+
+
+func test_null_negative_mark_is_valid() -> void:
+	var catalog := _minimal_catalog()
+	catalog[0]["negative_mark"] = null
+	assert_array(ContractDraft.validate(catalog)).is_empty()
+
+
+func test_duplicate_id_is_rejected() -> void:
+	var catalog := _minimal_catalog()
+	catalog[1]["id"] = catalog[0]["id"]
+	assert_bool(_has_error(ContractDraft.validate(catalog), "id 重复")).is_true()
+
+
+func test_invalid_rarity_is_rejected() -> void:
+	var catalog := _minimal_catalog()
+	catalog[0]["rarity"] = "legendary"
+	assert_bool(_has_error(ContractDraft.validate(catalog), "稀有度非法")).is_true()
+
+
+func test_missing_fields_are_rejected() -> void:
+	for field in ["id", "rarity", "mark", "negative_mark"]:
+		var catalog := _minimal_catalog()
+		catalog[0].erase(field)
+		assert_bool(_has_error(ContractDraft.validate(catalog), "缺少字段 " + field)).is_true()
+	for field in ["id", "kind", "effect", "amount"]:
+		var catalog := _minimal_catalog()
+		catalog[0]["mark"].erase(field)
+		assert_bool(_has_error(ContractDraft.validate(catalog), "mark 缺少字段 " + field)).is_true()
+
+
+func test_malformed_mark_values_are_rejected() -> void:
+	var catalog := _minimal_catalog()
+	catalog[0]["mark"]["kind"] = "bow"
+	catalog[1]["mark"]["effect"] = ""
+	catalog[2]["mark"]["amount"] = "8%"
+	catalog[3]["negative_mark"]["amount"] = 0
+	var errors := ContractDraft.validate(catalog)
+	assert_bool(_has_error(errors, "contracts[0].mark.kind 非法")).is_true()
+	assert_bool(_has_error(errors, "contracts[1].mark.effect")).is_true()
+	assert_bool(_has_error(errors, "contracts[2].mark.amount")).is_true()
+	assert_bool(_has_error(errors, "contracts[3].negative_mark.amount")).is_true()
+
+
+func test_mismatched_mark_kinds_in_one_contract_are_rejected() -> void:
+	var catalog := _minimal_catalog()
+	catalog[0]["mark"]["kind"] = "sword"
+	assert_bool(_has_error(ContractDraft.validate(catalog), "kind 不一致")).is_true()
+
+
+func test_fewer_than_three_per_rarity_is_rejected() -> void:
+	var catalog := _minimal_catalog().filter(func(c: Dictionary) -> bool: return c["id"] != "epic_2")
+	assert_bool(_has_error(ContractDraft.validate(catalog), "稀有度 epic 只有 2 条")).is_true()
+	assert_bool(_has_error(ContractDraft.validate([]), "稀有度 common 只有 0 条")).is_true()
+
+
+func test_load_catalog_returns_empty_for_missing_or_invalid_files() -> void:
+	assert_array(ContractDraft.load_catalog("res://data/contracts/does_not_exist.json")).is_empty()
+
+	_write_temp("{not json")
+	assert_array(ContractDraft.load_catalog(TEMP_CATALOG_PATH)).is_empty()
+
+	_write_temp(JSON.stringify({"version": 2, "contracts": _minimal_catalog()}))
+	assert_array(ContractDraft.load_catalog(TEMP_CATALOG_PATH)).is_empty()
+
+	var duplicated := _minimal_catalog()
+	duplicated[1]["id"] = duplicated[0]["id"]
+	_write_temp(JSON.stringify({"version": 1, "contracts": duplicated}))
+	assert_array(ContractDraft.load_catalog(TEMP_CATALOG_PATH)).is_empty()
+
+
+func test_load_catalog_accepts_an_injected_valid_file() -> void:
+	_write_temp(JSON.stringify({"version": 1, "contracts": _minimal_catalog()}))
+	assert_array(_ids(ContractDraft.load_catalog(TEMP_CATALOG_PATH))).is_equal(_ids(_minimal_catalog()))
+
+
+func test_negative_offsets_leave_the_base_weights_untouched() -> void:
+	var base := {"common": 6000, "rare": 3700, "epic": 300}
+	assert_dict(ContractDraft.weights(ContractDraft.INITIAL_OFFSET_PERMILLE)).is_equal(base)
+	assert_dict(ContractDraft.weights(-500)).is_equal(base)
+	assert_dict(ContractDraft.weights(-1)).is_equal(base)
+	assert_dict(ContractDraft.weights(-99999)).is_equal(base)
+	assert_dict(ContractDraft.weights(0)).is_equal(base)
+
+
+func test_positive_offset_moves_common_share_to_epic_up_to_the_cap() -> void:
+	assert_dict(ContractDraft.weights(100)).is_equal({"common": 5900, "rare": 3700, "epic": 400})
+	assert_dict(ContractDraft.weights(2000)).is_equal({"common": 4000, "rare": 3700, "epic": 2300})
+	assert_dict(ContractDraft.weights(2001)).is_equal(ContractDraft.weights(2000))
+	assert_dict(ContractDraft.weights(99999)).is_equal(ContractDraft.weights(2000))
+
+
+func test_weights_always_sum_to_ten_thousand_and_stay_non_negative() -> void:
+	for offset in range(-1000, 3001, 50):
+		var table := ContractDraft.weights(offset)
+		assert_int(table["common"] + table["rare"] + table["epic"]).is_equal(ContractDraft.WEIGHT_TOTAL)
+		assert_int(table["common"]).is_greater_equal(0)
+		assert_int(table["rare"]).is_equal(3700)
+
+
+func test_draw_is_deterministic_for_the_same_seed_and_offset() -> void:
+	var catalog := _real_catalog()
+	for seed_value in [0, 1, 42, 20261206]:
+		for offset in [ContractDraft.INITIAL_OFFSET_PERMILLE, 0, 800, ContractDraft.OFFSET_CAP_PERMILLE]:
+			var first := _ids(ContractDraft.draw(catalog, offset, _seeded(seed_value)))
+			var second := _ids(ContractDraft.draw(catalog, offset, _seeded(seed_value)))
+			assert_array(first).is_equal(second)
+
+
+func test_draw_returns_three_distinct_contracts_from_the_catalog() -> void:
+	var catalog := _real_catalog()
+	var catalog_ids := _ids(catalog)
+	var rng := _seeded(7)
+	for _round in 300:
+		var ids := _ids(ContractDraft.draw(catalog, ContractDraft.OFFSET_CAP_PERMILLE, rng))
+		assert_int(ids.size()).is_equal(3)
+		assert_bool(ids[0] != ids[1] and ids[0] != ids[2] and ids[1] != ids[2]).is_true()
+		for id in ids:
+			assert_array(catalog_ids).contains([id])
+
+
+func test_draw_stays_distinct_when_every_slot_hits_a_three_entry_rarity() -> void:
+	var catalog := _minimal_catalog()
+	var rng := _seeded(3)
+	for _round in 300:
+		var ids := _ids(ContractDraft.draw(catalog, 0, rng))
+		assert_bool(ids[0] != ids[1] and ids[0] != ids[2] and ids[1] != ids[2]).is_true()
+
+
+func _rarity_counts(offset: int, rounds: int, seed_value: int) -> Dictionary:
+	var catalog := _real_catalog()
+	var rng := _seeded(seed_value)
+	var counts := {"common": 0, "rare": 0, "epic": 0}
+	for _round in rounds:
+		for contract in ContractDraft.draw(catalog, offset, rng):
+			counts[contract["rarity"]] += 1
+	return counts
+
+
+func test_draw_rarity_follows_the_base_weights() -> void:
+	var counts := _rarity_counts(ContractDraft.INITIAL_OFFSET_PERMILLE, 1000, 12345)
+	var total := 3000.0
+	assert_float(counts["common"] / total).is_between(0.54, 0.66)
+	assert_float(counts["rare"] / total).is_between(0.31, 0.43)
+	assert_float(counts["epic"] / total).is_between(0.01, 0.08)
+
+
+func test_draw_rarity_follows_the_capped_pity_weights() -> void:
+	var counts := _rarity_counts(ContractDraft.OFFSET_CAP_PERMILLE, 1000, 12345)
+	var total := 3000.0
+	assert_float(counts["common"] / total).is_between(0.34, 0.46)
+	assert_float(counts["epic"] / total).is_between(0.18, 0.28)
+
+
+func test_next_offset_resets_when_any_option_is_epic() -> void:
+	var catalog := _minimal_catalog()
+	var drawn := [catalog[0], catalog[3], catalog[6]]
+	assert_int(ContractDraft.next_offset(1200, drawn)).is_equal(ContractDraft.INITIAL_OFFSET_PERMILLE)
+	assert_int(ContractDraft.next_offset(-500, [catalog[6], catalog[7], catalog[8]])).is_equal(-500)
+
+
+func test_next_offset_adds_fifty_per_non_epic_option_up_to_the_cap() -> void:
+	var catalog := _minimal_catalog()
+	var drawn := [catalog[0], catalog[1], catalog[3]]
+	assert_int(ContractDraft.next_offset(-500, drawn)).is_equal(-350)
+	assert_int(ContractDraft.next_offset(100, drawn)).is_equal(250)
+	assert_int(ContractDraft.next_offset(1900, drawn)).is_equal(2000)
+	assert_int(ContractDraft.next_offset(2000, drawn)).is_equal(2000)
+
+
+func test_pity_is_reachable_over_forty_rounds_with_a_fixed_seed() -> void:
+	var catalog := _real_catalog()
+	var rng := _seeded(2026)
+	var offset := ContractDraft.INITIAL_OFFSET_PERMILLE
+	var resets := 0
+	var reached_cap := false
+	for _round in 40:
+		var drawn := ContractDraft.draw(catalog, offset, rng)
+		var had_epic := drawn.any(func(c: Dictionary) -> bool: return c["rarity"] == "epic")
+		offset = ContractDraft.next_offset(offset, drawn)
+		if had_epic:
+			resets += 1
+			assert_int(offset).is_equal(ContractDraft.INITIAL_OFFSET_PERMILLE)
+		reached_cap = reached_cap or offset == ContractDraft.OFFSET_CAP_PERMILLE
+	assert_bool(resets > 0 or reached_cap).is_true()

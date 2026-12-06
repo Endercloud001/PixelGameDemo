@@ -3,6 +3,10 @@ extends CombatSimulation
 
 ## 房间持有当前敌人。刷怪点负责重生的位置和倒计时。
 
+## 节点模式下胜负各自只发一次，且同一场只会出现其中之一。
+signal battle_won
+signal battle_lost
+
 const ENEMY_SCENE := preload("res://scenes/actors/enemy.tscn")
 const ENEMY_INITIAL_CAPACITY := 8
 const ENEMY_POOL_LIMIT := 16
@@ -57,6 +61,9 @@ var _player_defeated: bool = false
 var _reset_queued: bool = false
 var _debug_paused := false
 var _debug_steps := 0
+var _node_mode := false
+var _battle_resolved := false
+var _battle_lost_pending := false
 
 
 func _enter_tree() -> void:
@@ -115,7 +122,7 @@ func _physics_process(delta: float) -> void:
 		_debug_steps -= 1
 	super._physics_process(delta)
 	if _player_defeated and get_hit_stop_remaining_ticks() == 0:
-		_queue_room_reset()
+		_finish_player_defeat()
 
 
 func _on_enemy_hit_for_hit_stop(_damage: int, _direction: int, lethal: bool) -> void:
@@ -128,10 +135,38 @@ func _on_contact_for_hit_stop(_damage: int) -> void:
 
 
 func _on_player_health_depleted() -> void:
+	if _node_mode:
+		if _battle_resolved:
+			return
+		_battle_resolved = true
+		_battle_lost_pending = true
 	_player_defeated = true
 	request_hit_stop(HitStopTable.Level.HEAVY)
 	if get_hit_stop_remaining_ticks() == 0:
+		_finish_player_defeat()
+
+
+func _finish_player_defeat() -> void:
+	if not _node_mode:
 		_queue_room_reset()
+	elif _battle_lost_pending:
+		_battle_lost_pending = false
+		battle_lost.emit()
+
+
+func set_node_mode(enabled: bool) -> void:
+	_node_mode = enabled
+
+
+func is_node_mode() -> bool:
+	return _node_mode
+
+
+## 进入下一节点前清空胜负守卫，参数与对象池保持不变。
+func reset_battle_state() -> void:
+	_battle_resolved = false
+	_battle_lost_pending = false
+	_player_defeated = false
 
 
 ## 停止旧房间推进，在帧尾原地复位，也可从暂停状态请求。
@@ -268,8 +303,16 @@ func _release_enemy() -> void:
 
 
 func _on_enemy_fade_finished() -> void:
-	_release_enemy()
-	_spawn_point.schedule_respawn()
+	if not _node_mode:
+		_release_enemy()
+		_spawn_point.schedule_respawn()
+		return
+	if is_instance_valid(_enemy):
+		_release_enemy()
+	if _battle_resolved:
+		return
+	_battle_resolved = true
+	battle_won.emit()
 
 
 func respawn_enemy_now() -> void:

@@ -1,6 +1,8 @@
 class_name TouchControls
 extends CanvasLayer
 
+signal touch_input(event: InputEvent)
+
 const NO_TOUCH := -1
 const IDLE_COLOR := Color(0.09, 0.13, 0.19, 0.62)
 const HELD_COLOR := Color(0.21, 0.32, 0.43, 0.82)
@@ -47,11 +49,18 @@ func _input(event: InputEvent) -> void:
 	# Window 已处理整数缩放与黑边，这里只把视口坐标换成控件画布坐标。
 	if event is InputEventScreenTouch:
 		if event.canceled or not event.pressed:
+			if not _active_touches.has(event.index):
+				return
 			_release_touch(event.index)
 		elif get_viewport().get_visible_rect().has_point(event.position):
 			_press_touch(event.index, get_final_transform().affine_inverse() * event.position)
-	elif event is InputEventScreenDrag and event.index == _joystick_touch:
-		_update_stick(get_final_transform().affine_inverse() * event.position)
+		else:
+			return
+		touch_input.emit(event)
+	elif event is InputEventScreenDrag and _active_touches.has(event.index):
+		if event.index == _joystick_touch:
+			_update_stick(get_final_transform().affine_inverse() * event.position)
+		touch_input.emit(event)
 
 
 func _press_touch(index: int, point: Vector2) -> void:

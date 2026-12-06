@@ -29,6 +29,7 @@ color = Color(0.094, 0.102, 0.141, 1)
 
 [node name="Floor" type="StaticBody2D" parent="."]
 position = Vector2(320, 172)
+disable_mode = 2
 
 [node name="Visual" type="ColorRect" parent="Floor"]
 offset_left = -320.0
@@ -42,6 +43,7 @@ shape = SubResource("RectangleShape2D_floor")
 
 [node name="WallLeft" type="StaticBody2D" parent="."]
 position = Vector2(4, 90)
+disable_mode = 2
 
 [node name="Visual" type="ColorRect" parent="WallLeft"]
 offset_left = -4.0
@@ -55,6 +57,7 @@ shape = SubResource("RectangleShape2D_wall")
 
 [node name="WallRight" type="StaticBody2D" parent="."]
 position = Vector2(636, 90)
+disable_mode = 2
 
 [node name="Visual" type="ColorRect" parent="WallRight"]
 offset_left = -4.0
@@ -68,6 +71,7 @@ shape = SubResource("RectangleShape2D_wall")
 
 [node name="Platform" type="StaticBody2D" parent="."]
 position = Vector2(140, 115)
+disable_mode = 2
 
 [node name="Visual" type="ColorRect" parent="Platform"]
 offset_left = -36.0
@@ -88,6 +92,7 @@ position = Vector2(560, 154)
 
 [node name="Player" parent="." instance=ExtResource("1_player")]
 position = Vector2(32, 150)
+disable_mode = 2
 
 [node name="IdleEnemies" type="Node2D" parent="."]
 visible = false

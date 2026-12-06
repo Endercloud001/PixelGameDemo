@@ -13,17 +13,21 @@ const ENEMY_SCENE := preload("res://scenes/actors/enemy.tscn")
 @onready var _combat: RoomCombat = $RoomCombat
 
 @onready var _idle_enemies: Node2D = $IdleEnemies
+@onready var _running_process_mode := process_mode
 var parameters := FeelParameters.new()
 var panel: FeelPanel
 var _enemy_pool: ObjectPool
 var _enemy: Enemy
 var _player_defeated: bool = false
 var _reset_queued: bool = false
+var _debug_paused := false
+var _debug_steps := 0
 
 
 func _enter_tree() -> void:
 	# 先为整个 tick 锁定推进权，再让角色、战斗协调和镜头处理。
 	process_physics_priority = -1
+	get_tree().physics_frame.connect(_begin_debug_step)
 	var combat := $RoomCombat as RoomCombat
 	if not combat.enemy_hit.is_connected(_on_enemy_hit_for_hit_stop):
 		combat.enemy_hit.connect(_on_enemy_hit_for_hit_stop)
@@ -31,6 +35,43 @@ func _enter_tree() -> void:
 	var player := $Player as Player
 	if not player.health_depleted.is_connected(_on_player_health_depleted):
 		player.health_depleted.connect(_on_player_health_depleted)
+
+
+func _exit_tree() -> void:
+	get_tree().physics_frame.disconnect(_begin_debug_step)
+
+
+func is_debug_paused() -> bool:
+	return _debug_paused
+
+
+func pause_or_step() -> void:
+	if _debug_paused:
+		_debug_steps += 1
+	else:
+		_debug_paused = true
+		process_mode = PROCESS_MODE_DISABLED
+
+
+func resume_debug_run() -> void:
+	_debug_paused = false
+	_debug_steps = 0
+	process_mode = _running_process_mode
+
+
+func _begin_debug_step() -> void:
+	if _debug_steps == 0:
+		return
+	_debug_steps -= 1
+	# physics_frame 在节点回调之前发出，deferred 在整批回调之后执行。
+	# 碰撞体留在物理空间，物理服务器仍按引擎原顺序结算。
+	process_mode = _running_process_mode
+	_end_debug_step.call_deferred()
+
+
+func _end_debug_step() -> void:
+	if _debug_paused:
+		process_mode = PROCESS_MODE_DISABLED
 
 
 func _physics_process(delta: float) -> void:
@@ -75,6 +116,7 @@ func _apply_room_reset() -> void:
 	_spawn_enemy()
 	_camera.reset_for_room()
 	_player.reset_for_room(_player_spawn.global_position)
+	$HitboxOverlay.refresh()
 	_reset_queued = false
 
 
@@ -91,8 +133,9 @@ func _ready() -> void:
 func _setup_feel_panel() -> void:
 	panel = FeelPanel.new()
 	panel.name = "FeelPanel"
+	panel.process_mode = PROCESS_MODE_ALWAYS
 	add_child(panel)
-	panel.setup(self)
+	panel.setup(self, $TouchControls, $HitboxOverlay)
 
 
 func _bind_parameters() -> void:
@@ -126,6 +169,7 @@ func _spawn_enemy() -> void:
 		_spawn_point.retry_respawn()
 		return
 	_idle_enemies.remove_child(_enemy)
+	_enemy.disable_mode = CollisionObject2D.DISABLE_MODE_KEEP_ACTIVE
 	_enemies.add_child(_enemy)
 	_combat.setup(_player, _enemy)
 
@@ -148,6 +192,7 @@ func _park_enemy(enemy: Enemy) -> void:
 		_enemies.remove_child(enemy)
 	enemy.set_target(null)
 	enemy.on_death_fade_finished = Callable()
+	enemy.disable_mode = CollisionObject2D.DISABLE_MODE_REMOVE
 	_idle_enemies.add_child(enemy)
 
 

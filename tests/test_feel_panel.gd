@@ -176,3 +176,42 @@ func test_hot_changes_during_hit_stop_hold_visuals_until_combat_resumes() -> voi
 		enemy._physics_process(1.0 / 60.0)
 		assert_bool(visual.visible).is_equal(tick == registered)
 		assert_float(enemy.get_visual_flash()).is_equal(0.0 if tick == registered else 1.0)
+
+
+func test_bound_component_setters_cannot_mutate_shared_parameters_while_panel_can() -> void:
+	var room := _new_room()
+	var player := room.get_player()
+	var enemy := room.get_enemy()
+	var camera := room.get_node("Camera") as FollowCamera
+	var spawner := room.get_node("EnemySpawn") as EnemySpawnPoint
+	var before := room.parameters.snapshot()
+	var changed_count := [0]
+	room.parameters.changed.connect(func(_previous: Dictionary) -> void: changed_count[0] += 1)
+
+	player.max_speed = 43.0
+	enemy.move_speed = 99.0
+	enemy.field_min_x = 123.0
+	camera.deadzone_width = 77.0
+	camera.min_x = 123.0
+	room.hit_stop_table.light_ticks = 9
+	spawner.respawn_delay_ticks = 12
+
+	assert_int(changed_count[0]).is_zero()
+	assert_dict(room.parameters.snapshot()).is_equal(before)
+	assert_float(player.max_speed).is_equal(float(before["player.max_speed"]))
+	assert_float(enemy.move_speed).is_equal(float(before["enemy.move_speed"]))
+	assert_float(camera.deadzone_width).is_equal(float(before["camera.deadzone_width"]))
+	assert_int(room.hit_stop_table.light_ticks).is_equal(int(before["stop.light_ticks"]))
+	assert_int(spawner.respawn_delay_ticks).is_equal(int(before["spawn.respawn_delay_ticks"]))
+
+	room.panel._index = room.panel._fields.find("player.max_speed")
+	room.panel._show_field()
+	room.panel._value.text = "43"
+	room.panel._value.text_submitted.emit("43")
+	assert_int(changed_count[0]).is_equal(1)
+	assert_float(float(room.parameters.read("player.max_speed"))).is_equal(43.0)
+	assert_float(player.max_speed).is_equal(43.0)
+
+	var standalone_player: Player = auto_free(preload("res://scenes/actors/player.tscn").instantiate())
+	standalone_player.max_speed = 43.0
+	assert_float(standalone_player.max_speed).is_equal(43.0)

@@ -149,7 +149,7 @@ func test_jumping_on_the_first_frame_after_the_window_does_not_start_a_jump() ->
 func test_coyote_grace_expires_while_hit_stop_holds_the_player_at_the_ledge() -> void:
 	await _walk_off_platform_edge()
 	var battle_room := _room as BattleRoom
-	battle_room.hit_stop_table.heavy_ticks = _window_ticks()
+	battle_room.parameters.edit("stop.heavy_ticks", _window_ticks())
 	battle_room.request_hit_stop(HitStopTable.Level.HEAVY)
 	var ledge_position := _player.position
 	await _advance(_window_ticks() - 1)

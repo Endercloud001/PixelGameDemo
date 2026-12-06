@@ -67,61 +67,63 @@ const PARAMETER_DEFAULTS := {
 }
 
 var parameters := FeelParameters.new(PARAMETER_DEFAULTS)
+## 绑定房间共享表后，导出属性只读；调参统一走面板的 edit/restore 提交。
+var _parameters_bound := false
 var _scene_bounds_applied := false
 
 @export var contact_box: Rect2 = CONTACT_BASE_BOX:
 	get: return parameters.rect("enemy.contact_box")
-	set(value): parameters.edit("enemy.contact_box", value)
+	set(value): _edit_parameter("enemy.contact_box", value)
 @export var hurt_box: Rect2 = HURT_BASE_BOX:
 	get: return parameters.rect("enemy.hurt_box")
-	set(value): parameters.edit("enemy.hurt_box", value)
+	set(value): _edit_parameter("enemy.hurt_box", value)
 @export var move_speed: float = DEFAULT_MOVE_SPEED:
 	get: return parameters.read("enemy.move_speed")
-	set(value): parameters.edit("enemy.move_speed", value)
+	set(value): _edit_parameter("enemy.move_speed", value)
 @export var stop_distance: float = DEFAULT_STOP_DISTANCE:
 	get: return parameters.read("enemy.stop_distance")
-	set(value): parameters.edit("enemy.stop_distance", value)
+	set(value): _edit_parameter("enemy.stop_distance", value)
 @export var contact_damage: int = DEFAULT_CONTACT_DAMAGE:
 	get: return parameters.read("enemy.contact_damage")
-	set(value): parameters.edit("enemy.contact_damage", value)
+	set(value): _edit_parameter("enemy.contact_damage", value)
 @export var contact_inset_pixels: int = DEFAULT_CONTACT_INSET_PIXELS:
 	get: return parameters.read("enemy.contact_inset_pixels")
-	set(value): parameters.edit("enemy.contact_inset_pixels", value)
+	set(value): _edit_parameter("enemy.contact_inset_pixels", value)
 @export var contact_cooldown_ticks: int = DEFAULT_CONTACT_COOLDOWN_TICKS:
 	get: return parameters.read("enemy.contact_cooldown_ticks")
-	set(value): parameters.edit("enemy.contact_cooldown_ticks", value)
+	set(value): _edit_parameter("enemy.contact_cooldown_ticks", value)
 @export var fall_gravity: float = DEFAULT_FALL_GRAVITY:
 	get: return parameters.read("enemy.fall_gravity")
-	set(value): parameters.edit("enemy.fall_gravity", value)
+	set(value): _edit_parameter("enemy.fall_gravity", value)
 @export var field_min_x: float = DEFAULT_FIELD_MIN_X:
 	get: return parameters.read("enemy.field_min_x") if _scene_bounds_applied else field_min_x
 	set(value):
 		if _scene_bounds_applied:
-			parameters.edit("enemy.field_min_x", value)
+			_edit_parameter("enemy.field_min_x", value)
 		else:
 			field_min_x = value
 @export var field_max_x: float = DEFAULT_FIELD_MAX_X:
 	get: return parameters.read("enemy.field_max_x") if _scene_bounds_applied else field_max_x
 	set(value):
 		if _scene_bounds_applied:
-			parameters.edit("enemy.field_max_x", value)
+			_edit_parameter("enemy.field_max_x", value)
 		else:
 			field_max_x = value
 @export var max_health: int = DEFAULT_MAX_HEALTH:
 	get: return parameters.read("enemy.max_health")
-	set(value): parameters.edit("enemy.max_health", value)
+	set(value): _edit_parameter("enemy.max_health", value)
 @export var hurtbox_outset_pixels: int = DEFAULT_HURTBOX_OUTSET_PIXELS:
 	get: return parameters.read("enemy.hurtbox_outset_pixels")
-	set(value): parameters.edit("enemy.hurtbox_outset_pixels", value)
+	set(value): _edit_parameter("enemy.hurtbox_outset_pixels", value)
 @export var hitstun_ticks: int = DEFAULT_HITSTUN_TICKS:
 	get: return parameters.read("enemy.hitstun_ticks")
-	set(value): parameters.edit("enemy.hitstun_ticks", value)
+	set(value): _edit_parameter("enemy.hitstun_ticks", value)
 @export var knockback_speed: float = DEFAULT_KNOCKBACK_SPEED:
 	get: return parameters.read("enemy.knockback_speed")
-	set(value): parameters.edit("enemy.knockback_speed", value)
+	set(value): _edit_parameter("enemy.knockback_speed", value)
 @export var death_fade_ticks: int = DEFAULT_DEATH_FADE_TICKS:
 	get: return parameters.read("enemy.death_fade_ticks")
-	set(value): parameters.edit("enemy.death_fade_ticks", value)
+	set(value): _edit_parameter("enemy.death_fade_ticks", value)
 
 var _target: Node2D
 var _contact_cooldown: int = 0
@@ -473,6 +475,14 @@ func bind_parameters(source: FeelParameters) -> void:
 	_apply_scene_bounds()
 	parameters = parameters.bind_to(source)
 	source.changed.connect(_on_parameters_changed)
+	_parameters_bound = true
+
+
+## 独立场景的导出 setter 仍写自己的表；绑定房间共享表后忽略直接写入，
+## 运行中的调参只能经面板的 edit/restore 原子提交。
+func _edit_parameter(key: String, value: Variant) -> void:
+	if not _parameters_bound:
+		parameters.edit(key, value)
 
 
 func _on_parameters_changed(previous: Dictionary) -> void:

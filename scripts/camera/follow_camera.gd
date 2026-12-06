@@ -19,28 +19,30 @@ const PARAMETER_DEFAULTS := {
 }
 
 var parameters := FeelParameters.new(PARAMETER_DEFAULTS)
+## 绑定房间共享表后，导出属性只读；调参统一走面板的 edit/restore 提交。
+var _parameters_bound := false
 var _scene_bounds_applied := false
 
 @export var deadzone_width: float = DEFAULT_DEADZONE_WIDTH:
 	get: return parameters.read("camera.deadzone_width")
-	set(value): parameters.edit("camera.deadzone_width", value)
+	set(value): _edit_parameter("camera.deadzone_width", value)
 @export var min_x: float = DEFAULT_MIN_X:
 	get: return parameters.read("camera.min_x") if _scene_bounds_applied else min_x
 	set(value):
 		if _scene_bounds_applied:
-			parameters.edit("camera.min_x", value)
+			_edit_parameter("camera.min_x", value)
 		else:
 			min_x = value
 @export var max_x: float = DEFAULT_MAX_X:
 	get: return parameters.read("camera.max_x") if _scene_bounds_applied else max_x
 	set(value):
 		if _scene_bounds_applied:
-			parameters.edit("camera.max_x", value)
+			_edit_parameter("camera.max_x", value)
 		else:
 			max_x = value
 @export var fixed_y: float = DEFAULT_FIXED_Y:
 	get: return parameters.read("camera.fixed_y")
-	set(value): parameters.edit("camera.fixed_y", value)
+	set(value): _edit_parameter("camera.fixed_y", value)
 @export var target_path: NodePath
 
 var _target: Node2D
@@ -108,3 +110,11 @@ func _apply_scene_bounds() -> void:
 func bind_parameters(source: FeelParameters) -> void:
 	_apply_scene_bounds()
 	parameters = parameters.bind_to(source)
+	_parameters_bound = true
+
+
+## 独立场景的导出 setter 仍写自己的表；绑定房间共享表后忽略直接写入，
+## 运行中的调参只能经面板的 edit/restore 原子提交。
+func _edit_parameter(key: String, value: Variant) -> void:
+	if not _parameters_bound:
+		parameters.edit(key, value)

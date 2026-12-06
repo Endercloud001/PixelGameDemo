@@ -89,8 +89,8 @@ func test_repeated_depletion_waits_for_last_frozen_tick_and_reuses_active_object
 	_player.health_depleted.connect(func(): depletion_frames.append(Engine.get_physics_frames()))
 	var pool_sizes := _room.get_pool_stats()
 	var effect_nodes := feedback.get_children()
-	_room.hit_stop_table.heavy_ticks = 4
-	_camera.min_x = 176.0
+	_room.parameters.edit("stop.heavy_ticks", 4)
+	_room.parameters.edit("camera.min_x", 176.0)
 
 	for cycle in 2:
 		_player.global_position.x = 385.0
@@ -161,15 +161,15 @@ func test_repeated_depletion_waits_for_last_frozen_tick_and_reuses_active_object
 
 func test_paused_manual_request_cancels_a_half_finished_respawn() -> void:
 	var old := _room.get_enemy()
-	_marker.respawn_delay_ticks = 6
-	old.death_fade_ticks = 1
+	_room.parameters.edit("spawn.respawn_delay_ticks", 6)
+	_room.parameters.edit("enemy.death_fade_ticks", 1)
 	old.take_damage(old.get_health(), _player.global_position)
 	for i in 4:
 		await _probe.ticked
 	assert_that(_room.get_enemy()).is_null()
 	assert_bool(_marker.is_physics_processing()).is_true()
-	_player.max_health = 5
-	_room.hit_stop_table.medium_ticks = 7
+	_room.parameters.edit("player.max_health", 5)
+	_room.parameters.edit("stop.medium_ticks", 7)
 	_room.request_hit_stop(HitStopTable.Level.MEDIUM)
 	get_tree().paused = true
 	var polls := _input.polls
@@ -232,7 +232,7 @@ func test_manual_reset_preserves_a_debug_step_for_the_new_room() -> void:
 
 func test_last_step_resets_even_when_the_caller_repauses_in_that_tick() -> void:
 	await _probe.ticked
-	_room.hit_stop_table.heavy_ticks = 1
+	_room.parameters.edit("stop.heavy_ticks", 1)
 	_player.take_damage(_player.get_health(), Vector2.ZERO)
 	get_tree().paused = true
 	var polls := _input.polls
@@ -254,9 +254,9 @@ func test_last_step_resets_even_when_the_caller_repauses_in_that_tick() -> void:
 
 func test_zero_heavy_ticks_reset_at_the_end_of_lethal_contact_tick() -> void:
 	await _probe.ticked
-	_room.hit_stop_table.heavy_ticks = 0
+	_room.parameters.edit("stop.heavy_ticks", 0)
 	var enemy := _room.get_enemy()
-	enemy.contact_damage = _player.get_health()
+	_room.parameters.edit("enemy.contact_damage", _player.get_health())
 	_player.global_position = enemy.global_position
 	var combat := _room.get_node("RoomCombat") as RoomCombat
 	await _probe.ticked

@@ -182,7 +182,7 @@ func test_jump_and_attack_at_the_start_of_a_heavy_stop_expire_in_real_ticks() ->
 
 func test_external_stop_skips_combat_and_can_be_cancelled_after_live_tuning() -> void:
 	_place_bodies(312.0)
-	_room.hit_stop_table.light_ticks = 4
+	_room.parameters.edit("stop.light_ticks", 4)
 	_room.request_hit_stop(HitStopTable.Level.LIGHT)
 	assert_int(_room.get_hit_stop_remaining_ticks()).is_equal(4)
 	await _advance(1)
@@ -190,7 +190,7 @@ func test_external_stop_skips_combat_and_can_be_cancelled_after_live_tuning() ->
 	assert_int(_room.get_hit_stop_remaining_ticks()).is_equal(3)
 	_room.cancel_hit_stop()
 	assert_int(_room.get_hit_stop_remaining_ticks()).is_equal(0)
-	_room.hit_stop_table.light_ticks = 2
+	_room.parameters.edit("stop.light_ticks", 2)
 	await _advance(1)
 	assert_int(_combat.get_contact_hit_count()).is_equal(1)
 	assert_int(_room.get_hit_stop_remaining_ticks()).is_equal(2)

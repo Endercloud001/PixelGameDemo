@@ -8,10 +8,12 @@ const PARAMETER_DEFAULTS := {
 }
 
 var parameters := FeelParameters.new(PARAMETER_DEFAULTS)
+## 绑定房间共享表后，导出属性只读；调参统一走面板的 edit/restore 提交。
+var _parameters_bound := false
 
 @export_range(0, 600, 1, "or_greater") var respawn_delay_ticks: int = 60:
 	get: return parameters.read("spawn.respawn_delay_ticks")
-	set(value): parameters.edit("spawn.respawn_delay_ticks", value)
+	set(value): _edit_parameter("spawn.respawn_delay_ticks", value)
 
 var _elapsed_ticks: int = 0
 
@@ -51,3 +53,11 @@ func _physics_process(_delta: float) -> void:
 
 func bind_parameters(source: FeelParameters) -> void:
 	parameters = parameters.bind_to(source)
+	_parameters_bound = true
+
+
+## 独立场景的导出 setter 仍写自己的表；绑定房间共享表后忽略直接写入，
+## 运行中的调参只能经面板的 edit/restore 原子提交。
+func _edit_parameter(key: String, value: Variant) -> void:
+	if not _parameters_bound:
+		parameters.edit(key, value)

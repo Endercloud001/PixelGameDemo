@@ -79,98 +79,100 @@ const PARAMETER_DEFAULTS := {
 }
 
 var parameters := FeelParameters.new(PARAMETER_DEFAULTS)
+## 绑定房间共享表后，导出属性只读；调参统一走面板的 edit/restore 提交。
+var _parameters_bound := false
 
 @export var body_box: Rect2 = BODY_BASE_BOX:
 	get: return parameters.rect("player.body_box")
-	set(value): parameters.edit("player.body_box", value)
+	set(value): _edit_parameter("player.body_box", value)
 @export var attack_buffer_ticks: int = InputBuffer.DEFAULT_ATTACK_WINDOW_TICKS:
 	get: return parameters.read("player.attack_buffer_ticks")
-	set(value): parameters.edit("player.attack_buffer_ticks", value)
+	set(value): _edit_parameter("player.attack_buffer_ticks", value)
 @export var attack_turn_ticks: int = LongswordSlash.TURN_WINDOW_TICKS:
 	get: return parameters.read("player.attack_turn_ticks")
-	set(value): parameters.edit("player.attack_turn_ticks", value)
+	set(value): _edit_parameter("player.attack_turn_ticks", value)
 @export var max_speed: float = DEFAULT_MAX_SPEED:
 	get: return parameters.read("player.max_speed")
-	set(value): parameters.edit("player.max_speed", value)
+	set(value): _edit_parameter("player.max_speed", value)
 @export var acceleration: float = DEFAULT_ACCELERATION:
 	get: return parameters.read("player.acceleration")
-	set(value): parameters.edit("player.acceleration", value)
+	set(value): _edit_parameter("player.acceleration", value)
 @export var deceleration: float = DEFAULT_DECELERATION:
 	get: return parameters.read("player.deceleration")
-	set(value): parameters.edit("player.deceleration", value)
+	set(value): _edit_parameter("player.deceleration", value)
 @export var jump_speed: float = DEFAULT_JUMP_SPEED:
 	get: return parameters.read("player.jump_speed")
-	set(value): parameters.edit("player.jump_speed", value)
+	set(value): _edit_parameter("player.jump_speed", value)
 @export var rise_gravity: float = DEFAULT_RISE_GRAVITY:
 	get: return parameters.read("player.rise_gravity")
-	set(value): parameters.edit("player.rise_gravity", value)
+	set(value): _edit_parameter("player.rise_gravity", value)
 @export var fall_gravity: float = DEFAULT_FALL_GRAVITY:
 	get: return parameters.read("player.fall_gravity")
-	set(value): parameters.edit("player.fall_gravity", value)
+	set(value): _edit_parameter("player.fall_gravity", value)
 @export var max_fall_speed: float = DEFAULT_MAX_FALL_SPEED:
 	get: return parameters.read("player.max_fall_speed")
-	set(value): parameters.edit("player.max_fall_speed", value)
+	set(value): _edit_parameter("player.max_fall_speed", value)
 @export var jump_cut_factor: float = DEFAULT_JUMP_CUT_FACTOR:
 	get: return parameters.read("player.jump_cut_factor")
-	set(value): parameters.edit("player.jump_cut_factor", value)
+	set(value): _edit_parameter("player.jump_cut_factor", value)
 @export var jump_cut_window_ticks: int = DEFAULT_JUMP_CUT_WINDOW_TICKS:
 	get: return parameters.read("player.jump_cut_window_ticks")
-	set(value): parameters.edit("player.jump_cut_window_ticks", value)
+	set(value): _edit_parameter("player.jump_cut_window_ticks", value)
 @export var max_jumps: int = DEFAULT_MAX_JUMPS:
 	get: return parameters.read("player.max_jumps")
-	set(value): parameters.edit("player.max_jumps", value)
+	set(value): _edit_parameter("player.max_jumps", value)
 @export var air_acceleration: float = DEFAULT_AIR_ACCELERATION:
 	get: return parameters.read("player.air_acceleration")
-	set(value): parameters.edit("player.air_acceleration", value)
+	set(value): _edit_parameter("player.air_acceleration", value)
 @export var air_deceleration: float = DEFAULT_AIR_DECELERATION:
 	get: return parameters.read("player.air_deceleration")
-	set(value): parameters.edit("player.air_deceleration", value)
+	set(value): _edit_parameter("player.air_deceleration", value)
 @export var coyote_window_ticks: int = DEFAULT_COYOTE_WINDOW_TICKS:
 	get: return parameters.read("player.coyote_window_ticks")
-	set(value): parameters.edit("player.coyote_window_ticks", value)
+	set(value): _edit_parameter("player.coyote_window_ticks", value)
 @export var jump_buffer_ticks: int = DEFAULT_JUMP_BUFFER_TICKS:
 	get: return parameters.read("player.jump_buffer_ticks")
-	set(value): parameters.edit("player.jump_buffer_ticks", value)
+	set(value): _edit_parameter("player.jump_buffer_ticks", value)
 @export var attack_anticipation_ticks: int = DEFAULT_ATTACK_ANTICIPATION_TICKS:
 	get: return parameters.read("player.attack_anticipation_ticks")
-	set(value): parameters.edit("player.attack_anticipation_ticks", value)
+	set(value): _edit_parameter("player.attack_anticipation_ticks", value)
 @export var attack_active_ticks: int = DEFAULT_ATTACK_ACTIVE_TICKS:
 	get: return parameters.read("player.attack_active_ticks")
-	set(value): parameters.edit("player.attack_active_ticks", value)
+	set(value): _edit_parameter("player.attack_active_ticks", value)
 @export var attack_recovery_ticks: int = DEFAULT_ATTACK_RECOVERY_TICKS:
 	get: return parameters.read("player.attack_recovery_ticks")
-	set(value): parameters.edit("player.attack_recovery_ticks", value)
+	set(value): _edit_parameter("player.attack_recovery_ticks", value)
 @export var attack_move_speed: float = DEFAULT_ATTACK_MOVE_SPEED:
 	get: return parameters.read("player.attack_move_speed")
-	set(value): parameters.edit("player.attack_move_speed", value)
+	set(value): _edit_parameter("player.attack_move_speed", value)
 @export var attack_damage: int = DEFAULT_ATTACK_DAMAGE:
 	get: return parameters.read("player.attack_damage")
-	set(value): parameters.edit("player.attack_damage", value)
+	set(value): _edit_parameter("player.attack_damage", value)
 @export var attack_box: Rect2 = DEFAULT_ATTACK_BOX:
 	get: return parameters.rect("player.attack_box")
-	set(value): parameters.edit("player.attack_box", value)
+	set(value): _edit_parameter("player.attack_box", value)
 @export var hurtbox_inset_pixels: int = DEFAULT_HURTBOX_INSET_PIXELS:
 	get: return parameters.read("player.hurtbox_inset_pixels")
-	set(value): parameters.edit("player.hurtbox_inset_pixels", value)
+	set(value): _edit_parameter("player.hurtbox_inset_pixels", value)
 @export var attackbox_outset_pixels: int = DEFAULT_ATTACKBOX_OUTSET_PIXELS:
 	get: return parameters.read("player.attackbox_outset_pixels")
-	set(value): parameters.edit("player.attackbox_outset_pixels", value)
+	set(value): _edit_parameter("player.attackbox_outset_pixels", value)
 
 @export var max_health: int = DEFAULT_MAX_HEALTH:
 	get: return parameters.read("player.max_health")
-	set(value): parameters.edit("player.max_health", value)
+	set(value): _edit_parameter("player.max_health", value)
 @export var knockback_speed: float = DEFAULT_KNOCKBACK_SPEED:
 	get: return parameters.read("player.knockback_speed")
-	set(value): parameters.edit("player.knockback_speed", value)
+	set(value): _edit_parameter("player.knockback_speed", value)
 @export var hitstun_ticks: int = DEFAULT_HITSTUN_TICKS:
 	get: return parameters.read("player.hitstun_ticks")
-	set(value): parameters.edit("player.hitstun_ticks", value)
+	set(value): _edit_parameter("player.hitstun_ticks", value)
 @export var invulnerability_ticks: int = DEFAULT_INVULNERABILITY_TICKS:
 	get: return parameters.read("player.invulnerability_ticks")
-	set(value): parameters.edit("player.invulnerability_ticks", value)
+	set(value): _edit_parameter("player.invulnerability_ticks", value)
 @export var invulnerability_blink_interval_ticks: int = DEFAULT_INVULNERABILITY_BLINK_INTERVAL_TICKS:
 	get: return parameters.read("player.invulnerability_blink_interval_ticks")
-	set(value): parameters.edit("player.invulnerability_blink_interval_ticks", value)
+	set(value): _edit_parameter("player.invulnerability_blink_interval_ticks", value)
 
 var facing: int = 1
 
@@ -593,6 +595,14 @@ func bind_parameters(source: FeelParameters) -> void:
 	_coyote.parameters = source
 	_input_buffer.parameters = source
 	source.changed.connect(_on_parameters_changed)
+	_parameters_bound = true
+
+
+## 独立场景的导出 setter 仍写自己的表；绑定房间共享表后忽略直接写入，
+## 运行中的调参只能经面板的 edit/restore 原子提交。
+func _edit_parameter(key: String, value: Variant) -> void:
+	if not _parameters_bound:
+		parameters.edit(key, value)
 
 
 func _on_parameters_changed(previous: Dictionary) -> void:

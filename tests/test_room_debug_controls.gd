@@ -79,7 +79,7 @@ func test_f3_runs_one_full_tick_and_preserves_hit_stop_order() -> void:
 	var camera := _room.get_node("Camera") as FollowCamera
 	_player.global_position.x = 250
 	_player.take_damage(1, enemy.global_position)
-	_room.hit_stop_table.medium_ticks = 2
+	_room.parameters.edit("stop.medium_ticks", 2)
 	_room.request_hit_stop(HitStopTable.Level.MEDIUM)
 	var feedback := _room.get_node("HitFeedback")
 	feedback.show_hit(1, enemy.global_position)
@@ -151,8 +151,8 @@ func test_coyote_respawn_and_both_reset_commands_wait_for_explicit_steps() -> vo
 	assert_int(coyote).is_greater(1)
 	var enemy := _room.get_enemy()
 	var spawner := _room.get_node("EnemySpawn") as EnemySpawnPoint
-	spawner.respawn_delay_ticks = 3
-	enemy.death_fade_ticks = 1
+	_room.parameters.edit("spawn.respawn_delay_ticks", 3)
+	_room.parameters.edit("enemy.death_fade_ticks", 1)
 	enemy.take_damage(enemy.get_health(), _player.global_position)
 	await _ticks(4)
 	assert_int(_player.get_window_readings().coyote).is_equal(coyote)
@@ -170,7 +170,7 @@ func test_coyote_respawn_and_both_reset_commands_wait_for_explicit_steps() -> vo
 
 	_key(KEY_F1)
 	await get_tree().process_frame
-	_player.max_health = 5
+	_room.parameters.edit("player.max_health", 5)
 	var polls := source.polls
 	_key(KEY_R)
 	await _ticks(2)
@@ -180,7 +180,7 @@ func test_coyote_respawn_and_both_reset_commands_wait_for_explicit_steps() -> vo
 	await _ticks(2)
 	_assert_paused_spawn(polls, source)
 
-	_room.hit_stop_table.heavy_ticks = 2
+	_room.parameters.edit("stop.heavy_ticks", 2)
 	_player.position.x = 350
 	_player.take_damage(_player.get_health(), enemy.global_position)
 	await _step()

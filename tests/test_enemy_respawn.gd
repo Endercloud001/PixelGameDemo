@@ -43,7 +43,7 @@ func test_each_fade_finishes_before_its_configured_wait_and_clean_respawn() -> v
 	# physics_frame 在本帧物理处理之前发出，之后每次 await 恰好跨一个 tick。
 	await get_tree().physics_frame
 	for delay in [3, 7]:
-		_marker.respawn_delay_ticks = delay
+		_room.parameters.edit("spawn.respawn_delay_ticks", delay)
 		_marker.position.x -= 50
 		var old := _kill_enemy()
 		for i in old.death_fade_ticks - 1:
@@ -74,9 +74,9 @@ func test_each_fade_finishes_before_its_configured_wait_and_clean_respawn() -> v
 
 
 func test_zero_delay_replaces_the_enemy_in_the_fade_completion_frame() -> void:
-	_marker.respawn_delay_ticks = 0
+	_room.parameters.edit("spawn.respawn_delay_ticks", 0)
 	var old := _kill_enemy()
-	old.death_fade_ticks = 1
+	_room.parameters.edit("enemy.death_fade_ticks", 1)
 	await _enemies.child_entered_tree
 	assert_that(_room.get_enemy()).is_same(old)
 	assert_int(old.get_death_fade_elapsed_ticks()).is_zero()
@@ -85,8 +85,9 @@ func test_zero_delay_replaces_the_enemy_in_the_fade_completion_frame() -> void:
 
 
 func test_immediate_respawn_cancels_the_pending_birth() -> void:
-	_marker.respawn_delay_ticks = 2
-	_kill_enemy().death_fade_ticks = 1
+	_room.parameters.edit("spawn.respawn_delay_ticks", 2)
+	_kill_enemy()
+	_room.parameters.edit("enemy.death_fade_ticks", 1)
 	await _enemies.child_exiting_tree
 	await get_tree().physics_frame
 	_room.respawn_enemy_now()

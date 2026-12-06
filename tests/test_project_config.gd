@@ -1,13 +1,13 @@
 extends GdUnitTestSuite
 
-const MAIN_SCENE := "res://scenes/rooms/room_01.tscn"
+const MAIN_SCENE := "res://scenes/run/run.tscn"
 
 
 func _setting(key: String) -> Variant:
 	return ProjectSettings.get_setting(key)
 
 
-func test_main_scene_is_the_room() -> void:
+func test_main_scene_is_the_run_flow() -> void:
 	assert_str(str(_setting("application/run/main_scene"))).is_equal(MAIN_SCENE)
 
 

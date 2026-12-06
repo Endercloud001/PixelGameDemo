@@ -24,6 +24,17 @@ const MIN_HORIZONTAL_MOVE := 64.0
 
 ## 导出包里必须能加载的运行时资源。路径均来自当前主场景的实际依赖链。
 const REQUIRED_RUNTIME_RESOURCES := [
+	"res://scenes/run/run.tscn",
+	"res://scenes/ui/route_view.tscn",
+	"res://scenes/ui/contract_view.tscn",
+	"res://data/contracts/vertical_slice_2.json",
+	"res://scripts/run/run_controller.gd",
+	"res://scripts/run/run_state.gd",
+	"res://scripts/run/route_generator.gd",
+	"res://scripts/build/contract_draft.gd",
+	"res://scripts/build/run_build.gd",
+	"res://scripts/ui/route_view.gd",
+	"res://scripts/ui/contract_view.gd",
 	"res://scenes/rooms/room_01.tscn",
 	"res://scenes/actors/player.tscn",
 	"res://scenes/actors/enemy.tscn",
@@ -223,7 +234,7 @@ func _run_pack_checks() -> void:
 
 	var main_scene_ok := str(
 		ProjectSettings.get_setting("application/run/main_scene", "")
-	) == "res://scenes/rooms/room_01.tscn"
+	) == "res://scenes/run/run.tscn"
 	_pack_ok = _missing_resources.is_empty() and _leaked_paths.is_empty() and main_scene_ok
 	print("SMOKE assert pack=%s required=%d excluded=%d missing=%s leaked=%s main_scene_ok=%s" % [
 		"pass" if _pack_ok else "fail",

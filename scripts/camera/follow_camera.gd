@@ -24,6 +24,10 @@ func _ready() -> void:
 
 
 func _physics_process(_delta: float) -> void:
+	var simulation := get_parent() as CombatSimulation
+	if simulation != null and simulation.is_combat_tick_frozen():
+		return
+
 	if _target == null:
 		return
 

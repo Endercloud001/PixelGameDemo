@@ -46,6 +46,10 @@ func get_hit_count() -> int:
 
 
 func _physics_process(_delta: float) -> void:
+	var simulation := get_parent() as CombatSimulation
+	if simulation != null and simulation.is_combat_tick_frozen():
+		return
+
 	if _player == null or not is_instance_valid(_player):
 		return
 	if _enemy == null or not is_instance_valid(_enemy):

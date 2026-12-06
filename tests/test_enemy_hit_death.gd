@@ -101,9 +101,9 @@ func _land_slash(player_x: float, enemy_x: float) -> void:
 	await _advance(ANTICIPATION_TICKS + 1)
 
 
-## 从有效帧第 1 帧把剩余 12 tick 走完，回到待机。
+## 从有效帧第 1 帧等过顿帧，再走完剩余 12 个战斗 tick。
 func _finish_slash() -> void:
-	await _advance(ACTIVE_TICKS - 1 + RECOVERY_TICKS)
+	await _advance(_room.get_hit_stop_remaining_ticks() + ACTIVE_TICKS - 1 + RECOVERY_TICKS)
 
 
 ## 完整打一剑（含收尾），返回这一剑之后敌人的生命。
@@ -187,8 +187,8 @@ func test_five_continuous_active_frame_overlaps_deal_one_point_and_emit_one_even
 	_start_slash()
 	await _advance(ANTICIPATION_TICKS)
 
-	# 有效帧 5 帧里每帧都强行贴回重叠位置，验证不是「离开判定框才结算」。
-	for i in ACTIVE_TICKS:
+	# 首次命中后仍贴在判定框里，继续跑完顿帧与实际有效帧。
+	for i in ACTIVE_TICKS + _room.hit_stop_table.ticks_for(HitStopTable.Level.MEDIUM):
 		_enemy.position = Vector2(330.0, ENEMY_GROUND_Y)
 		_enemy.velocity = Vector2.ZERO
 		await _advance(1)
@@ -211,6 +211,7 @@ func test_a_hit_flashes_white_and_knocks_the_enemy_back_at_160_for_five_ticks() 
 	assert_int(_enemy.get_hitstun_ticks()).is_equal(5)
 	assert_int(_enemy.get_knockback_direction()).is_equal(1)
 	var x_at_hit := _enemy.position.x
+	await _advance(_room.get_hit_stop_remaining_ticks())
 
 	# 硬直恰好 5 个物理 tick：每 tick 速度都是 160，闪白在硬直结束时关掉。
 	for i in 5:
@@ -330,6 +331,7 @@ func test_the_death_fade_runs_eighteen_ticks_with_grayscale_and_alpha_then_remov
 	assert_float(_enemy.get_visual_grayscale()).is_equal_approx(0.0, 0.001)
 	assert_bool(_enemy.can_contact_attack()).is_false()
 	assert_bool(_enemy.is_targetable()).is_false()
+	await _advance(_room.get_hit_stop_remaining_ticks())
 
 	# 第 1 tick：开始灰度并变淡。
 	await _advance(1)

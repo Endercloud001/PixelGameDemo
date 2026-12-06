@@ -250,6 +250,10 @@ func is_within_stop_distance() -> bool:
 
 
 func _physics_process(delta: float) -> void:
+	var simulation := get_node_or_null("../..") as CombatSimulation
+	if simulation != null and simulation.is_combat_tick_frozen():
+		return
+
 	if _dying:
 		_advance_death(delta)
 		return

@@ -91,6 +91,7 @@ var _knockback_velocity_x: float = 0.0
 
 @onready var _visual: Node2D = $Visual
 @onready var _slash_visual: ColorRect = $Visual/Slash
+@onready var _combat_simulation := get_parent() as CombatSimulation
 
 
 func _ready() -> void:
@@ -251,6 +252,10 @@ func _physics_process(delta: float) -> void:
 	if actions.attack_pressed:
 		_input_buffer.record(InputBuffer.ATTACK, tick)
 
+	if _combat_simulation != null and _combat_simulation.is_combat_tick_frozen():
+		return
+
+	_update_invulnerability_visual()
 	_update_slash(tick)
 	if _hitstun_ticks > 0:
 		_update_hitstun(delta)
@@ -301,11 +306,10 @@ func _start_slash() -> void:
 	_slash.start(facing)
 
 
-## 每 tick 的计时器：只处理按真实物理 tick 推进的无敌与闪烁。
+## 无敌按真实物理 tick 计时，闪烁画面随战斗模拟暂停。
 func _tick_status_timers() -> void:
 	if _invulnerable_ticks > 0:
 		_invulnerable_ticks -= 1
-	_update_invulnerability_visual()
 
 
 ## 无敌期间按固定间隔闪烁；无敌结束后一定恢复可见。

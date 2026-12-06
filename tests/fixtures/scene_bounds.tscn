@@ -1,0 +1,15 @@
+[gd_scene load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://scripts/camera/follow_camera.gd" id="1_camera"]
+[ext_resource type="PackedScene" path="res://scenes/actors/enemy.tscn" id="2_enemy"]
+
+[node name="Bounds" type="Node2D"]
+
+[node name="Camera" type="Camera2D" parent="."]
+script = ExtResource("1_camera")
+min_x = 600.0
+max_x = 800.0
+
+[node name="Enemy" parent="." instance=ExtResource("2_enemy")]
+field_max_x = -100.0
+field_min_x = -300.0

@@ -81,6 +81,14 @@ func restore(candidate: Dictionary) -> bool:
 	return true
 
 
+## 活动倒计时保留已经过的 tick，归零后只有新的玩法事件能重新启动。
+func retime_remaining(key: String, remaining: int, previous: Dictionary) -> int:
+	if remaining <= 0:
+		return 0
+	var elapsed := int(previous[key]) - remaining
+	return maxi(0, int(read(key)) - elapsed)
+
+
 func minimum(key: String) -> float:
 	if key.ends_with(".x") or key.ends_with(".y") or key.ends_with("_x") or key == "camera.fixed_y":
 		return -1000000.0

@@ -19,16 +19,25 @@ const PARAMETER_DEFAULTS := {
 }
 
 var parameters := FeelParameters.new(PARAMETER_DEFAULTS)
+var _scene_bounds_applied := false
 
 @export var deadzone_width: float = DEFAULT_DEADZONE_WIDTH:
 	get: return parameters.read("camera.deadzone_width")
 	set(value): parameters.edit("camera.deadzone_width", value)
 @export var min_x: float = DEFAULT_MIN_X:
-	get: return parameters.read("camera.min_x")
-	set(value): parameters.edit("camera.min_x", value)
+	get: return parameters.read("camera.min_x") if _scene_bounds_applied else min_x
+	set(value):
+		if _scene_bounds_applied:
+			parameters.edit("camera.min_x", value)
+		else:
+			min_x = value
 @export var max_x: float = DEFAULT_MAX_X:
-	get: return parameters.read("camera.max_x")
-	set(value): parameters.edit("camera.max_x", value)
+	get: return parameters.read("camera.max_x") if _scene_bounds_applied else max_x
+	set(value):
+		if _scene_bounds_applied:
+			parameters.edit("camera.max_x", value)
+		else:
+			max_x = value
 @export var fixed_y: float = DEFAULT_FIXED_Y:
 	get: return parameters.read("camera.fixed_y")
 	set(value): parameters.edit("camera.fixed_y", value)
@@ -38,6 +47,7 @@ var _target: Node2D
 
 
 func _ready() -> void:
+	_apply_scene_bounds()
 	_target = get_node_or_null(target_path) as Node2D
 	global_position = Vector2(_clamp_center_x(min_x), _center_y())
 
@@ -83,5 +93,18 @@ func _center_y() -> float:
 	return roundf(fixed_y) if parameters.read("camera.pixel_snap") else fixed_y
 
 
+## Godot 逐个写入导出属性，首次使用前再成对校验。
+func _apply_scene_bounds() -> void:
+	if _scene_bounds_applied:
+		return
+	var values := parameters.snapshot()
+	values["camera.min_x"] = min_x
+	values["camera.max_x"] = max_x
+	_scene_bounds_applied = true
+	if not parameters.restore(values):
+		push_warning("场景水平边界无效，使用默认边界。")
+
+
 func bind_parameters(source: FeelParameters) -> void:
+	_apply_scene_bounds()
 	parameters = parameters.bind_to(source)

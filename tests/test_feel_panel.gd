@@ -95,3 +95,84 @@ func test_hot_changes_preserve_current_slash_target_and_window_history() -> void
 	assert_bool(player._coyote.can_jump(3)).is_true()
 	assert_bool(player._coyote.can_jump(4)).is_false()
 	assert_bool(player._input_buffer.consume(InputBuffer.JUMP, 4)).is_true()
+
+
+func test_scene_bounds_survive_both_load_orders_and_room_binding() -> void:
+	var scene: Node2D = auto_free(preload("res://tests/fixtures/scene_bounds.tscn").instantiate())
+	var camera: FollowCamera = scene.get_node("Camera")
+	var enemy: Enemy = scene.get_node("Enemy")
+	assert_float(camera.min_x).is_equal(600.0)
+	assert_float(camera.max_x).is_equal(800.0)
+	assert_float(enemy.field_min_x).is_equal(-300.0)
+	assert_float(enemy.field_max_x).is_equal(-100.0)
+	var shared := FeelParameters.new()
+	# 敌人池先绑定再入树，相机由房间在子节点 ready 后绑定。
+	enemy.bind_parameters(shared)
+	add_child(scene)
+	camera.bind_parameters(shared)
+	assert_float(camera.position.x).is_equal(600.0)
+	assert_float(shared.read("camera.min_x")).is_equal(600.0)
+	assert_float(shared.read("camera.max_x")).is_equal(800.0)
+	assert_float(shared.read("enemy.field_min_x")).is_equal(-300.0)
+	assert_float(shared.read("enemy.field_max_x")).is_equal(-100.0)
+	var before := shared.snapshot()
+	var reversed := before.duplicate()
+	reversed["camera.max_x"] = 900.0
+	reversed["enemy.field_min_x"] = 0.0
+	assert_bool(shared.restore(reversed)).is_false()
+	assert_dict(shared.snapshot()).is_equal(before)
+
+
+func test_active_damage_timers_use_elapsed_ticks_without_restarting() -> void:
+	var room := _new_room()
+	var player := room.get_player()
+	var enemy := room.get_enemy()
+	assert_bool(player.take_damage(1, enemy.position)).is_true()
+	assert_bool(enemy.take_damage(1, player.position)).is_true()
+	enemy.notify_contact_landed()
+	player._physics_process(1.0 / 60.0)
+	enemy._physics_process(1.0 / 60.0)
+	var values := room.parameters.snapshot()
+	for step in [[80, 79], [4, 3], [0, 0], [80, 0]]:
+		for key in ["player.invulnerability_ticks", "enemy.contact_cooldown_ticks",
+				"player.hitstun_ticks", "enemy.hitstun_ticks"]:
+			values[key] = step[0]
+		assert_bool(room.panel.import_json(JSON.stringify(values))).is_true()
+		var remaining: int = step[1]
+		assert_int(player.get_invulnerable_ticks()).is_equal(remaining)
+		assert_int(enemy.get_contact_cooldown_ticks()).is_equal(remaining)
+		assert_int(player.get_hitstun_ticks()).is_equal(remaining)
+		assert_int(enemy.get_hitstun_ticks()).is_equal(remaining)
+	assert_bool(enemy.can_contact_attack()).is_true()
+	assert_bool(player.take_damage(1, enemy.position)).is_true()
+
+
+func test_hot_changes_during_hit_stop_hold_visuals_until_combat_resumes() -> void:
+	var room := _new_room()
+	var player := room.get_player()
+	var enemy := room.get_enemy()
+	var visual: Node2D = player.get_node("Visual")
+	assert_bool(player.take_damage(1, enemy.position)).is_true()
+	assert_bool(enemy.take_damage(1, player.position)).is_true()
+	assert_bool(room.parameters.edit("player.invulnerability_ticks", 3)).is_true()
+	assert_bool(room.parameters.edit("player.invulnerability_blink_interval_ticks", 1)).is_true()
+	assert_bool(visual.visible).is_false()
+	assert_float(enemy.get_visual_flash()).is_equal(1.0)
+	room.request_hit_stop(HitStopTable.Level.LIGHT)
+	var registered := room.get_hit_stop_remaining_ticks()
+	var values := room.parameters.snapshot()
+	values["stop.light_ticks"] = 0
+	values["player.invulnerability_ticks"] = 0
+	values["enemy.hitstun_ticks"] = 0
+	assert_bool(room.parameters.restore(values)).is_true()
+	assert_int(room.get_hit_stop_remaining_ticks()).is_equal(registered)
+	assert_bool(player.is_invulnerable()).is_false()
+	assert_bool(enemy.is_in_hitstun()).is_false()
+	assert_bool(visual.visible).is_false()
+	assert_float(enemy.get_visual_flash()).is_equal(1.0)
+	for tick in registered + 1:
+		room._physics_process(1.0 / 60.0)
+		player._physics_process(1.0 / 60.0)
+		enemy._physics_process(1.0 / 60.0)
+		assert_bool(visual.visible).is_equal(tick == registered)
+		assert_float(enemy.get_visual_flash()).is_equal(0.0 if tick == registered else 1.0)

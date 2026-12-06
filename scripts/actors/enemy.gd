@@ -67,6 +67,7 @@ const PARAMETER_DEFAULTS := {
 }
 
 var parameters := FeelParameters.new(PARAMETER_DEFAULTS)
+var _scene_bounds_applied := false
 
 @export var contact_box: Rect2 = CONTACT_BASE_BOX:
 	get: return parameters.rect("enemy.contact_box")
@@ -93,11 +94,19 @@ var parameters := FeelParameters.new(PARAMETER_DEFAULTS)
 	get: return parameters.read("enemy.fall_gravity")
 	set(value): parameters.edit("enemy.fall_gravity", value)
 @export var field_min_x: float = DEFAULT_FIELD_MIN_X:
-	get: return parameters.read("enemy.field_min_x")
-	set(value): parameters.edit("enemy.field_min_x", value)
+	get: return parameters.read("enemy.field_min_x") if _scene_bounds_applied else field_min_x
+	set(value):
+		if _scene_bounds_applied:
+			parameters.edit("enemy.field_min_x", value)
+		else:
+			field_min_x = value
 @export var field_max_x: float = DEFAULT_FIELD_MAX_X:
-	get: return parameters.read("enemy.field_max_x")
-	set(value): parameters.edit("enemy.field_max_x", value)
+	get: return parameters.read("enemy.field_max_x") if _scene_bounds_applied else field_max_x
+	set(value):
+		if _scene_bounds_applied:
+			parameters.edit("enemy.field_max_x", value)
+		else:
+			field_max_x = value
 @export var max_health: int = DEFAULT_MAX_HEALTH:
 	get: return parameters.read("enemy.max_health")
 	set(value): parameters.edit("enemy.max_health", value)
@@ -130,6 +139,7 @@ var _visual_material: ShaderMaterial
 
 
 func _ready() -> void:
+	_apply_scene_bounds()
 	_health = maxi(max_health, 0)
 	# 场景里的 ShaderMaterial 是共享子资源：每个敌人复制一份，
 	# 闪白/灰度参数才不会串到同一场景里的其他敌人。
@@ -447,12 +457,31 @@ func _clamp_after_move() -> void:
 	global_position.x = clampf(global_position.x, field_min_x, field_max_x)
 
 
+## Godot 逐个写入导出属性，首次使用前再成对校验。
+func _apply_scene_bounds() -> void:
+	if _scene_bounds_applied:
+		return
+	var values := parameters.snapshot()
+	values["enemy.field_min_x"] = field_min_x
+	values["enemy.field_max_x"] = field_max_x
+	_scene_bounds_applied = true
+	if not parameters.restore(values):
+		push_warning("场景水平边界无效，使用默认边界。")
+
+
 func bind_parameters(source: FeelParameters) -> void:
+	_apply_scene_bounds()
 	parameters = parameters.bind_to(source)
 	source.changed.connect(_on_parameters_changed)
 
 
 func _on_parameters_changed(previous: Dictionary) -> void:
+	_contact_cooldown = parameters.retime_remaining("enemy.contact_cooldown_ticks", _contact_cooldown, previous)
+	_hitstun_ticks = parameters.retime_remaining("enemy.hitstun_ticks", _hitstun_ticks, previous)
+	if previous["enemy.hitstun_ticks"] != hitstun_ticks or previous["enemy.death_fade_ticks"] != death_fade_ticks:
+		var simulation := get_node_or_null("../..") as CombatSimulation
+		if simulation == null or not simulation.is_hit_stop_active():
+			_apply_visual_state()
 	var old_max: int = previous["enemy.max_health"]
 	if old_max != max_health and _health > 0:
 		_health = clampi(_health + max_health - old_max, 1, max_health)

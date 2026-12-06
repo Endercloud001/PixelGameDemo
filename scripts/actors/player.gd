@@ -596,6 +596,12 @@ func bind_parameters(source: FeelParameters) -> void:
 
 
 func _on_parameters_changed(previous: Dictionary) -> void:
+	_invulnerable_ticks = parameters.retime_remaining("player.invulnerability_ticks", _invulnerable_ticks, previous)
+	_hitstun_ticks = parameters.retime_remaining("player.hitstun_ticks", _hitstun_ticks, previous)
+	if previous["player.invulnerability_ticks"] != invulnerability_ticks \
+			or previous["player.invulnerability_blink_interval_ticks"] != invulnerability_blink_interval_ticks:
+		if _combat_simulation == null or not _combat_simulation.is_hit_stop_active():
+			_update_invulnerability_visual()
 	var old_max: int = previous["player.max_health"]
 	if old_max != max_health:
 		if _health > 0:

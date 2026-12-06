@@ -1,4 +1,4 @@
-[gd_scene load_steps=12 format=3]
+[gd_scene load_steps=13 format=3]
 
 [ext_resource type="PackedScene" path="res://scenes/actors/player.tscn" id="1_player"]
 [ext_resource type="Script" path="res://scripts/camera/follow_camera.gd" id="2_camera"]
@@ -8,6 +8,7 @@
 [ext_resource type="PackedScene" path="res://scenes/ui/health_hud.tscn" id="6_health_hud"]
 [ext_resource type="PackedScene" path="res://scenes/effects/hit_feedback.tscn" id="fx15_feedback"]
 [ext_resource type="Script" path="res://scripts/rooms/enemy_spawn_point.gd" id="7_enemy_spawn"]
+[ext_resource type="PackedScene" path="res://scenes/ui/touch_controls.tscn" id="14_touch_controls"]
 
 [sub_resource type="RectangleShape2D" id="RectangleShape2D_floor"]
 size = Vector2(640, 16)
@@ -122,5 +123,8 @@ player_path = NodePath("../Player")
 player_path = NodePath("../Player")
 
 [node name="HitFeedback" parent="." instance=ExtResource("fx15_feedback")]
+
+[node name="TouchControls" parent="." node_paths=PackedStringArray("player") instance=ExtResource("14_touch_controls")]
+player = NodePath("../Player")
 
 [connection signal="enemy_hit_at" from="RoomCombat" to="HitFeedback" method="show_hit"]

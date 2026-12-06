@@ -13,8 +13,7 @@ const CARD_SIZE := Vector2(96, 128)
 const CARD_STEP_X := 104.0
 const CARD_ORIGIN := Vector2(8, 32)
 const BORDER := 2.0
-const FONT_SIZE := 8
-const MINUS_SIGN := "−"
+const MINUS_SIGN := "-"
 const NO_NEGATIVE_TEXT := "无负面"
 
 const RARITY_NAMES := {"common": "普通", "rare": "罕见", "epic": "稀有"}
@@ -41,6 +40,7 @@ var _chosen_index := -1
 
 
 func _ready() -> void:
+	UiFont.apply_tree(self)
 	for index in CARD_COUNT:
 		_cards.append(_build_card(index))
 
@@ -114,7 +114,7 @@ func _build_card(index: int) -> ColorRect:
 func _make_label(label_name: String, top: float, height: float, width: float) -> Label:
 	var label := Label.new()
 	label.name = label_name
-	label.add_theme_font_size_override("font_size", FONT_SIZE)
+	UiFont.apply(label)
 	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	label.autowrap_mode = TextServer.AUTOWRAP_ARBITRARY
 	label.clip_text = true
@@ -135,10 +135,10 @@ func _render_card(index: int) -> void:
 	card.color = RARITY_COLORS.get(rarity, RARITY_COLORS["common"])
 	var fill := card.get_node("Fill")
 	(fill.get_node("Rarity") as Label).text = rarity_name(rarity)
-	(fill.get_node("Positive") as Label).text = "正面：" + describe_mark(contract.get("mark"))
+	(fill.get_node("Positive") as Label).text = "正面：\n" + describe_mark(contract.get("mark"))
 	var negative: Variant = contract.get("negative_mark")
 	(fill.get_node("Negative") as Label).text = \
-			"负面：" + describe_mark(negative) if negative is Dictionary else NO_NEGATIVE_TEXT
+			"负面：\n" + describe_mark(negative) if negative is Dictionary else NO_NEGATIVE_TEXT
 
 
 func _on_card_input(event: InputEvent, index: int) -> void:

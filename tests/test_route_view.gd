@@ -16,8 +16,8 @@ func before_test() -> void:
 	_view.node_selected.connect(func(f: int, n: int) -> void: _selections.append(Vector2i(f, n)))
 
 
-func _show(floor_index: int, node_index: int) -> void:
-	_view.show_route(_route, {"floor_index": floor_index, "node_index": node_index}, PLAYABLE)
+func _show(floor_index: int, node_index: int, playable: Array = PLAYABLE) -> void:
+	_view.show_route(_route, {"floor_index": floor_index, "node_index": node_index}, playable)
 
 
 func _all_rects() -> Array[Rect2]:
@@ -118,7 +118,7 @@ func test_unplayable_nodes_are_grey_with_placeholder_label() -> void:
 
 
 func test_select_node_only_accepts_adjacent_nodes() -> void:
-	_show(0, 2)
+	_show(0, 2, RouteView.TYPE_COLORS.keys())
 	assert_bool(_view.select_node(0, 2)).is_false()
 	assert_bool(_view.select_node(0, 1)).is_false()
 	assert_bool(_view.select_node(0, 4)).is_false()
@@ -132,7 +132,7 @@ func test_select_node_only_accepts_adjacent_nodes() -> void:
 	assert_bool(_view.select_node(0, 3)).is_true()
 	assert_array(_selections).is_equal([Vector2i(0, 3)])
 
-	_show(0, 7)
+	_show(0, 7, RouteView.TYPE_COLORS.keys())
 	assert_bool(_view.select_node(1, 0)).is_true()
 	assert_array(_selections).is_equal([Vector2i(0, 3), Vector2i(1, 0)])
 
@@ -146,24 +146,62 @@ func test_start_of_run_accepts_only_first_node() -> void:
 
 
 func test_selection_emits_exactly_once_until_route_refreshes() -> void:
-	_show(0, 0)
+	_show(0, 0, RouteView.TYPE_COLORS.keys())
 	assert_bool(_view.select_node(0, 1)).is_true()
 	assert_bool(_view.select_node(0, 1)).is_false()
 	assert_bool(_view.select_node(1, 0)).is_false()
 	assert_int(_selections.size()).is_equal(1)
-	_show(0, 1)
+	_show(0, 1, RouteView.TYPE_COLORS.keys())
 	assert_bool(_view.select_node(0, 2)).is_true()
 	assert_int(_selections.size()).is_equal(2)
 
 
 func test_click_and_touch_share_select_path() -> void:
-	_show(0, 0)
+	_show(0, 0, RouteView.TYPE_COLORS.keys())
 	_click(_view.get_node_rect(0, 5))
 	assert_array(_selections).is_empty()
 	_click(_view.get_node_rect(0, 1))
 	_click(_view.get_node_rect(0, 1))
 	assert_array(_selections).is_equal([Vector2i(0, 1)])
 
-	_show(0, 1)
+	_show(0, 1, RouteView.TYPE_COLORS.keys())
 	_touch(_view.get_node_rect(0, 2))
 	assert_array(_selections).is_equal([Vector2i(0, 1), Vector2i(0, 2)])
+
+
+func test_clicking_a_placeholder_node_shows_a_hint_and_emits_rejected() -> void:
+	var rejected := []
+	_view.node_rejected.connect(func(f: int, n: int, reason: String) -> void: rejected.append([f, n, reason]))
+	# 种子 20261206 第 1 层为 [combat, event, combat, shop, elite, rest, event, boss]。
+	assert_str(RouteGenerator.node_at(_route, 0, 3)["type"]).is_equal(RouteGenerator.TYPE_SHOP)
+	_show(0, 2)
+	assert_bool(_view.select_node(0, 3)).is_false()
+	assert_array(_selections).is_empty()
+	assert_array(rejected).is_equal([[0, 3, RouteView.REASON_PLACEHOLDER]])
+	assert_str(_view.get_hint_text()).is_equal(RouteView.HINT_TEXTS[RouteView.REASON_PLACEHOLDER])
+	# 视图没有被锁死，之后仍可选择合法节点。
+	_show(0, 1)
+	assert_str(_view.get_hint_text()).is_empty()
+	assert_bool(_view.select_node(0, 2)).is_true()
+
+
+func test_clicking_an_unreachable_node_shows_a_different_hint() -> void:
+	var rejected := []
+	_view.node_rejected.connect(func(f: int, n: int, reason: String) -> void: rejected.append([f, n, reason]))
+	assert_str(RouteGenerator.node_at(_route, 0, 5)["type"]).is_equal(RouteGenerator.TYPE_REST)
+	assert_str(RouteGenerator.node_at(_route, 0, 2)["type"]).is_equal(RouteGenerator.TYPE_COMBAT)
+	_show(0, 0)
+	assert_bool(_view.select_node(0, 5)).is_false()
+	assert_array(rejected).is_equal([[0, 5, RouteView.REASON_PLACEHOLDER]]) # 休息处本轮不可玩，优先报占位
+	assert_bool(_view.select_node(0, 2)).is_false()
+	assert_array(rejected[-1]).is_equal([0, 2, RouteView.REASON_UNREACHABLE])
+	assert_str(_view.get_hint_text()).is_equal(RouteView.HINT_TEXTS[RouteView.REASON_UNREACHABLE])
+
+
+func test_hint_disappears_after_a_short_time() -> void:
+	_show(0, 2)
+	assert_bool(_view.select_node(0, 3)).is_false()
+	assert_bool(_view._hint.visible).is_true()
+	for i in int(RouteView.HINT_SECONDS * 60.0) + 5:
+		await get_tree().physics_frame
+	assert_bool(_view._hint.visible).is_false()

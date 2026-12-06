@@ -70,7 +70,7 @@ color = Color(0.263, 0.29, 0.353, 1)
 shape = SubResource("RectangleShape2D_wall")
 
 [node name="Platform" type="StaticBody2D" parent="."]
-position = Vector2(140, 115)
+position = Vector2(140, 125)
 disable_mode = 2
 
 [node name="Visual" type="ColorRect" parent="Platform"]

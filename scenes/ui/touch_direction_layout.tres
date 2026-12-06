@@ -1,0 +1,10 @@
+[gd_resource type="Resource" script_class="TouchControlLayout" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/input/touch_control_layout.gd" id="1_layout"]
+
+[resource]
+script = ExtResource("1_layout")
+move_left_button = Rect2(10, 129, 36, 36)
+jump_button = Rect2(49, 129, 36, 36)
+move_right_button = Rect2(88, 129, 36, 36)
+attack_button = Rect2(273, 109, 36, 36)

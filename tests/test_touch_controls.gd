@@ -6,6 +6,8 @@ var _runner: GdUnitSceneRunner
 var _room: BattleRoom
 var _controls: TouchControls
 var _source: InputSource
+var _settings: TouchSettings
+var _preferences_path: String
 var _tick: int
 var _window_size: Vector2i
 
@@ -14,6 +16,9 @@ func before_test() -> void:
 	_runner = scene_runner(ROOM_SCENE)
 	_room = _runner.scene()
 	_controls = _room.get_node("TouchControls")
+	_settings = _controls.get_node("Settings")
+	_preferences_path = "user://test-touch-settings-%d.cfg" % Time.get_ticks_usec()
+	_settings.load_preferences(_preferences_path)
 	var window := _room.get_window()
 	_window_size = window.size
 	window.size = Vector2i(1100, 540)
@@ -24,12 +29,15 @@ func before_test() -> void:
 
 
 func after_test() -> void:
+	if FileAccess.file_exists(_preferences_path):
+		DirAccess.remove_absolute(_preferences_path)
 	_room.get_window().size = _window_size
 	Input.action_release("move_left")
 	Input.action_release("move_right")
 	Input.action_release("jump")
 	Input.action_release("attack")
 	_source = null
+	_settings = null
 	_controls = null
 	_room = null
 	_runner = null
@@ -61,6 +69,96 @@ func _poll() -> ActionState:
 	var frame := _source.poll(_tick)
 	_tick += 1
 	return frame
+
+
+func _tap_button(path: NodePath) -> void:
+	var button: Button = _settings.get_node(path)
+	var point := button.get_global_rect().get_center()
+	_touch(0, point, true)
+	_touch(0, point, false)
+
+
+func _open_settings() -> void:
+	# 无屏测试环境在首次触摸后才显示控件。
+	_touch(0, Vector2(160, 25), true)
+	_touch(0, Vector2(160, 25), false)
+	_tap_button("Open")
+
+
+func test_layout_and_jump_height_are_independent_and_persist_through_reload() -> void:
+	_open_settings()
+	assert_bool(_settings.is_menu_open()).is_true()
+	_tap_button("Menu/Layout")
+	assert_bool(_room.get_player().fixed_jump_height).is_false()
+	assert_bool(_controls.get_active_layout().uses_direction_buttons()).is_true()
+	_tap_button("Menu/Jump")
+	assert_bool(_room.get_player().fixed_jump_height).is_true()
+	_tap_button("Menu/Layout")
+	assert_bool(_controls.get_active_layout().uses_direction_buttons()).is_false()
+	assert_bool(_room.get_player().fixed_jump_height).is_true()
+	_tap_button("Menu/Done")
+	assert_bool(_settings.is_menu_open()).is_false()
+
+	_settings.load_preferences(_preferences_path + ".missing")
+	assert_bool(_room.get_player().fixed_jump_height).is_false()
+	_settings.load_preferences(_preferences_path)
+	assert_bool(_room.get_player().fixed_jump_height).is_true()
+	assert_bool(_controls.get_active_layout().uses_direction_buttons()).is_false()
+
+
+func test_center_jump_and_attack_work_without_moving_and_directions_drag_without_jumping() -> void:
+	_open_settings()
+	_tap_button("Menu/Layout")
+	_tap_button("Menu/Done")
+	var active_layout := _controls.get_active_layout()
+	var jump := active_layout.jump_button.get_center()
+	var attack := active_layout.attack_button.get_center()
+	var left := active_layout.move_left_button.get_center()
+	var right := active_layout.move_right_button.get_center()
+	_touch(0, jump, true)
+	_touch(1, attack, true)
+	var stationary := _poll()
+	assert_float(stationary.move_axis).is_equal(0.0)
+	assert_bool(stationary.jump_pressed).is_true()
+	assert_bool(stationary.attack_pressed).is_true()
+	_touch(0, jump, false)
+	_touch(1, attack, false)
+	_poll()
+
+	_touch(0, left, true)
+	assert_float(_poll().move_axis).is_equal(-1.0)
+	_drag(0, jump)
+	var neutral := _poll()
+	assert_float(neutral.move_axis).is_equal(0.0)
+	assert_bool(neutral.jump_pressed).is_false()
+	_drag(0, right)
+	_touch(1, jump, true)
+	var moving_jump := _poll()
+	assert_float(moving_jump.move_axis).is_equal(1.0)
+	assert_bool(moving_jump.jump_pressed).is_true()
+	_touch(0, right, false)
+	_touch(1, jump, false)
+	assert_float(_poll().move_axis).is_equal(0.0)
+
+
+func test_taps_between_polls_register_jump_and_attack_with_one_finger() -> void:
+	var jump := _controls.layout.jump_button.get_center()
+	var attack := _controls.layout.attack_button.get_center()
+	_touch(0, jump, true)
+	_touch(0, jump, false)
+	_touch(0, attack, true)
+	_touch(0, attack, false)
+	var actions := _poll()
+	assert_bool(actions.jump_pressed).is_true()
+	assert_bool(actions.jump_held).is_false()
+	assert_bool(actions.attack_pressed).is_true()
+	actions = _poll()
+	assert_bool(actions.jump_pressed).is_false()
+	assert_bool(actions.attack_pressed).is_false()
+
+	_touch(0, jump, true)
+	_touch(0, jump, false, true)
+	assert_bool(_poll().jump_pressed).is_false()
 
 
 func test_joystick_deadzone_and_full_analog_axis_use_scaled_viewport_coordinates() -> void:

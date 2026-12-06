@@ -124,8 +124,11 @@ try {
         'scripts/actors/player.gd'
         'scenes/ui/touch_controls.tscn'
         'scenes/ui/touch_control_layout.tres'
+        'scenes/ui/touch_direction_layout.tres'
+        'scenes/ui/touch_settings.tscn'
         'scripts/input/touch_controls.gd'
         'scripts/input/touch_control_layout.gd'
+        'scripts/input/touch_settings.gd'
         'scripts/input/device_input_source.gd'
     )
     foreach ($resource in $requiredResources) {

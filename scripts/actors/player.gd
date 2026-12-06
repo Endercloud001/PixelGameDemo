@@ -184,7 +184,8 @@ var _queued_slash: bool = false
 var _tick: int = 0
 var _jumps_used: int = 0
 var _jumping: bool = false
-var _jump_cut_applied: bool = false
+var fixed_jump_height: bool = false
+var _can_cut_jump: bool = false
 var _jump_elapsed_ticks: int = 0
 var _jump_started_this_tick: bool = false
 var _was_on_floor: bool = false
@@ -239,7 +240,7 @@ func reset_for_room(spawn_position: Vector2) -> void:
 	_visual.scale.x = facing
 	_jumps_used = 0
 	_jumping = false
-	_jump_cut_applied = false
+	_can_cut_jump = false
 	_jump_elapsed_ticks = 0
 	_jump_started_this_tick = false
 	_was_on_floor = false
@@ -541,7 +542,7 @@ func _start_jump(tick: int) -> void:
 		_coyote.consume()
 	_jumps_used += 1
 	_jumping = true
-	_jump_cut_applied = false
+	_can_cut_jump = not fixed_jump_height
 	_jump_elapsed_ticks = 0
 	_jump_started_this_tick = true
 	# 起跳 tick 记为 0，本 tick 不叠加重力，初速保持为配置值。
@@ -556,7 +557,7 @@ func _apply_gravity(delta: float) -> void:
 
 
 func _apply_jump_cut(actions: ActionState) -> void:
-	if not _jumping or _jump_cut_applied:
+	if not _can_cut_jump:
 		return
 	if actions.jump_held:
 		return
@@ -565,7 +566,7 @@ func _apply_jump_cut(actions: ActionState) -> void:
 	if velocity.y >= 0.0:
 		return
 	velocity.y *= jump_cut_factor
-	_jump_cut_applied = true
+	_can_cut_jump = false
 
 
 func _update_grounded_state(tick: int) -> void:
@@ -576,7 +577,7 @@ func _update_grounded_state(tick: int) -> void:
 		_jumps_used = 0
 		_jumping = false
 		_jump_elapsed_ticks = 0
-		_jump_cut_applied = false
+		_can_cut_jump = false
 		# 本 tick 采样时角色还在空中，起跳判断看不到真实着地；
 		# move_and_slide 之后确认落地，再试一次未消费的按下。
 		_try_jump(tick)

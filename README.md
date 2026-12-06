@@ -85,6 +85,12 @@ Godot 不在 PATH 时用 `-Godot <Godot 可执行文件路径>` 指定。
 
 实测（Godot 4.3.stable、官方默认模板、含 Player 运行时资源）：`84,255,856` 字节（约 80.4 MiB），超过垂直切片 30 MB 预算。原因见 ADR-0001：官方默认 export template 本身约 90 MB，压到预算需要自编译精简模板；本票只记录实测，不做模板裁剪。
 
+### 手机触屏设置
+
+横屏时点右上角 **Controls**。在 **Layout** 中切换「摇杆」或「方向键」布局。方向键布局把跳跃放在左侧两个方向键之间，攻击仍在右侧，可用双拇指原地跳斩。方向键之间可以滑动换向，划过中间时松开方向，跳跃由直接点按触发。
+
+**Jump height** 可独立切换为 **Fixed**，点跳后松手也会跳到当前设置的满跳高度。首次启动默认使用摇杆和可变跳高。两项选择会在本机保存。
+
 ### 导出 Android debug APK
 
 安装 Godot **4.3.stable** 的官方导出模板、JDK 17、Android SDK Platform 34 基础包（`platforms;android-34`）及 Build-Tools 34.0.0。按 Godot 的 Android 导出文档设置编辑器的 **Java SDK Path** 和 **Android SDK Path**，使用 Godot 生成的本地 Android debug keystore。首次 Gradle 构建需联网下载依赖。 [Godot 4.3 Android 导出文档](https://docs.godotengine.org/en/4.3/tutorials/export/exporting_for_android.html)

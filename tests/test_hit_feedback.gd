@@ -135,3 +135,143 @@ func test_freeing_room_disposes_all_idle_and_active_instances() -> void:
 	assert_int(ids.size()).is_equal(36)
 	for id in ids:
 		assert_bool(is_instance_id_valid(id)).is_false()
+
+
+func test_capacity_edit_replays_without_replacing_the_current_enemy() -> void:
+	var room := scene_runner(ROOM).scene() as BattleRoom
+	var player := room.get_player()
+	var enemy := room.get_enemy()
+	var feedback := room.get_node("HitFeedback") as HitFeedback
+	player._slash.start(1)
+	player.register_attack_target(enemy)
+	enemy.take_damage(1, Vector2.ZERO)
+	var health := enemy.get_health()
+	feedback.show_hit(1, Vector2.ZERO)
+	var oldest := _visible_effect(feedback, false).get_instance_id()
+	feedback.show_hit(2, Vector2(20, 0))
+	feedback.show_hit(3, Vector2(30, 0))
+
+	room.panel.open()
+	var index := room.panel._fields.find("pool.hit_burst.initial_capacity")
+	assert_int(index).is_greater_equal(0)
+	room.panel.select_relative(index - room.panel._index)
+	room.panel._value.text = "2"
+	room.panel._value.text_submitted.emit("2")
+	assert_int(room.get_pool_stats().hit_burst.capacity).is_equal(2)
+	assert_int(room.get_pool_stats().hit_burst.active).is_equal(2)
+	assert_int(room.get_pool_stats().hit_burst.peak).is_equal(3)
+	assert_bool(is_instance_id_valid(oldest)).is_false()
+	assert_vector(_visible_effect(feedback, false).position).is_equal(Vector2(20, 0))
+
+	var preset := room.parameters.snapshot()
+	preset["pool.damage_number.initial_capacity"] = 1
+	preset["pool.enemy.initial_capacity"] = 1
+	preset["pool.enemy.allow_growth"] = 0
+	assert_bool(room.panel.import_json(JSON.stringify(preset))).is_true()
+	assert_that(room.get_enemy()).is_same(enemy)
+	assert_int(enemy.get_health()).is_equal(health)
+	assert_bool(player.register_attack_target(enemy)).is_false()
+	assert_int(feedback.get_child_count()).is_equal(3)
+	assert_str((_visible_effect(feedback, true) as Label).text).is_equal("3")
+
+	var fresh := scene_runner(ROOM).scene() as BattleRoom
+	var fresh_enemy := fresh.get_enemy()
+	assert_bool(fresh.panel.import_json(room.panel.export_json())).is_true()
+	assert_str(fresh.panel.export_json()).is_equal(room.panel.export_json())
+	assert_that(fresh.get_enemy()).is_same(fresh_enemy)
+	for pool: String in ["hit_burst", "damage_number", "enemy"]:
+		assert_int(fresh.get_pool_stats()[pool].capacity).is_equal(room.get_pool_stats()[pool].capacity)
+	assert_int(room.get_pool_stats().enemy.capacity).is_equal(1)
+
+	room.request_room_reset()
+	await get_tree().create_timer(0.0, true, true).timeout
+	assert_that(room.get_enemy()).is_same(enemy)
+	assert_bool(player.is_attack_target_resolved(enemy)).is_false()
+	assert_int(enemy.get_health()).is_equal(enemy.get_max_health())
+	assert_int(room.get_pool_stats().hit_burst.capacity).is_equal(2)
+	assert_int(room.get_pool_stats().damage_number.capacity).is_equal(1)
+	assert_int(room.get_pool_stats().enemy.capacity).is_equal(1)
+	assert_int(room.get_pool_stats().hit_burst.active).is_zero()
+	assert_int(room.get_pool_stats().damage_number.active).is_zero()
+
+
+func test_feedback_growth_honors_caps_and_can_be_disabled_in_the_room() -> void:
+	var room := scene_runner(ROOM).scene() as BattleRoom
+	var feedback := room.get_node("HitFeedback") as HitFeedback
+	var preset := room.parameters.snapshot()
+	preset["pool.hit_burst.initial_capacity"] = 1
+	preset["pool.hit_burst.allow_growth"] = 1
+	preset["pool.damage_number.initial_capacity"] = 2
+	preset["pool.damage_number.allow_growth"] = 1
+	preset["pool.enemy.initial_capacity"] = 10
+	assert_bool(room.panel.import_json(JSON.stringify(preset))).is_true()
+	assert_int(room.get_pool_stats().enemy.capacity).is_equal(10)
+	feedback.show_hit(1, Vector2.ZERO)
+	feedback.show_hit(2, Vector2.ZERO)
+	assert_int(room.get_pool_stats().hit_burst.capacity).is_equal(2)
+	assert_int(room.get_pool_stats().damage_number.capacity).is_equal(2)
+	for i in range(3, 33):
+		feedback.show_hit(i, Vector2(i, 0))
+	assert_int(room.get_pool_stats().hit_burst.capacity).is_equal(16)
+	assert_int(room.get_pool_stats().damage_number.capacity).is_equal(12)
+	assert_bool(room.parameters.edit("pool.hit_burst.allow_growth", 0)).is_true()
+	assert_bool(room.parameters.edit("pool.damage_number.allow_growth", 0)).is_true()
+	feedback.show_hit(33, Vector2(33, 0))
+	assert_int(feedback.get_child_count()).is_equal(3)
+	assert_vector(_visible_effect(feedback, false).position).is_equal(Vector2(33, 0))
+	assert_str((_visible_effect(feedback, true) as Label).text).is_equal("32")
+	assert_int(room.get_pool_stats().hit_burst.active).is_equal(1)
+	assert_int(room.get_pool_stats().damage_number.active).is_equal(2)
+
+
+func test_out_of_range_pool_presets_are_atomic() -> void:
+	var room := scene_runner(ROOM).scene() as BattleRoom
+	var before := room.panel.export_json()
+	var invalid := {
+		"pool.hit_burst.initial_capacity": 17,
+		"pool.damage_number.initial_capacity": 13,
+		"pool.enemy.initial_capacity": 17,
+		"pool.enemy.allow_growth": 2,
+		"pool.hit_burst.allow_growth": 0.5,
+		"pool.damage_number.allow_growth": true,
+	}
+	for key: String in invalid:
+		var preset := room.parameters.snapshot()
+		preset["player.max_speed"] = 130
+		preset[key] = invalid[key]
+		assert_bool(room.panel.import_json(JSON.stringify(preset))).is_false()
+		assert_str(room.panel.export_json()).is_equal(before)
+	assert_bool(room.parameters.edit("pool.enemy.initial_capacity", 0)).is_false()
+	assert_int(room.get_node("HitFeedback").get_child_count()).is_equal(28)
+
+
+func test_preset_from_before_pool_fields_restores_pool_defaults() -> void:
+	var room := scene_runner(ROOM).scene() as BattleRoom
+	var old_preset := room.parameters.snapshot()
+	for key: String in old_preset.keys():
+		if key.begins_with("pool."):
+			old_preset.erase(key)
+	old_preset["player.max_speed"] = 130
+	assert_bool(room.parameters.edit("pool.hit_burst.initial_capacity", 2)).is_true()
+	assert_bool(room.panel.import_json(JSON.stringify(old_preset))).is_true()
+	assert_int(room.get_pool_stats().hit_burst.capacity).is_equal(16)
+	assert_float(room.get_player().max_speed).is_equal(130.0)
+
+	var incomplete := room.parameters.snapshot()
+	incomplete.erase("pool.damage_number.allow_growth")
+	assert_bool(room.panel.import_json(JSON.stringify(incomplete))).is_false()
+
+
+func test_standalone_feedback_prewarms_and_zero_capacity_suppresses_effects() -> void:
+	var feedback := scene_runner("res://scenes/effects/hit_feedback.tscn").scene() as HitFeedback
+	feedback.show_hit(1, Vector2.ZERO)
+	assert_int(feedback.pool_stats().hit_burst.active).is_equal(1)
+	assert_int(feedback.pool_stats().damage_number.active).is_equal(1)
+	var parameters := FeelParameters.new({
+		"pool.hit_burst.initial_capacity": 0, "pool.hit_burst.allow_growth": 0,
+		"pool.damage_number.initial_capacity": 0, "pool.damage_number.allow_growth": 0,
+	})
+	feedback.configure_pools(parameters)
+	feedback.show_hit(2, Vector2.ZERO)
+	assert_int(feedback.get_child_count()).is_zero()
+	assert_bool(feedback.is_physics_processing()).is_false()

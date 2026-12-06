@@ -61,3 +61,26 @@ func test_empty_pool_returns_null() -> void:
 	var pool := ObjectPool.new(_item, _reset, _disable, 0, 0, ObjectPool.Overflow.RECYCLE_OLDEST)
 	pool.prewarm()
 	assert_that(pool.acquire()).is_null()
+
+
+func test_disabling_growth_retires_excess_borrowers_as_they_return() -> void:
+	var discarded: Array[Object] = []
+	var pool := ObjectPool.new(_item, _reset, _disable, 1, 4, ObjectPool.Overflow.REJECT,
+			true, func(item: Item): discarded.append(item))
+	pool.prewarm()
+	var first := pool.acquire() as Item
+	var second := pool.acquire() as Item
+	first.value = 7
+	pool.reconfigure(1, false)
+	assert_int(pool.active_count()).is_equal(2)
+	assert_int(first.value).is_equal(7)
+	assert_bool(second.enabled).is_true()
+	assert_that(pool.acquire()).is_null()
+	pool.release(second)
+	assert_that(discarded).is_equal([second])
+	assert_bool(second.enabled).is_false()
+	assert_int(pool.stats().capacity).is_equal(1)
+	assert_that(pool.acquire()).is_null()
+	pool.release(first)
+	assert_that(pool.acquire()).is_same(first)
+	assert_int(first.value).is_zero()

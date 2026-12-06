@@ -4,6 +4,40 @@ extends CombatSimulation
 ## 房间持有当前敌人。刷怪点负责重生的位置和倒计时。
 
 const ENEMY_SCENE := preload("res://scenes/actors/enemy.tscn")
+const ENEMY_INITIAL_CAPACITY := 8
+const ENEMY_POOL_LIMIT := 16
+
+
+class PoolParameters extends FeelParameters:
+	var _pool_ranges: Dictionary = {}
+	var _pool_defaults: Dictionary = {}
+
+	func register_pool(name: String, initial: int, limit: int, growth: int, minimum := 0) -> void:
+		var capacity_key := "pool.%s.initial_capacity" % name
+		var growth_key := "pool.%s.allow_growth" % name
+		register(capacity_key, initial)
+		register(growth_key, growth)
+		_pool_ranges[capacity_key] = Vector2i(minimum, limit)
+		_pool_ranges[growth_key] = Vector2i(0, 1)
+		_pool_defaults[capacity_key] = initial
+		_pool_defaults[growth_key] = growth
+
+	func restore(candidate: Dictionary) -> bool:
+		var has_pool_fields := false
+		for key: String in _pool_ranges:
+			if candidate.has(key):
+				has_pool_fields = true
+				break
+		if not has_pool_fields:
+			# 旧预设没有任何池字段，按当时的默认配置重放。
+			candidate = candidate.duplicate()
+			candidate.merge(_pool_defaults)
+		for key: String in _pool_ranges:
+			var value: Variant = candidate.get(key)
+			var bounds: Vector2i = _pool_ranges[key]
+			if not (value is int or value is float) or value < bounds.x or value > bounds.y:
+				return false
+		return super.restore(candidate)
 
 @onready var _spawn_point: EnemySpawnPoint = $EnemySpawn
 @onready var _player_spawn: Marker2D = $SpawnPoint
@@ -11,10 +45,11 @@ const ENEMY_SCENE := preload("res://scenes/actors/enemy.tscn")
 @onready var _camera: FollowCamera = $Camera
 @onready var _enemies: Node2D = $Enemies
 @onready var _combat: RoomCombat = $RoomCombat
+@onready var _feedback: HitFeedback = $HitFeedback
 
 @onready var _idle_enemies: Node2D = $IdleEnemies
 @onready var _running_process_mode := process_mode
-var parameters := FeelParameters.new()
+var parameters := PoolParameters.new()
 var panel: FeelPanel
 var _enemy_pool: ObjectPool
 var _enemy: Enemy
@@ -135,9 +170,11 @@ func _apply_room_reset() -> void:
 
 func _ready() -> void:
 	_bind_parameters()
-	_enemy_pool = ObjectPool.new(_create_enemy, _reset_enemy, _park_enemy, 8, 16,
-			ObjectPool.Overflow.REJECT)
+	_enemy_pool = ObjectPool.new(_create_enemy, _reset_enemy, _park_enemy,
+			parameters.read("pool.enemy.initial_capacity"), ENEMY_POOL_LIMIT,
+			ObjectPool.Overflow.REJECT, parameters.read("pool.enemy.allow_growth") == 1, _discard_enemy)
 	_enemy_pool.prewarm()
+	parameters.changed.connect(_configure_pools)
 	_spawn_point.spawn_requested.connect(_spawn_enemy)
 	_spawn_enemy()
 	_setup_feel_panel()
@@ -159,11 +196,20 @@ func _bind_parameters() -> void:
 	parameters.register("spawn.x", _spawn_point.position.x)
 	parameters.register("spawn.y", _spawn_point.position.y)
 	parameters.changed.connect(_update_spawn_position)
+	parameters.register_pool("hit_burst", HitFeedback.BURST_LIMIT, HitFeedback.BURST_LIMIT, 0)
+	parameters.register_pool("damage_number", HitFeedback.NUMBER_LIMIT, HitFeedback.NUMBER_LIMIT, 0)
+	parameters.register_pool("enemy", ENEMY_INITIAL_CAPACITY, ENEMY_POOL_LIMIT, 1, 1)
 
 
 func _update_spawn_position(previous: Dictionary) -> void:
 	if previous["spawn.x"] != parameters.read("spawn.x") or previous["spawn.y"] != parameters.read("spawn.y"):
 		_spawn_point.position = Vector2(parameters.read("spawn.x"), parameters.read("spawn.y"))
+
+
+func _configure_pools(_previous: Dictionary) -> void:
+	_enemy_pool.reconfigure(parameters.read("pool.enemy.initial_capacity"),
+			parameters.read("pool.enemy.allow_growth") == 1)
+	_feedback.configure_pools(parameters)
 
 
 func get_enemy() -> Enemy:
@@ -198,6 +244,10 @@ func _create_enemy() -> Enemy:
 	var enemy := ENEMY_SCENE.instantiate() as Enemy
 	enemy.bind_parameters(parameters)
 	return enemy
+
+
+func _discard_enemy(enemy: Enemy) -> void:
+	enemy.free()
 
 
 func _park_enemy(enemy: Enemy) -> void:

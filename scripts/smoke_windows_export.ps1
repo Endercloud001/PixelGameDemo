@@ -194,21 +194,37 @@ $shellPath = Join-Path $PSHOME $shellName
 ) | Set-Content -LiteralPath $commandsLog -Encoding UTF8
 
 # 1) 隔离导出。相对输出路径统一用 /，避免 Godot 在含空格路径下把 \ 当成转义。
-try {
-    $exportRun = Invoke-DotNetProcess $shellPath @(
-        "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "scripts/export_windows.ps1",
-        "-Godot", $godotSource, "-OutputRelative", $exportRelative
-    ) $projectRoot $exportLog $exportErrLog 600
-} catch {
-    Fail "无法启动 Godot 导出：$_"
+# CI 机器偶发 "Safe save failed ... packtmp"（PCK 临时文件写入失败），与代码无关，
+# 因此导出失败最多重试 3 次；每次失败的日志保留为 export.attemptN.log 便于排查。
+$maxExportAttempts = 3
+$exportExit = 1
+for ($attempt = 1; $attempt -le $maxExportAttempts; $attempt++) {
+    try {
+        $exportRun = Invoke-DotNetProcess $shellPath @(
+            "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "scripts/export_windows.ps1",
+            "-Godot", $godotSource, "-OutputRelative", $exportRelative
+        ) $projectRoot $exportLog $exportErrLog 600
+    } catch {
+        Fail "无法启动 Godot 导出：$_"
+    }
+    if ($exportRun.TimedOut) {
+        Fail "Godot 导出超时（> 600 秒）"
+    }
+    $exportExit = $exportRun.ExitCode
+    Add-Content -LiteralPath $commandsLog -Value "export_attempt=$attempt export_exit=$exportExit" -Encoding UTF8
+    if ($exportExit -eq 0) {
+        break
+    }
+    if ($attempt -lt $maxExportAttempts) {
+        Write-Host "导出失败（exit $exportExit），第 $attempt/$maxExportAttempts 次，重试……" -ForegroundColor Yellow
+        Copy-Item -LiteralPath $exportLog -Destination (Join-Path $evidenceDir "export.attempt$attempt.log") -ErrorAction SilentlyContinue
+        Copy-Item -LiteralPath $exportErrLog -Destination (Join-Path $evidenceDir "export.attempt$attempt.stderr.log") -ErrorAction SilentlyContinue
+        Start-Sleep -Seconds 3
+    }
 }
-if ($exportRun.TimedOut) {
-    Fail "Godot 导出超时（> 600 秒）"
-}
-$exportExit = $exportRun.ExitCode
 Add-Content -LiteralPath $commandsLog -Value "export_exit=$exportExit" -Encoding UTF8
 if ($exportExit -ne 0) {
-    Fail "Godot 导出失败（exit $exportExit）"
+    Fail "Godot 导出失败（exit $exportExit，已尝试 $maxExportAttempts 次）"
 }
 
 # 2) 产物检查：EXE 和标识齐全，导出目录无源码树或独立 PCK。

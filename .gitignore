@@ -11,7 +11,7 @@ export_credentials.cfg
 *.jks
 
 # 构建输出
-build/
+/build/
 exports/
 /android/
 

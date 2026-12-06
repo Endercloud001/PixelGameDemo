@@ -18,11 +18,11 @@ Infer the repo from `git remote -v`; `gh` does this automatically when run insid
 
 **PRs as a request surface: no.** _(Set to `yes` if this repo treats external PRs as feature requests; `/triage` reads this flag.)_
 
-## 依赖边同步（硬规则）
+## 垂直切片依赖边同步
 
 依赖边的唯一真相源是 `docs/specs_and_tickets/vertical-slice-1.tickets.json`，字段 `blocked_by_issues` **一律填 issue 号**。
 
-建边不要手敲 `--blocked-by`，跑脚本：
+发布切片工单时，用同步脚本批量建边并复核：
 
 ```bash
 python scripts/sync_issue_deps.py --dry-run   # 看差异

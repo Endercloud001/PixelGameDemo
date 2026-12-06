@@ -50,7 +50,7 @@ def main() -> int:
 
     sys.stderr.write(
         "派发被拦截：未显式指定 " + "、".join(missing) + "。\n"
-        "按 subagent-dispatch 的路由表补全后重试。\n"
+        "查阅 docs/agents/subagent-dispatch.md，补全参数后重试。\n"
     )
     return 2
 

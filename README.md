@@ -37,7 +37,7 @@
 
 工具链版本：**Godot 4.3.stable**，**gdUnit4 4.3.1**（以 `addons/gdUnit4` 入库）。
 
-- 用 Godot 4.3 打开本目录下的 `project.godot`，按 **F5** 直接进入本切片房间。窗口默认 960×540（320×180 的 3 倍整数缩放），像素保持锐利。
+- 用 Godot 4.3 打开本目录下的 `project.godot`，按 **F5** 进入垂直切片 2 流程入口；单房间手感回归用 `res://scenes/rooms/room_01.tscn` 单独启动。窗口默认 960×540（320×180 的 3 倍整数缩放），像素保持锐利。
 - 运行全部自动化测试（headless，不需要窗口）：
 
   ```powershell
@@ -81,7 +81,7 @@ powershell -ExecutionPolicy Bypass -File scripts/export_windows.ps1
 
 Godot 不在 PATH 时用 `-Godot <Godot 可执行文件路径>` 指定。
 
-双击 `PixelGameDemo.exe` 即进入 `room_01`。PCK 内嵌在 EXE 中，旁置 `BUILD_INFO.txt` 供试玩前核对完整 Git SHA、UTC 构建时间、Godot 版本和平台。按 F2 可查看包内记录与判定框。预设见 `export_presets.cfg`。`addons/`、`tests/`、`reports/`、`docs/` 不进入产物，运行时 GDScript 随包导出，`build/` 已被忽略。
+双击 `PixelGameDemo.exe` 进入垂直切片 2 的流程入口 `res://scenes/run/run.tscn`（地图 → 战斗 → 契约）；原单房间仍可用 `godot --path . res://scenes/rooms/room_01.tscn` 单独启动。PCK 内嵌在 EXE 中，旁置 `BUILD_INFO.txt` 供试玩前核对完整 Git SHA、UTC 构建时间、Godot 版本和平台。按 F2 可查看包内记录与判定框。预设见 `export_presets.cfg`。`addons/`、`tests/`、`reports/`、`docs/` 不进入产物，运行时 GDScript 随包导出，`build/` 已被忽略。
 
 实测（Godot 4.3.stable、官方默认模板、含 Player 运行时资源）：`84,255,856` 字节（约 80.4 MiB），超过垂直切片 30 MB 预算。原因见 ADR-0001：官方默认 export template 本身约 90 MB，压到预算需要自编译精简模板；本票只记录实测，不做模板裁剪。
 

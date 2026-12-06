@@ -492,7 +492,7 @@ func _update_facing(axis: float) -> void:
 
 func _update_horizontal(axis: float, delta: float) -> void:
 	var speed_cap := max_speed if _slash.is_idle() else attack_move_speed
-	var grounded := _floor_contact_valid and is_on_floor()
+	var grounded := is_grounded()
 	var accel := acceleration if grounded else air_acceleration
 	var decel := deceleration if grounded else air_deceleration
 	# 挥砍期间把已有速度也直接压到上限：进攻首帧不能保留地面最高速度。
@@ -530,7 +530,7 @@ func _try_jump(tick: int) -> bool:
 func can_jump_on(tick: int) -> bool:
 	if _jumps_used >= max_jumps:
 		return false
-	return (_floor_contact_valid and is_on_floor()) or _coyote.can_jump(tick)
+	return is_grounded() or _coyote.can_jump(tick)
 
 
 func _start_jump(tick: int) -> void:
@@ -597,9 +597,14 @@ func bind_parameters(source: FeelParameters) -> void:
 
 func _on_parameters_changed(previous: Dictionary) -> void:
 	var old_max: int = previous["player.max_health"]
-	if old_max != max_health and _health > 0:
-		_health = clampi(_health + max_health - old_max, 1, max_health)
+	if old_max != max_health:
+		if _health > 0:
+			_health = clampi(_health + max_health - old_max, 1, max_health)
 		health_changed.emit(_health, max_health)
+
+
+func is_grounded() -> bool:
+	return _floor_contact_valid and is_on_floor()
 
 
 func get_window_readings() -> Dictionary:

@@ -43,7 +43,7 @@ func _ready() -> void:
 
 
 func reset_for_room() -> void:
-	global_position = Vector2(_clamp_center_x(min_x), fixed_y)
+	global_position = Vector2(_clamp_center_x(min_x), _center_y())
 	reset_smoothing()
 	force_update_scroll()
 
@@ -71,9 +71,12 @@ func _physics_process(_delta: float) -> void:
 
 ## 摄像机中心强制为整数像素，并夹取在房间可见范围内。
 func _clamp_center_x(value: float) -> float:
-	if parameters.read("camera.clamp_to_bounds"):
-		value = clampf(value, min_x, max_x)
-	return roundf(value) if parameters.read("camera.pixel_snap") else value
+	var snap := bool(parameters.read("camera.pixel_snap"))
+	if not parameters.read("camera.clamp_to_bounds"):
+		return roundf(value) if snap else value
+	if snap and ceilf(min_x) <= floorf(max_x):
+		return clampf(roundf(value), ceilf(min_x), floorf(max_x))
+	return clampf(value, min_x, max_x)
 
 
 func _center_y() -> float:

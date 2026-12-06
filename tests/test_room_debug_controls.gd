@@ -315,6 +315,7 @@ func test_raw_touch_edits_and_reaches_all_panel_commands() -> void:
 
 func test_mouse_press_over_panel_never_becomes_an_attack_on_close() -> void:
 	_key(KEY_F1)
+	_player.set_input_source(DeviceInputSource.new())
 	_key(KEY_F3)
 	await get_tree().process_frame
 	var mouse := InputEventMouseButton.new()
@@ -342,3 +343,30 @@ func test_mouse_press_over_panel_never_becomes_an_attack_on_close() -> void:
 	mouse.pressed = false
 	Input.parse_input_event(mouse)
 	Input.flush_buffered_events()
+
+
+func test_paused_reset_refreshes_floor_camera_and_health_readouts() -> void:
+	await _ticks(45)
+	assert_bool(_player.is_grounded()).is_true()
+	_key(KEY_F3)
+	_key(KEY_F1)
+	var values := _room.parameters.snapshot()
+	values["camera.fixed_y"] = 90.75
+	values["camera.min_x"] = 159.4
+	values["camera.max_x"] = 159.6
+	values["player.max_health"] = 5
+	assert_bool(_panel.import_json(JSON.stringify(values))).is_true()
+	_key(KEY_R)
+	await _ticks(1)
+	assert_bool(_player.is_grounded()).is_false()
+	_panel._refresh_readings()
+	assert_str(_panel._status.text).contains("Ground false")
+	var camera := _room.get_node("Camera") as FollowCamera
+	assert_bool(is_equal_approx(camera.position.x, 159.4)).is_true()
+	assert_float(camera.position.y).is_equal(91.0)
+	var hud := _room.get_node("HealthHud") as HealthHud
+	assert_int(hud.get_filled_count()).is_equal(5)
+	assert_bool(_player.take_damage(1, _room.get_enemy().global_position)).is_true()
+	var count := hud.get_node("Lives/HealthCount") as Label
+	assert_bool(count.visible).is_true()
+	assert_str(count.text).is_equal("4 / 5")

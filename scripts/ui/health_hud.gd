@@ -14,6 +14,7 @@ const SLOT_COUNT := 3
 
 var _player: Player
 var _filled_count: int = 0
+var _health_text := Label.new()
 
 @onready var _slots: Array[ColorRect] = [
 	$Lives/Block1 as ColorRect,
@@ -23,12 +24,16 @@ var _filled_count: int = 0
 
 
 func _ready() -> void:
+	_health_text.name = "HealthCount"
+	_health_text.add_theme_font_size_override("font_size", 10)
+	_health_text.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	$Lives.add_child(_health_text)
 	_player = get_node_or_null(player_path) as Player
 	if _player != null:
 		_player.health_changed.connect(_on_health_changed)
-		_render(_player.get_health())
+		_render(_player.get_health(), _player.get_max_health())
 	else:
-		_render(0)
+		_render(0, SLOT_COUNT)
 
 
 func get_filled_count() -> int:
@@ -45,11 +50,16 @@ func get_slot_color(index: int) -> Color:
 	return _slots[index].color
 
 
-func _on_health_changed(current_health: int, _max_health: int) -> void:
-	_render(current_health)
+func _on_health_changed(current_health: int, max_health: int) -> void:
+	_render(current_health, max_health)
 
 
-func _render(current_health: int) -> void:
-	_filled_count = clampi(current_health, 0, SLOT_COUNT)
+func _render(current_health: int, max_health: int) -> void:
+	_filled_count = clampi(current_health, 0, max_health)
+	var use_slots := max_health == SLOT_COUNT
+	_health_text.visible = not use_slots
+	if not use_slots:
+		_health_text.text = "%d / %d" % [_filled_count, max_health]
 	for index in _slots.size():
+		_slots[index].visible = use_slots
 		_slots[index].color = FILLED_COLOR if index < _filled_count else EMPTY_COLOR

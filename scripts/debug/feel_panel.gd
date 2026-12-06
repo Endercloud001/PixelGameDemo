@@ -71,6 +71,7 @@ func setup(room: BattleRoom, touch_controls: TouchControls, overlay: HitboxOverl
 	column.add_child(_message)
 	close()
 	_touch_controls.touch_input.connect(_on_touch_input)
+	_room.get_player().input_source_changed.connect(_sync_mouse_attack)
 	visibility_changed.connect(_on_visibility_changed)
 
 
@@ -191,11 +192,14 @@ func _input(event: InputEvent) -> void:
 func _on_visibility_changed() -> void:
 	_clear_tap()
 	_sync_touch_controls()
-	var source := _room.get_player().get_input_source() as DeviceInputSource
+	_sync_mouse_attack(_room.get_player().get_input_source())
+
+
+func _sync_mouse_attack(input: InputSource) -> void:
+	var source := input as DeviceInputSource
 	if source != null:
 		source.mouse_attack_enabled = not visible
-		if not visible:
-			source.mouse_attack_requires_release = Input.is_action_pressed("attack_mouse")
+		source.mouse_attack_requires_release = Input.is_action_pressed("attack_mouse")
 
 
 func _sync_touch_controls() -> void:
@@ -290,7 +294,7 @@ func _refresh_readings() -> void:
 	var windows := player.get_window_readings()
 	var pools := _room.get_pool_stats()
 	_status.text = "Velocity %.1f, %.1f   Ground %s   Hit stop %d\nCoyote %s   Jump buffer %s   Attack buffer %s" % [
-		player.velocity.x, player.velocity.y, player.is_on_floor(),
+		player.velocity.x, player.velocity.y, player.is_grounded(),
 		_room.get_hit_stop_remaining_ticks(), windows.coyote, windows.jump, windows.attack]
 	var counts := PackedStringArray()
 	for key in ["enemy", "hit_burst", "damage_number"]:

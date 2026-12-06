@@ -4,28 +4,34 @@
 
 - 目标平台：Windows PC 与 Android / iOS 手机
 - 画风：可爱、温馨的像素风
-- 第一原则：**流畅永远高于堆砌视觉效果**
-- 技术栈：Godot 4.x + GDScript，Compatibility 渲染器
+- 流畅优先。增加特效、粒子或弹道前，按[切片规格](docs/specs_and_tickets/vertical-slice-1.spec.md)核对目标设备帧率和包体预算。
+- 技术栈：Godot 4.3 + GDScript，Compatibility 渲染器。选型和排除的技术见[引擎 ADR](docs/ADRs/0001-engine-choice.md)。
 
 ## 文档结构
 
 | 目录 | 用途 |
 |---|---|
 | `docs/plans/` | 构想、启动计划、迭代计划 |
-| `docs/research/` | 技术调研与一手来源记录 |
+| `docs/research/` | 技术调研，每条结论附一手来源 |
 | `docs/ADRs/` | 架构与选型决策记录 |
 | `docs/grilling/` | 需求访谈记录 |
-| `docs/specs_and_tickets/` | 规格与任务拆分 |
+| `docs/specs_and_tickets/` | 规格与任务拆分，当前任务进度以 issue tracker 为准 |
 | `docs/created_by_human/` | 用户手写、不作为 agent 产出维护的原始资料 |
 | `docs/archived/` | 已废弃但保留追溯的文档 |
 
 ## 当前状态
 
-工程骨架已搭好：Godot 4 工程、320×180 几何占位房间、gdUnit4 headless 测试链路。玩法尚未开始。
+工程已有 320×180 切片房间和 gdUnit4 headless 测试链路，下方可运行攻击命中演示。
 
 - 构想：[`docs/plans/basic_idea.md`](docs/plans/basic_idea.md)
 - 启动计划：[`docs/plans/minimal_bootup_plan.md`](docs/plans/minimal_bootup_plan.md)
 - 引擎与技术调研：[`docs/research/engine_and_tech_survey.md`](docs/research/engine_and_tech_survey.md)
+
+## 协作参考
+
+- 处理 Issue 或发布工单时查 [Issue tracker](docs/agents/issue-tracker.md) 与 [triage 标签](docs/agents/triage-labels.md)。
+- 讨论术语或架构决策时查[领域文档约定](docs/agents/domain.md)。
+- 派发子代理时查[派发约定](docs/agents/subagent-dispatch.md)。
 
 ## 运行
 
@@ -84,7 +90,7 @@ Godot 不在 PATH 时用 `-Godot <Godot 可执行文件路径>` 指定。
 
 ### 派发校验
 
-在仓库根目录使用 Python 3.10 或更新版本。Claude 通过项目 hook 校验自定义 Agent 的显式模型和推理强度。Orca 支持模型与推理强度选择的 worker 通过同一校验启动，`--` 后原样传入 Orca 参数。
+在仓库根目录使用 Python 3.10 或更新版本。Claude 项目 hook 检查匹配 `Agent` / `Task` 的调用是否显式填写模型和推理强度，内置子代理的豁免名单见 `scripts/hooks/require_agent_params.py`。Orca 通过下方包装脚本启动时复用参数校验，`--` 后原样传入 Orca 参数。直接调用 Orca 使用其原生参数规则。
 
 ```text
 python -B scripts/hooks/dispatch_worker.py --agent codex --model gpt-6.2-sol --effort medium -- --task <task_id> --worktree current

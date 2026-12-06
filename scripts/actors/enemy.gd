@@ -45,6 +45,9 @@ const SHADER_ALPHA := "alpha"
 ## 生命变化供后续 HUD 或表现层订阅；本票只发出，不消费。
 signal health_changed(current_health: int, max_health: int)
 
+## 独立敌人淡出后自行释放。房间可接管此终点，卸下敌人并安排下一次出生。
+var on_death_fade_finished: Callable = queue_free
+
 @export var move_speed: float = DEFAULT_MOVE_SPEED
 @export var stop_distance: float = DEFAULT_STOP_DISTANCE
 @export var contact_damage: int = DEFAULT_CONTACT_DAMAGE
@@ -320,7 +323,7 @@ func _advance_death(delta: float) -> void:
 	_update_visual_anchor()
 	_apply_visual_state()
 	if _death_elapsed_ticks >= death_fade_ticks:
-		queue_free()
+		on_death_fade_finished.call()
 
 
 func _update_visual_anchor() -> void:

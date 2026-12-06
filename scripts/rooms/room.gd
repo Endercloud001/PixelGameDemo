@@ -1,14 +1,11 @@
 class_name BattleRoom
 extends CombatSimulation
 
-## 房间装配（#11）：从显式 Marker2D 刷怪点建立单个敌人，并把
-## 「玩家 / 敌人 / 战斗协调」三者接起来。
-##
-## #16 的可刷新刷怪点会替换 _spawn_enemy 这一处；本票只做一次性出生。
+## 房间持有当前敌人。刷怪点负责重生的位置和倒计时。
 
 const ENEMY_SCENE := preload("res://scenes/actors/enemy.tscn")
 
-@onready var _spawn_point: Marker2D = $EnemySpawn
+@onready var _spawn_point: EnemySpawnPoint = $EnemySpawn
 @onready var _player: Player = $Player
 @onready var _enemies: Node2D = $Enemies
 @onready var _combat: RoomCombat = $RoomCombat
@@ -34,8 +31,8 @@ func _on_contact_for_hit_stop(_damage: int) -> void:
 
 
 func _ready() -> void:
-	_enemy = _spawn_enemy()
-	_combat.setup(_player, _enemy)
+	_spawn_point.spawn_requested.connect(_spawn_enemy)
+	_spawn_enemy()
 
 
 func get_enemy() -> Enemy:
@@ -46,9 +43,36 @@ func get_player() -> Player:
 	return _player
 
 
-func _spawn_enemy() -> Enemy:
-	var enemy := ENEMY_SCENE.instantiate() as Enemy
-	enemy.position = _spawn_point.position
-	enemy.set_target(_player)
-	_enemies.add_child(enemy)
-	return enemy
+func _spawn_enemy() -> void:
+	if is_instance_valid(_enemy):
+		return
+	_enemy = _acquire_enemy()
+	_enemy.position = _enemies.to_local(_spawn_point.global_position)
+	_enemy.set_target(_player)
+	_enemy.on_death_fade_finished = _on_enemy_fade_finished
+	_enemies.add_child(_enemy)
+	_combat.setup(_player, _enemy)
+
+
+func _acquire_enemy() -> Enemy:
+	return ENEMY_SCENE.instantiate() as Enemy
+
+
+func _release_enemy() -> void:
+	var retired := _enemy
+	_enemy = null
+	_combat.setup(_player, null)
+	_enemies.remove_child(retired)
+	retired.queue_free()
+
+
+func _on_enemy_fade_finished() -> void:
+	_release_enemy()
+	_spawn_point.schedule_respawn()
+
+
+func respawn_enemy_now() -> void:
+	_spawn_point.cancel_respawn()
+	if is_instance_valid(_enemy):
+		_release_enemy()
+	_spawn_enemy()

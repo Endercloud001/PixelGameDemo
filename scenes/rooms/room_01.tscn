@@ -1,4 +1,4 @@
-[gd_scene load_steps=11 format=3]
+[gd_scene load_steps=12 format=3]
 
 [ext_resource type="PackedScene" path="res://scenes/actors/player.tscn" id="1_player"]
 [ext_resource type="Script" path="res://scripts/camera/follow_camera.gd" id="2_camera"]
@@ -7,6 +7,7 @@
 [ext_resource type="Script" path="res://scripts/combat/room_combat.gd" id="5_combat"]
 [ext_resource type="PackedScene" path="res://scenes/ui/health_hud.tscn" id="6_health_hud"]
 [ext_resource type="PackedScene" path="res://scenes/effects/hit_feedback.tscn" id="fx15_feedback"]
+[ext_resource type="Script" path="res://scripts/rooms/enemy_spawn_point.gd" id="7_enemy_spawn"]
 
 [sub_resource type="RectangleShape2D" id="RectangleShape2D_floor"]
 size = Vector2(640, 16)
@@ -81,6 +82,7 @@ shape = SubResource("RectangleShape2D_platform")
 position = Vector2(32, 150)
 
 [node name="EnemySpawn" type="Marker2D" parent="."]
+script = ExtResource("7_enemy_spawn")
 position = Vector2(560, 154)
 
 [node name="Player" parent="." instance=ExtResource("1_player")]

@@ -56,13 +56,13 @@ func pause_or_step() -> void:
 func resume_debug_run() -> void:
 	_debug_paused = false
 	_debug_steps = 0
-	process_mode = _running_process_mode
+	if not _reset_queued:
+		process_mode = _running_process_mode
 
 
 func _begin_debug_step() -> void:
-	if _debug_steps == 0:
+	if _debug_steps == 0 or _reset_queued:
 		return
-	_debug_steps -= 1
 	# physics_frame 在节点回调之前发出，deferred 在整批回调之后执行。
 	# 碰撞体留在物理空间，物理服务器仍按引擎原顺序结算。
 	process_mode = _running_process_mode
@@ -75,9 +75,12 @@ func _end_debug_step() -> void:
 
 
 func _physics_process(delta: float) -> void:
+	# 手动重置可能在 physics_frame 中取消本次推进，实际开始时才扣一步。
+	if _debug_paused:
+		_debug_steps -= 1
 	super._physics_process(delta)
 	if _player_defeated and get_hit_stop_remaining_ticks() == 0:
-		request_room_reset()
+		_queue_room_reset()
 
 
 func _on_enemy_hit_for_hit_stop(_damage: int, _direction: int, lethal: bool) -> void:
@@ -93,12 +96,20 @@ func _on_player_health_depleted() -> void:
 	_player_defeated = true
 	request_hit_stop(HitStopTable.Level.HEAVY)
 	if get_hit_stop_remaining_ticks() == 0:
-		request_room_reset()
+		_queue_room_reset()
 
 
-## 在当前物理结算完成后原地复位，也可从暂停状态请求。
+## 停止旧房间推进，在帧尾原地复位，也可从暂停状态请求。
 ## 同一批重复请求只执行一次，场景树的暂停状态由调用方持有。
 func request_room_reset() -> void:
+	if not is_inside_tree():
+		return
+	process_mode = PROCESS_MODE_DISABLED
+	_queue_room_reset()
+
+
+## 自动死亡重置只排队，最后一个冻结 tick 仍会采样输入。
+func _queue_room_reset() -> void:
 	if _reset_queued or not is_inside_tree():
 		return
 	_reset_queued = true
@@ -118,6 +129,8 @@ func _apply_room_reset() -> void:
 	_player.reset_for_room(_player_spawn.global_position)
 	$HitboxOverlay.refresh()
 	_reset_queued = false
+	if not _debug_paused:
+		process_mode = _running_process_mode
 
 
 func _ready() -> void:

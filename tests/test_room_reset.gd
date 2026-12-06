@@ -193,6 +193,43 @@ func test_paused_manual_request_cancels_a_half_finished_respawn() -> void:
 	assert_int(_room.hit_stop_table.medium_ticks).is_equal(7)
 
 
+func test_manual_reset_before_physics_skips_old_room_and_resumes_next_tick() -> void:
+	await get_tree().physics_frame
+	var enemy := _room.get_enemy()
+	_player.global_position = enemy.global_position
+	var combat := _room.get_node("RoomCombat") as RoomCombat
+	var polls := _input.polls
+	var hits := combat.get_contact_hit_count()
+	var frame := Engine.get_physics_frames()
+	_room.request_room_reset()
+	await _after_physics_tick()
+	assert_int(Engine.get_physics_frames()).is_equal(frame)
+	assert_int(_input.polls).is_equal(polls)
+	assert_int(combat.get_contact_hit_count()).is_equal(hits)
+	_assert_spawn_state()
+
+	await _probe.ticked
+	assert_int(Engine.get_physics_frames()).is_equal(frame + 1)
+	assert_int(_input.polls).is_equal(polls + 1)
+
+
+func test_manual_reset_preserves_a_debug_step_for_the_new_room() -> void:
+	_room.pause_or_step()
+	_room.pause_or_step()
+	await get_tree().physics_frame
+	var polls := _input.polls
+	_room.request_room_reset()
+	await _after_physics_tick()
+	assert_int(_input.polls).is_equal(polls)
+	_assert_spawn_state()
+
+	await _after_physics_tick()
+	assert_int(_input.polls).is_equal(polls + 1)
+	await _after_physics_tick()
+	assert_int(_input.polls).is_equal(polls + 1)
+	assert_bool(_room.is_debug_paused()).is_true()
+
+
 func test_last_step_resets_even_when_the_caller_repauses_in_that_tick() -> void:
 	await _probe.ticked
 	_room.hit_stop_table.heavy_ticks = 1

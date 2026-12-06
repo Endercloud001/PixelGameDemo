@@ -1,0 +1,23 @@
+{
+	"version": 1,
+	"contracts": [
+		{"id": "move_speed_common", "rarity": "common", "mark": {"id": "move_speed_up", "kind": "general", "effect": "player.max_speed", "amount": 0.08}, "negative_mark": {"id": "jump_velocity_down", "kind": "general", "effect": "player.jump_speed", "amount": -0.04}},
+		{"id": "move_speed_rare", "rarity": "rare", "mark": {"id": "move_speed_up", "kind": "general", "effect": "player.max_speed", "amount": 0.12}, "negative_mark": {"id": "jump_velocity_down", "kind": "general", "effect": "player.jump_speed", "amount": -0.05}},
+		{"id": "move_speed_epic", "rarity": "epic", "mark": {"id": "move_speed_up", "kind": "general", "effect": "player.max_speed", "amount": 0.16}, "negative_mark": {"id": "jump_velocity_down", "kind": "general", "effect": "player.jump_speed", "amount": -0.06}},
+		{"id": "jump_velocity_common", "rarity": "common", "mark": {"id": "jump_velocity_up", "kind": "general", "effect": "player.jump_speed", "amount": 0.04}, "negative_mark": {"id": "move_speed_down", "kind": "general", "effect": "player.max_speed", "amount": -0.04}},
+		{"id": "jump_velocity_rare", "rarity": "rare", "mark": {"id": "jump_velocity_up", "kind": "general", "effect": "player.jump_speed", "amount": 0.06}, "negative_mark": {"id": "move_speed_down", "kind": "general", "effect": "player.max_speed", "amount": -0.05}},
+		{"id": "jump_velocity_epic", "rarity": "epic", "mark": {"id": "jump_velocity_up", "kind": "general", "effect": "player.jump_speed", "amount": 0.08}, "negative_mark": {"id": "move_speed_down", "kind": "general", "effect": "player.max_speed", "amount": -0.06}},
+		{"id": "sword_gait_common", "rarity": "common", "mark": {"id": "sword_gait_up", "kind": "sword", "effect": "player.attack_move_speed", "amount": 0.15}, "negative_mark": null},
+		{"id": "sword_gait_rare", "rarity": "rare", "mark": {"id": "sword_gait_up", "kind": "sword", "effect": "player.attack_move_speed", "amount": 0.2}, "negative_mark": null},
+		{"id": "sword_gait_epic", "rarity": "epic", "mark": {"id": "sword_gait_up", "kind": "sword", "effect": "player.attack_move_speed", "amount": 0.25}, "negative_mark": null},
+		{"id": "float_fall_common", "rarity": "common", "mark": {"id": "fall_gravity_down", "kind": "general", "effect": "player.fall_gravity", "amount": -0.08}, "negative_mark": {"id": "move_speed_down", "kind": "general", "effect": "player.max_speed", "amount": -0.04}},
+		{"id": "float_fall_rare", "rarity": "rare", "mark": {"id": "fall_gravity_down", "kind": "general", "effect": "player.fall_gravity", "amount": -0.12}, "negative_mark": {"id": "move_speed_down", "kind": "general", "effect": "player.max_speed", "amount": -0.05}},
+		{"id": "float_fall_epic", "rarity": "epic", "mark": {"id": "fall_gravity_down", "kind": "general", "effect": "player.fall_gravity", "amount": -0.16}, "negative_mark": {"id": "move_speed_down", "kind": "general", "effect": "player.max_speed", "amount": -0.06}},
+		{"id": "jump_burst_common", "rarity": "common", "mark": {"id": "jump_velocity_up", "kind": "general", "effect": "player.jump_speed", "amount": 0.04}, "negative_mark": {"id": "fall_gravity_up", "kind": "general", "effect": "player.fall_gravity", "amount": 0.06}},
+		{"id": "jump_burst_rare", "rarity": "rare", "mark": {"id": "jump_velocity_up", "kind": "general", "effect": "player.jump_speed", "amount": 0.06}, "negative_mark": {"id": "fall_gravity_up", "kind": "general", "effect": "player.fall_gravity", "amount": 0.08}},
+		{"id": "jump_burst_epic", "rarity": "epic", "mark": {"id": "jump_velocity_up", "kind": "general", "effect": "player.jump_speed", "amount": 0.08}, "negative_mark": {"id": "fall_gravity_up", "kind": "general", "effect": "player.fall_gravity", "amount": 0.1}},
+		{"id": "coyote_grace_common", "rarity": "common", "mark": {"id": "coyote_window_up", "kind": "general", "effect": "player.coyote_window_ticks", "amount": 1}, "negative_mark": {"id": "jump_velocity_down", "kind": "general", "effect": "player.jump_speed", "amount": -0.04}},
+		{"id": "coyote_grace_rare", "rarity": "rare", "mark": {"id": "coyote_window_up", "kind": "general", "effect": "player.coyote_window_ticks", "amount": 2}, "negative_mark": {"id": "jump_velocity_down", "kind": "general", "effect": "player.jump_speed", "amount": -0.05}},
+		{"id": "coyote_grace_epic", "rarity": "epic", "mark": {"id": "coyote_window_up", "kind": "general", "effect": "player.coyote_window_ticks", "amount": 3}, "negative_mark": {"id": "jump_velocity_down", "kind": "general", "effect": "player.jump_speed", "amount": -0.06}}
+	]
+}

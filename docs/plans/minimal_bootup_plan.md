@@ -18,7 +18,22 @@
 - 步骤 1–3 已完成。
 - 步骤 4（需求访谈）已完成第 1–9 轮，全部【待定】项收敛，正式完成。
 - 步骤 5（首个 spec 与 tickets）已完成：spec 为 GitHub issue #1，20 张 tracer bullet ticket 为 #2–#21，全部带原生 blocked-by 依赖。仓库内快照见 `docs/specs_and_tickets/`。
-- 步骤 6 尚未开始。
+- 步骤 6 已完成。Windows 与 Android 真机可运行第一个垂直切片，20 张实施票已关闭。音频由切片规格明确延期，Web 导出为可选项。
+- 步骤 7 已完成本轮验收。用户逐项确认 Windows 试玩清单第 1–9 项，确认 Android 真机操作，并决定保留现有模块、按需重构。[验收工单 #1](https://github.com/Endercloud001/PixelGameDemo/issues/1) · [下一轮实施计划](vertical_slice_2_plan.md)
+
+### 启动计划验收记录
+
+| 步骤 | 核对结果 | 证据 |
+| --- | --- | --- |
+| 1 仓库初始化 | `main` 和 GitHub 仓库已建立并可用。当前仓库为公开，原案第 3 节「私有仓库」与实际配置有差异 | [GitHub 仓库](https://github.com/Endercloud001/PixelGameDemo) |
+| 2 Agent 工作流 | 工单、标签、ADR、术语表和可执行派发校验已落地；根指令采用当前精简版 | [协作指引](../agents/issue-tracker.md) · [派发约定](../agents/subagent-dispatch.md) · [PR #27](https://github.com/Endercloud001/PixelGameDemo/pull/27) |
+| 3 技术选型 | Godot 4.3 与 Compatibility 已在双端交付中验证 | [引擎 ADR](../ADRs/0001-engine-choice.md) |
+| 4 需求访谈 | 访谈结论已进入构想、术语表和首轮规格 | [访谈记录](../grilling/2026-12-04-grilling-session.md) · [项目构想](basic_idea.md) |
+| 5 切片规格与任务 | #1 下的 #2–#21 全部关闭 | [切片规格](../specs_and_tickets/vertical-slice-1.spec.md) · [实施票发布记录](https://github.com/Endercloud001/PixelGameDemo/pull/28#发布记录) |
+| 6 手感原型 | 单房间、参数热改、调试面板、双端构建及试玩已交付 | [PR #28 验证记录](https://github.com/Endercloud001/PixelGameDemo/pull/28#验证) |
+| 7 验证与收尾 | 主分支 191 项测试与 Windows 导出烟测通过，真机数据与审查结果已归档；用户批准保留原型 | [主分支 CI](https://github.com/Endercloud001/PixelGameDemo/actions/runs/47621655463) · [下一轮实施计划](vertical_slice_2_plan.md) |
+
+版本边界按 [切片规格](../specs_and_tickets/vertical-slice-1.spec.md#out-of-scope) 执行。Windows 84,368,016 字节及 Android 53,812,032 字节为官方模板对照值。原定 30 MB / 25 MB 目标仍有效，精简模板与「空项目 → 5 MB」实验继续在 ADR-0001 下跟踪。
 
 ## 1. 步骤总览
 

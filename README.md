@@ -4,7 +4,7 @@
 
 - 目标平台：Windows PC 与 Android / iOS 手机
 - 画风：可爱、温馨的像素风
-- 流畅优先。增加特效、粒子或弹道前，按[切片规格](docs/specs_and_tickets/vertical-slice-1.spec.md)核对目标设备帧率和包体预算。
+- 流畅优先。增加特效、粒子或弹道前，按[切片规格](docs/specs_and_tickets/vertical-slice-1.spec.md)核对目标设备帧率和包体口径（见 [ADR-0002](docs/ADRs/0002-package-size-metrics.md)）。
 - 技术栈：Godot 4.3 + GDScript，Compatibility 渲染器。选型和排除的技术见[引擎 ADR](docs/ADRs/0001-engine-choice.md)。
 
 ## 文档结构
@@ -83,7 +83,7 @@ Godot 不在 PATH 时用 `-Godot <Godot 可执行文件路径>` 指定。
 
 双击 `PixelGameDemo.exe` 进入垂直切片 2 的流程入口 `res://scenes/run/run.tscn`（地图 → 战斗 → 契约）；原单房间仍可用 `godot --path . res://scenes/rooms/room_01.tscn` 单独启动。PCK 内嵌在 EXE 中，旁置 `BUILD_INFO.txt` 供试玩前核对完整 Git SHA、UTC 构建时间、Godot 版本和平台。按 F2 可查看包内记录与判定框。预设见 `export_presets.cfg`。`addons/`、`tests/`、`reports/`、`docs/` 不进入产物，运行时 GDScript 随包导出，`build/` 已被忽略。
 
-实测（Godot 4.3.stable、官方默认模板、含 Player 运行时资源）：`84,255,856` 字节（约 80.4 MiB），超过垂直切片 30 MB 预算。原因见 ADR-0001：官方默认 export template 本身约 90 MB，压到预算需要自编译精简模板；本票只记录实测，不做模板裁剪。
+实测（Godot 4.3.stable、官方默认模板、含 Player 运行时资源）：`84,368,016` 字节（约 80.4 MiB）；Deflate 下载压缩约 31.2 MB。按 [ADR-0002](docs/ADRs/0002-package-size-metrics.md) 的分口径目标，原始产物 90 MB 门禁已通过；30 MB 是下载体积目标与模板裁剪成功后的 stretch，不再作为原始 EXE 的硬门禁。官方默认 export template 本身约 84.2 MB，压到 30 MB 需要自编译精简模板；本票只记录实测，不做模板裁剪。
 
 ### 手机触屏设置
 

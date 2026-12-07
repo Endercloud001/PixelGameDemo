@@ -7,11 +7,14 @@ extends Control
 ## 菜单点击不会变成战斗里的攻击按下沿。
 
 const ROOM_SCENE := preload("res://scenes/rooms/room_01.tscn")
-const PLAYABLE_TYPES: Array = [RouteGenerator.TYPE_COMBAT, RouteGenerator.TYPE_EVENT]
-const EVENT_HOLD_TICKS := 45
+const PLAYABLE_TYPES: Array = [
+	RouteGenerator.TYPE_COMBAT,
+	RouteGenerator.TYPE_SHOP,
+	RouteGenerator.TYPE_REST,
+	RouteGenerator.TYPE_EVENT,
+]
 ## 显示失败或结算后先忽略输入这么多 tick，避免触屏补发的模拟鼠标事件立刻触发重开。
 const RESTART_GRACE_TICKS := 30
-const EVENT_TEXT := "事件（占位）\n本轮不进入事件内容"
 const DEFEAT_TEXT := "战斗失败\n按任意键以同一种子重开"
 const SUMMARY_TITLE := "本轮试玩结束"
 const SUMMARY_MARKS_TITLE := "累计印记："
@@ -26,13 +29,14 @@ var _run_state: RunState
 var _room: BattleRoom
 var _offered: Array = []
 var _awaiting_contract := false
+var _awaiting_node_option := false
 var _awaiting_restart := false
 var _restart_grace_ticks := 0
-var _event_ticks_left := 0
 var _selection_accepted := false
 
 @onready var _route_view: RouteView = $RouteView
 @onready var _contract_view: ContractView = $ContractView
+@onready var _node_option_view: NodeOptionView = $NodeOptionView
 @onready var _room_slot: Node2D = $RoomSlot
 @onready var _message: CanvasLayer = $Message
 @onready var _message_label: Label = $Message/Label
@@ -43,6 +47,7 @@ func _ready() -> void:
 	_catalog = ContractDraft.load_catalog(ContractDraft.CATALOG_PATH)
 	_route_view.node_selected.connect(_on_node_selected)
 	_contract_view.contract_chosen.connect(_on_contract_chosen)
+	_node_option_view.option_submitted.connect(_on_node_option_submitted)
 	start_run(start_seed)
 
 
@@ -52,10 +57,11 @@ func start_run(seed_value: int) -> void:
 	_run_state = RunState.new(seed_value)
 	_offered = []
 	_awaiting_contract = false
+	_awaiting_node_option = false
 	_awaiting_restart = false
 	_restart_grace_ticks = 0
-	_event_ticks_left = 0
 	_contract_view.visible = false
+	_node_option_view.visible = false
 	_message.visible = false
 	_show_map()
 
@@ -93,6 +99,22 @@ func is_awaiting_contract() -> bool:
 	return _awaiting_contract
 
 
+func is_awaiting_node_option() -> bool:
+	return _awaiting_node_option
+
+
+func submit_node_option_primary() -> bool:
+	if not _awaiting_node_option:
+		return false
+	return _node_option_view.submit_primary() and not _awaiting_node_option
+
+
+func submit_node_option_leave() -> bool:
+	if not _awaiting_node_option:
+		return false
+	return _node_option_view.submit_leave() and not _awaiting_node_option
+
+
 func get_offered_contracts() -> Array:
 	return _offered.duplicate()
 
@@ -108,12 +130,6 @@ func get_message_text() -> String:
 func _physics_process(_delta: float) -> void:
 	if _restart_grace_ticks > 0:
 		_restart_grace_ticks -= 1
-	if _event_ticks_left <= 0:
-		return
-	_event_ticks_left -= 1
-	if _event_ticks_left == 0:
-		_message.visible = false
-		_show_map()
 
 
 func _input(event: InputEvent) -> void:
@@ -126,7 +142,7 @@ func _input(event: InputEvent) -> void:
 func _on_node_selected(floor_index: int, node_index: int) -> void:
 	var type: String = RouteGenerator.node_at(_route, floor_index, node_index).get("type", "")
 	if not PLAYABLE_TYPES.has(type) or not _run_state.advance_to(floor_index, node_index):
-		if not _run_state.is_battle_in_progress() and not _awaiting_contract:
+		if not _run_state.is_battle_in_progress() and not _awaiting_contract and not _awaiting_node_option:
 			_show_map()
 		return
 	_selection_accepted = true
@@ -134,8 +150,33 @@ func _on_node_selected(floor_index: int, node_index: int) -> void:
 	if type == RouteGenerator.TYPE_COMBAT:
 		_enter_battle()
 	else:
-		_show_message(EVENT_TEXT)
-		_event_ticks_left = EVENT_HOLD_TICKS
+		_enter_node_option(type)
+
+
+func _enter_node_option(node_type: String) -> void:
+	if not _run_state.begin_node_option():
+		_show_map()
+		return
+	_awaiting_node_option = true
+	_node_option_view.show_option(node_type, _run_state)
+
+
+func _on_node_option_submitted(action: String) -> void:
+	if not _awaiting_node_option:
+		return
+	var accepted := false
+	match action:
+		NodeOptionView.ACTION_BUY:
+			accepted = _run_state.commit_shop_purchase()
+		NodeOptionView.ACTION_HEAL:
+			accepted = _run_state.commit_rest_heal()
+		NodeOptionView.ACTION_LEAVE:
+			accepted = _run_state.commit_node_leave()
+	if not accepted:
+		return
+	_awaiting_node_option = false
+	_node_option_view.visible = false
+	_show_map()
 
 
 func _enter_battle() -> void:

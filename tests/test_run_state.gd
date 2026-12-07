@@ -401,3 +401,86 @@ func test_changed_fires_once_per_accepted_state_change() -> void:
 
 	state.apply_pity_update(150)
 	assert_int(changes[0]).is_equal(6)
+
+
+func test_shop_purchase_deducts_currency_once_and_unlocks_advance() -> void:
+	var state := _state_at_node(0, 0, 12)
+	var changes := [0]
+	state.changed.connect(func() -> void: changes[0] += 1)
+
+	assert_bool(state.begin_node_option()).is_true()
+	assert_bool(state.is_node_option_pending()).is_true()
+	assert_int(changes[0]).is_equal(1)
+
+	assert_bool(state.advance_to(0, 1)).is_false()
+	state.begin_battle()
+	assert_bool(state.is_battle_in_progress()).is_false()
+	assert_int(changes[0]).is_equal(1)
+
+	assert_bool(state.commit_shop_purchase()).is_true()
+	assert_int(state.currency).is_equal(RunState.INITIAL_CURRENCY - RunState.SHOP_PLACEHOLDER_PRICE)
+	assert_bool(state.is_node_option_pending()).is_false()
+	assert_int(changes[0]).is_equal(2)
+
+	assert_bool(state.commit_shop_purchase()).is_false()
+	assert_bool(state.commit_node_leave()).is_false()
+	assert_bool(state.begin_node_option()).is_false()
+	assert_int(state.currency).is_equal(RunState.INITIAL_CURRENCY - RunState.SHOP_PLACEHOLDER_PRICE)
+	assert_int(changes[0]).is_equal(2)
+
+	assert_bool(state.advance_to(0, 1)).is_true()
+
+
+func test_shop_purchase_rejects_when_currency_is_insufficient() -> void:
+	var state := _state_at_node(0, 0, 13)
+	state.currency = RunState.SHOP_PLACEHOLDER_PRICE - 1
+	assert_bool(state.begin_node_option()).is_true()
+	var changes := [0]
+	state.changed.connect(func() -> void: changes[0] += 1)
+
+	assert_bool(state.commit_shop_purchase()).is_false()
+	assert_int(state.currency).is_equal(RunState.SHOP_PLACEHOLDER_PRICE - 1)
+	assert_bool(state.is_node_option_pending()).is_true()
+	assert_int(changes[0]).is_equal(0)
+
+	assert_bool(state.commit_node_leave()).is_true()
+	assert_bool(state.is_node_option_pending()).is_false()
+	assert_int(state.currency).is_equal(RunState.SHOP_PLACEHOLDER_PRICE - 1)
+	assert_int(changes[0]).is_equal(1)
+
+
+func test_rest_heal_recovers_ceil_thirty_percent_and_rejects_full_health() -> void:
+	var state := _state_at_node(0, 0, 14)
+	assert_bool(state.begin_node_option()).is_true()
+	assert_bool(state.commit_rest_heal()).is_false()
+	assert_int(state.health).is_equal(RunState.INITIAL_HEALTH)
+	assert_bool(state.is_node_option_pending()).is_true()
+	assert_bool(state.commit_node_leave()).is_true()
+
+	assert_bool(state.advance_to(0, 1)).is_true()
+	state.health = 1
+	assert_bool(state.begin_node_option()).is_true()
+	assert_bool(state.commit_rest_heal()).is_true()
+	assert_int(state.health).is_equal(2)
+	assert_bool(state.is_node_option_pending()).is_false()
+	assert_bool(state.commit_rest_heal()).is_false()
+	assert_int(state.health).is_equal(2)
+
+	assert_bool(state.advance_to(0, 2)).is_true()
+	state.health = 2
+	assert_bool(state.begin_node_option()).is_true()
+	assert_bool(state.commit_rest_heal()).is_true()
+	assert_int(state.health).is_equal(RunState.INITIAL_HEALTH)
+
+
+func test_snapshot_round_trip_preserves_node_option_lock() -> void:
+	var state := _state_at_node(0, 0, 15)
+	assert_bool(state.begin_node_option()).is_true()
+
+	var restored := RunState.from_snapshot(state.snapshot())
+	assert_bool(restored.is_node_option_pending()).is_true()
+	assert_bool(restored.advance_to(0, 1)).is_false()
+	assert_bool(restored.commit_node_leave()).is_true()
+	assert_bool(restored.is_node_option_pending()).is_false()
+	assert_bool(restored.begin_node_option()).is_false()
+	assert_bool(restored.advance_to(0, 1)).is_true()

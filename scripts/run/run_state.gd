@@ -15,6 +15,10 @@ const INITIAL_HEALTH := 3
 const INITIAL_CURRENCY := 99
 ## 普通战斗胜利后一次性发放的局内货币。
 const COMBAT_CURRENCY_REWARD := 12
+## 商店占位购买项价格。
+const SHOP_PLACEHOLDER_PRICE := 25
+## 休息处恢复最大生命的比例（向上取整）。
+const REST_HEAL_RATIO := 0.3
 ## 怜悯偏移以万分比存储，初始为 -500（见任务 2B 的抽取出率表）。
 const INITIAL_PITY_OFFSET_PERMILLE := -500
 
@@ -36,6 +40,8 @@ var pity_offset_permille: int = INITIAL_PITY_OFFSET_PERMILLE
 var _battle_in_progress: bool = false
 var _reward_pending: bool = false
 var _battle_consumed: bool = false
+var _node_option_pending: bool = false
+var _option_consumed: bool = false
 
 
 func _init(run_seed: int = 0) -> void:
@@ -55,6 +61,8 @@ func reset(run_seed: int) -> void:
 	_battle_in_progress = false
 	_reward_pending = false
 	_battle_consumed = false
+	_node_option_pending = false
+	_option_consumed = false
 	changed.emit()
 
 
@@ -69,7 +77,7 @@ func current_position() -> Dictionary:
 ## 未开局只能进入 (0, 0)；同层只能 node_index + 1；跨层只能在当前层第 8 节点后进入下一层第 1 节点。
 ## 拒绝时返回 false 且不改任何字段。
 func advance_to(next_floor: int, next_node: int) -> bool:
-	if _battle_in_progress or _reward_pending:
+	if _battle_in_progress or _reward_pending or _node_option_pending:
 		return false
 	if next_floor < 0 or next_floor >= RouteGenerator.FLOOR_COUNT:
 		return false
@@ -87,13 +95,14 @@ func advance_to(next_floor: int, next_node: int) -> bool:
 	floor_index = next_floor
 	node_index = next_node
 	_battle_consumed = false
+	_option_consumed = false
 	changed.emit()
 	return true
 
 
 ## 标记当前节点的战斗开始。每个节点仅接受一次，直到推进到下一节点或重置一局。
 func begin_battle() -> void:
-	if floor_index < 0 or _battle_in_progress or _reward_pending or _battle_consumed:
+	if floor_index < 0 or _battle_in_progress or _reward_pending or _battle_consumed or _node_option_pending:
 		return
 	_battle_in_progress = true
 	_battle_consumed = true
@@ -156,6 +165,59 @@ func apply_pity_update(new_offset_permille: int) -> void:
 	changed.emit()
 
 
+## 标记当前非战斗节点进入选项阶段。每个节点仅接受一次，直到推进到下一节点或重置一局。
+func begin_node_option() -> bool:
+	if floor_index < 0 or _battle_in_progress or _reward_pending or _node_option_pending or _option_consumed:
+		return false
+	_node_option_pending = true
+	_option_consumed = true
+	changed.emit()
+	return true
+
+
+## 当前是否处于非战斗节点选项阶段。
+func is_node_option_pending() -> bool:
+	return _node_option_pending
+
+
+## 休息处单次恢复量：最大生命的 30% 向上取整。
+static func rest_heal_amount(max_health: int = INITIAL_HEALTH) -> int:
+	return maxi(0, ceili(float(max_health) * REST_HEAL_RATIO))
+
+
+## 提交商店占位购买：余额足够时扣费并解除选项阶段锁；余额不足或非选项阶段返回 false。
+func commit_shop_purchase(price: int = SHOP_PLACEHOLDER_PRICE) -> bool:
+	if not _node_option_pending or _battle_in_progress or _reward_pending:
+		return false
+	if price <= 0 or currency < price:
+		return false
+	currency -= price
+	_node_option_pending = false
+	changed.emit()
+	return true
+
+
+## 提交休息处恢复：缺血时恢复 30% 最大生命（向上取整并截断到最大生命）并解除锁；满血返回 false。
+func commit_rest_heal() -> bool:
+	if not _node_option_pending or _battle_in_progress or _reward_pending:
+		return false
+	if health >= INITIAL_HEALTH:
+		return false
+	health = mini(INITIAL_HEALTH, health + rest_heal_amount(INITIAL_HEALTH))
+	_node_option_pending = false
+	changed.emit()
+	return true
+
+
+## 提交离开非战斗节点：解除选项阶段锁。
+func commit_node_leave() -> bool:
+	if not _node_option_pending or _battle_in_progress or _reward_pending:
+		return false
+	_node_option_pending = false
+	changed.emit()
+	return true
+
+
 ## 可序列化的完整状态。selected_marks 深拷贝，修改返回值不会影响本对象。
 ##
 ## 战斗中的瞬时标记也一并写入，保证任意时刻重建后行为一致。
@@ -172,6 +234,8 @@ func snapshot() -> Dictionary:
 		"battle_in_progress": _battle_in_progress,
 		"reward_pending": _reward_pending,
 		"battle_consumed": _battle_consumed,
+		"node_option_pending": _node_option_pending,
+		"option_consumed": _option_consumed,
 	}
 
 
@@ -196,5 +260,9 @@ static func from_snapshot(data: Dictionary) -> RunState:
 	state._reward_pending = bool(data.get("reward_pending", false))
 	state._battle_consumed = bool(
 		data.get("battle_consumed", state._battle_in_progress or state._reward_pending)
+	)
+	state._node_option_pending = bool(data.get("node_option_pending", false))
+	state._option_consumed = bool(
+		data.get("option_consumed", state._node_option_pending)
 	)
 	return state

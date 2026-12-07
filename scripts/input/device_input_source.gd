@@ -54,6 +54,7 @@ func poll(_tick: int) -> ActionState:
 	state.jump_pressed = (state.jump_held and not jump_was_held) or (_touch_jump_pressed and not device_jump_held)
 	_jump_was_held = state.jump_held
 	var attack_held := device_attack_held or _touch_attack_held
+	state.attack_held = attack_held
 	state.attack_pressed = (attack_held and not attack_was_held) or (_touch_attack_pressed and not device_attack_held)
 	_attack_was_held = attack_held
 	_touch_state_cleared = false

@@ -8,6 +8,8 @@ var move_axis: float = 0.0:
 var jump_pressed: bool = false
 var jump_held: bool = false
 var attack_pressed: bool = false
+## 攻击键当前是否按住。近战只消费按下沿；D5 弓原型用按住时长区分轻点与蓄力。
+var attack_held: bool = false
 
 
 static func of_axis(axis: float) -> ActionState:

@@ -178,7 +178,14 @@ var _parameters_bound := false
 
 var facing: int = 1
 
+## D5 弓原型用的临时开关：关闭近战挥砍，攻击输入只由原型控制器消费。
+## 默认 true，主线近战行为不变。
+@export var melee_enabled := true
+## D5 弓原型用的临时移速倍率（蓄力减速）。默认 1.0，不影响主线。
+var move_speed_scale := 1.0
+
 var _input_source: InputSource
+var _last_actions: ActionState
 var _coyote: CoyoteTimer
 var _input_buffer: InputBuffer
 var _slash: LongswordSlash
@@ -261,6 +268,12 @@ func set_input_source(source: InputSource) -> void:
 
 func get_input_source() -> InputSource:
 	return _input_source
+
+
+## 最近一次物理 tick 采样的动作状态；D5 弓原型在 Player 之后读取，
+## 避免与 Player 重复 poll 而丢失按下沿。
+func get_last_actions() -> ActionState:
+	return _last_actions
 
 
 func reset_for_room(spawn_position: Vector2) -> void:
@@ -486,6 +499,7 @@ func is_attack_target_resolved(target: Variant) -> bool:
 func _physics_process(delta: float) -> void:
 	var tick := _tick
 	var actions := _input_source.poll(tick)
+	_last_actions = actions
 	_tick += 1
 	_tick_status_timers()
 
@@ -526,6 +540,9 @@ func _physics_process(delta: float) -> void:
 ## 后摇结束后的首帧开始下一剑。预存窗口（6 tick）短于后摇（8 帧），因此
 ## 早后摇的按下不能等到后摇结束才取，否则会被窗口丢掉。
 func _update_slash(tick: int) -> void:
+	# D5 弓原型关闭近战时，攻击输入完全留给原型控制器，不启动也不推进挥砍。
+	if not melee_enabled:
+		return
 	# 硬直期间只推进已经挥出的剑，不接受新的攻击输入；按下仍留在预存里。
 	if _hitstun_ticks > 0:
 		if not _slash.is_idle():
@@ -600,7 +617,8 @@ func _update_facing(axis: float) -> void:
 
 
 func _update_horizontal(axis: float, delta: float) -> void:
-	var speed_cap := _effective_max_speed if _slash.is_idle() else _effective_attack_move_speed
+	var speed_cap := (_effective_max_speed if _slash.is_idle() else _effective_attack_move_speed) \
+		* move_speed_scale
 	var grounded := is_grounded()
 	var accel := acceleration if grounded else air_acceleration
 	var decel := deceleration if grounded else air_deceleration

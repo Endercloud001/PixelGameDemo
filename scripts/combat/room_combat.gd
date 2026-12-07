@@ -22,7 +22,7 @@ signal enemy_hit_at(damage: int, world_point: Vector2)
 @export var player_path: NodePath
 
 var _player: Player
-var _enemy: Enemy
+var _enemies: Array[Enemy] = []
 var _contact_hit_count: int = 0
 var _hit_count: int = 0
 
@@ -32,9 +32,20 @@ func _ready() -> void:
 
 
 ## 敌人由房间从刷怪点实例化，因此在我方 _ready 之后才注入。
-func setup(player: Player, enemy: Enemy) -> void:
+## 兼容旧的单怪注入：既接受 Array[Enemy]，也接受单个 Enemy。
+func setup(player: Player, enemies: Variant) -> void:
 	_player = player
-	_enemy = enemy
+	_enemies.clear()
+	if enemies is Array:
+		for entry: Variant in enemies:
+			if entry is Enemy:
+				_enemies.append(entry as Enemy)
+	elif enemies is Enemy:
+		_enemies.append(enemies as Enemy)
+
+
+func set_enemies(enemies: Array) -> void:
+	setup(_player, enemies)
 
 
 func get_contact_hit_count() -> int:
@@ -52,46 +63,60 @@ func _physics_process(_delta: float) -> void:
 
 	if _player == null or not is_instance_valid(_player):
 		return
-	if _enemy == null or not is_instance_valid(_enemy):
+	_prune_enemies()
+	if _enemies.is_empty():
 		return
 
-	# 先判断玩家攻击；致死会在 Enemy 内立即切换死亡状态。
-	_settle_player_attack()
-	if _enemy == null or not is_instance_valid(_enemy):
-		return
+	# 先判断玩家攻击；同一剑对每只敌人最多结算一次，可同时劈中多个目标。
+	for enemy in _enemies.duplicate():
+		if is_instance_valid(enemy):
+			_settle_player_attack(enemy)
 
-	if not _enemy.can_contact_attack():
-		return
-	if not HitboxResolver.overlaps(_player.get_hurt_box(), _enemy.get_contact_box()):
-		return
-	_settle_damage(_player, _enemy)
+	# 再结算接触伤害；玩家无敌会拒绝后续敌人，同一 tick 最多掉一次血。
+	for enemy in _enemies.duplicate():
+		if not is_instance_valid(enemy):
+			continue
+		if not enemy.can_contact_attack():
+			continue
+		if not HitboxResolver.overlaps(_player.get_hurt_box(), enemy.get_contact_box()):
+			continue
+		if _settle_damage(_player, enemy):
+			return
+
+
+func _prune_enemies() -> void:
+	var alive: Array[Enemy] = []
+	for enemy in _enemies:
+		if is_instance_valid(enemy):
+			alive.append(enemy)
+	_enemies = alive
 
 
 ## 玩家攻击的唯一结算路径。返回本次是否真的造成了伤害。
 ##
 ## 沿用 LongswordSlash 的「每剑已结算目标集合」：同一剑对同一敌人只登记一次，
 ## 因此有效帧内持续重叠 5 帧也只会扣 1 点、只发 1 次事件。
-func _settle_player_attack() -> bool:
+func _settle_player_attack(enemy: Enemy) -> bool:
 	if not _player.has_attack_box():
 		return false
-	if not _enemy.is_targetable():
+	if not enemy.is_targetable():
 		return false
-	if _player.is_attack_target_resolved(_enemy):
+	if _player.is_attack_target_resolved(enemy):
 		return false
-	if not HitboxResolver.overlaps(_player.get_attack_box(), _enemy.get_hurt_box()):
+	if not HitboxResolver.overlaps(_player.get_attack_box(), enemy.get_hurt_box()):
 		return false
 
 	var damage := _player.get_attack_damage()
 	if _player.roll_crit():
 		damage = maxi(1, roundi(float(damage) * Player.CRIT_DAMAGE_MULTIPLIER))
-	if not _enemy.take_damage(damage, _player.get_visual_anchor()):
+	if not enemy.take_damage(damage, _player.get_visual_anchor()):
 		return false
 
-	_player.register_attack_target(_enemy)
+	_player.register_attack_target(enemy)
 	_hit_count += 1
-	var lethal := not _enemy.is_targetable()
-	var world_point := _enemy.get_visual_anchor()
-	enemy_hit.emit(damage, _enemy.get_knockback_direction(), lethal)
+	var lethal := not enemy.is_targetable()
+	var world_point := enemy.get_visual_anchor()
+	enemy_hit.emit(damage, enemy.get_knockback_direction(), lethal)
 	enemy_hit_at.emit(damage, world_point)
 	return true
 

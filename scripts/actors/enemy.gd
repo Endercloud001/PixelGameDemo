@@ -38,12 +38,72 @@ const DEFAULT_HITSTUN_TICKS := 5
 const DEFAULT_KNOCKBACK_SPEED := 160.0
 const DEFAULT_DEATH_FADE_TICKS := 18
 
+# 首层敌人原型（#45）。追踪虫复用默认追击；其余三种在同一 enemy.tscn 上分派。
+const KIND_CHASER := "chaser"
+const KIND_PLANT := "plant"
+const KIND_ELITE := "elite"
+const KIND_CHIMERA_BOSS := "chimera_boss"
+const ENEMY_KINDS: Array[String] = [
+	KIND_CHASER,
+	KIND_PLANT,
+	KIND_ELITE,
+	KIND_CHIMERA_BOSS,
+]
+
+const BEHAVIOR_CHASE := "chase"
+const BEHAVIOR_WINDUP := "windup"
+const BEHAVIOR_CHARGE := "charge"
+const BEHAVIOR_STUN := "stun"
+
+# 地面远程植物：保持距离、前摇预警后发射慢速水平弹体。
+const PLANT_WINDUP_TICKS := 24
+const PLANT_OPENING_COOLDOWN_TICKS := 30
+const PLANT_FIRE_COOLDOWN_TICKS := 90
+const PLANT_STAND_MIN_DISTANCE := 120.0
+const PLANT_STAND_MAX_DISTANCE := 220.0
+const PLANT_PROJECTILE_SPEED := 90.0
+const PLANT_PROJECTILE_DAMAGE := 10
+const PLANT_PROJECTILE_SIZE := Vector2(10.0, 6.0)
+
+# 首层精英：蓄力预警 → 高速直线冲撞 → 撞墙/终点停顿暴露窗口。
+const ELITE_OPENING_COOLDOWN_TICKS := 60
+const ELITE_WINDUP_TICKS := 30
+const ELITE_CHARGE_SPEED := 200.0
+const ELITE_CHARGE_MAX_TICKS := 180
+const ELITE_STUN_TICKS := 45
+const ELITE_CHARGE_COOLDOWN_TICKS := 75
+
+# 首层嵌合体 Boss：全时段可受击，吐弹与重击冲撞组合，半血二阶段更紧凑。
+const BOSS_OPENING_COOLDOWN_TICKS := 70
+const BOSS_OPENING_VOLLEY_COOLDOWN_TICKS := 20
+const BOSS_WINDUP_TICKS := 40
+const BOSS_PHASE2_WINDUP_TICKS := 22
+const BOSS_CHARGE_SPEED := 190.0
+const BOSS_CHARGE_MAX_TICKS := 180
+const BOSS_STUN_TICKS := 55
+const BOSS_CHARGE_COOLDOWN_TICKS := 120
+const BOSS_PHASE2_CHARGE_COOLDOWN_TICKS := 70
+const BOSS_VOLLEY_WINDUP_TICKS := 24
+const BOSS_PHASE2_VOLLEY_WINDUP_TICKS := 14
+const BOSS_VOLLEY_COOLDOWN_TICKS := 110
+const BOSS_PHASE2_VOLLEY_COOLDOWN_TICKS := 55
+const BOSS_PHASE2_COOLDOWN_FLOOR := 12
+const BOSS_PROJECTILE_SPEED := 100.0
+const BOSS_PROJECTILE_DAMAGE := 10
+const BOSS_PROJECTILE_SIZE := Vector2(10.0, 6.0)
+
+const SHADER_TELEGRAPH := "telegraph"
+
 const SHADER_FLASH := "flash"
 const SHADER_GRAYSCALE := "grayscale"
 const SHADER_ALPHA := "alpha"
 
 ## 生命变化供后续 HUD 或表现层订阅；本票只发出，不消费。
 signal health_changed(current_health: int, max_health: int)
+## 远程原型请求房间从敌方弹道池取一枚弹体；origin 为世界坐标，velocity 为像素/秒。
+signal projectile_requested(origin: Vector2, velocity: Vector2, damage: int, size: Vector2)
+## 嵌合体 Boss 在半血阈值跨过时发一次，供后续表现层使用。
+signal phase_changed(phase_two: bool)
 
 ## 独立敌人淡出后自行释放。房间可接管此终点，卸下敌人并安排下一次出生。
 var on_death_fade_finished: Callable = queue_free
@@ -136,6 +196,15 @@ var _last_knockback_direction: int = 0
 var _dying: bool = false
 var _death_elapsed_ticks: int = 0
 var _visual_material: ShaderMaterial
+var _kind: String = KIND_CHASER
+var _behavior_state: String = BEHAVIOR_CHASE
+var _state_ticks: int = 0
+var _action_cooldown: int = 0
+var _volley_cooldown: int = 0
+var _volley_windup_ticks: int = 0
+var _volley_serial: int = 0
+var _charge_direction: int = 0
+var _phase_two: bool = false
 
 @onready var _visual: Node2D = $Visual
 
@@ -149,11 +218,22 @@ func _ready() -> void:
 	if shared_material != null:
 		_visual_material = shared_material.duplicate() as ShaderMaterial
 		_visual.material = _visual_material
+	_apply_kind_visual()
 	_apply_facing()
 	_apply_visual_state()
 
 
+## 重置到对象池默认的追击虫形态；训练房与首层追击虫都走这一条路径。
 func reset_for_spawn() -> void:
+	_kind = KIND_CHASER
+	_behavior_state = BEHAVIOR_CHASE
+	_state_ticks = 0
+	_action_cooldown = 0
+	_volley_cooldown = 0
+	_volley_windup_ticks = 0
+	_volley_serial = 0
+	_charge_direction = 0
+	_phase_two = false
 	_health = maxi(max_health, 0)
 	_facing = -1
 	velocity = Vector2.ZERO
@@ -164,9 +244,67 @@ func reset_for_spawn() -> void:
 	_last_knockback_direction = 0
 	_dying = false
 	_death_elapsed_ticks = 0
+	_apply_kind_visual()
 	_apply_facing()
 	_update_visual_anchor()
 	_apply_visual_state()
+
+
+## 从对象池取出后按波次配置切换原型；不改写共享参数表里的生命/伤害。
+func set_kind(kind: String) -> void:
+	if not ENEMY_KINDS.has(kind):
+		kind = KIND_CHASER
+	_kind = kind
+	_behavior_state = BEHAVIOR_CHASE
+	_state_ticks = 0
+	_volley_windup_ticks = 0
+	_volley_serial = 0
+	_volley_cooldown = 0
+	_action_cooldown = 0
+	_charge_direction = 0
+	_phase_two = false
+	velocity.x = 0.0
+	match _kind:
+		KIND_PLANT:
+			_action_cooldown = PLANT_OPENING_COOLDOWN_TICKS
+		KIND_ELITE:
+			_action_cooldown = ELITE_OPENING_COOLDOWN_TICKS
+		KIND_CHIMERA_BOSS:
+			_action_cooldown = BOSS_OPENING_COOLDOWN_TICKS
+			_volley_cooldown = BOSS_OPENING_VOLLEY_COOLDOWN_TICKS
+	_apply_kind_visual()
+	_apply_visual_state()
+
+
+func get_kind() -> String:
+	return _kind
+
+
+func get_behavior_state() -> String:
+	return _behavior_state
+
+
+## 前摇预警是否正在表现：蓄力或吐弹预警都算。
+func is_telegraphing() -> bool:
+	if _dying:
+		return false
+	return _behavior_state == BEHAVIOR_WINDUP or _volley_windup_ticks > 0
+
+
+func is_charging() -> bool:
+	return _behavior_state == BEHAVIOR_CHARGE
+
+
+func is_stunned() -> bool:
+	return _behavior_state == BEHAVIOR_STUN
+
+
+func is_phase_two() -> bool:
+	return _phase_two
+
+
+func get_visual_telegraph() -> float:
+	return _shader_parameter(SHADER_TELEGRAPH, 0.0)
 
 
 func set_target(target: Node2D) -> void:
@@ -348,10 +486,11 @@ func _physics_process(delta: float) -> void:
 		_update_hitstun(delta)
 		_hitstun_ticks -= 1
 	else:
-		_update_chase()
+		_update_behavior()
 		_apply_gravity(delta)
 		move_and_slide()
 		_clamp_after_move()
+		_post_behavior_move()
 
 	_update_visual_anchor()
 	_apply_visual_state()
@@ -382,7 +521,337 @@ func _update_chase() -> void:
 		velocity.x = 0.0
 
 
-## 硬直期间的位移只由击退决定：不追击、不主动转向，重力照常作用。
+## 按原型分派行为。追踪虫仍走原有追击，其余原型只替换水平意图与计时。
+##
+## 入口先撤销追击约束：只有真正执行追击移动的分支才重新置位
+## `_moving_toward_target`，否则预警/冲撞/暴露会被停止距离卡在 24 px 外。
+func _update_behavior() -> void:
+	_moving_toward_target = false
+	match _kind:
+		KIND_PLANT:
+			_update_plant_behavior()
+		KIND_ELITE:
+			_update_elite_behavior()
+		KIND_CHIMERA_BOSS:
+			_update_boss_behavior()
+		_:
+			_update_chase()
+
+
+func _has_target() -> bool:
+	return _target != null and is_instance_valid(_target)
+
+
+func _face_target() -> void:
+	if not _has_target():
+		return
+	var direction := signf(_target_x() - global_position.x)
+	if is_zero_approx(direction):
+		return
+	_facing = 1 if direction > 0.0 else -1
+	_apply_facing()
+
+
+## 植物保持中距离驻扎：太近后退，太远缓慢靠近，否则原地。
+func _update_plant_positioning() -> void:
+	velocity.x = 0.0
+	_moving_toward_target = false
+	if not _has_target():
+		return
+	var delta_x := _target_x() - global_position.x
+	var distance := absf(delta_x)
+	if is_zero_approx(delta_x):
+		return
+	var direction := 1.0 if delta_x > 0.0 else -1.0
+	if distance < PLANT_STAND_MIN_DISTANCE:
+		velocity.x = -direction * move_speed
+	elif distance > PLANT_STAND_MAX_DISTANCE:
+		velocity.x = direction * move_speed * 0.5
+
+
+func _update_plant_behavior() -> void:
+	_face_target()
+	if _behavior_state == BEHAVIOR_WINDUP:
+		velocity.x = 0.0
+		_state_ticks -= 1
+		if _state_ticks <= 0:
+			_fire_projectile_at_target(
+				PLANT_PROJECTILE_SPEED, PLANT_PROJECTILE_DAMAGE, PLANT_PROJECTILE_SIZE
+			)
+			_behavior_state = BEHAVIOR_CHASE
+			_state_ticks = 0
+			_action_cooldown = PLANT_FIRE_COOLDOWN_TICKS
+		return
+
+	_behavior_state = BEHAVIOR_CHASE
+	if _action_cooldown > 0:
+		_action_cooldown -= 1
+	elif _has_target():
+		_behavior_state = BEHAVIOR_WINDUP
+		_state_ticks = PLANT_WINDUP_TICKS
+		velocity.x = 0.0
+		return
+	_update_plant_positioning()
+
+
+func _fire_projectile_at_target(speed: float, damage: int, size: Vector2) -> void:
+	if not _has_target():
+		return
+	var direction := signf(_target_x() - global_position.x)
+	if is_zero_approx(direction):
+		direction = float(_facing)
+	var origin := get_visual_anchor() + Vector2(direction * 12.0, -2.0)
+	projectile_requested.emit(origin, Vector2(direction * speed, 0.0), damage, size)
+
+
+func _update_elite_behavior() -> void:
+	match _behavior_state:
+		BEHAVIOR_WINDUP:
+			_advance_charge_windup(ELITE_CHARGE_MAX_TICKS, ELITE_CHARGE_SPEED)
+		BEHAVIOR_CHARGE:
+			_advance_charge(ELITE_CHARGE_SPEED, ELITE_STUN_TICKS)
+		BEHAVIOR_STUN:
+			_advance_stun(ELITE_CHARGE_COOLDOWN_TICKS)
+		_:
+			_behavior_state = BEHAVIOR_CHASE
+			_update_chase()
+			if _action_cooldown > 0:
+				_action_cooldown -= 1
+			elif _has_target():
+				_enter_charge_windup(ELITE_WINDUP_TICKS)
+
+
+func _update_boss_behavior() -> void:
+	_update_boss_phase()
+	match _behavior_state:
+		BEHAVIOR_WINDUP:
+			_advance_charge_windup(BOSS_CHARGE_MAX_TICKS, BOSS_CHARGE_SPEED)
+		BEHAVIOR_CHARGE:
+			_advance_charge(BOSS_CHARGE_SPEED, BOSS_STUN_TICKS)
+		BEHAVIOR_STUN:
+			_advance_stun(
+				BOSS_PHASE2_CHARGE_COOLDOWN_TICKS if _phase_two else BOSS_CHARGE_COOLDOWN_TICKS,
+				BOSS_PHASE2_VOLLEY_COOLDOWN_TICKS if _phase_two else BOSS_VOLLEY_COOLDOWN_TICKS
+			)
+		_:
+			_update_boss_chase()
+
+
+func _update_boss_chase() -> void:
+	_behavior_state = BEHAVIOR_CHASE
+	_update_chase()
+	if _volley_windup_ticks > 0:
+		_moving_toward_target = false
+		velocity.x = 0.0
+		_volley_windup_ticks -= 1
+		if _volley_windup_ticks <= 0:
+			_fire_volley()
+			_volley_cooldown = (
+				BOSS_PHASE2_VOLLEY_COOLDOWN_TICKS if _phase_two else BOSS_VOLLEY_COOLDOWN_TICKS
+			)
+		return
+	if _volley_cooldown > 0:
+		_volley_cooldown -= 1
+	else:
+		_volley_windup_ticks = (
+			BOSS_PHASE2_VOLLEY_WINDUP_TICKS if _phase_two else BOSS_VOLLEY_WINDUP_TICKS
+		)
+		_moving_toward_target = false
+		velocity.x = 0.0
+		return
+	if _action_cooldown > 0:
+		_action_cooldown -= 1
+	elif _has_target():
+		_enter_charge_windup(
+			BOSS_PHASE2_WINDUP_TICKS if _phase_two else BOSS_WINDUP_TICKS
+		)
+
+
+## 精英与 Boss 共用的原地预警入口：清零追击约束并朝向目标。
+func _enter_charge_windup(ticks: int) -> void:
+	_behavior_state = BEHAVIOR_WINDUP
+	_state_ticks = ticks
+	_moving_toward_target = false
+	velocity.x = 0.0
+	_face_target()
+
+
+## 共享的蓄力状态推进；结束后转入冲撞，速度当帧生效。
+func _advance_charge_windup(charge_ticks: int, charge_speed: float) -> void:
+	_moving_toward_target = false
+	velocity.x = 0.0
+	_face_target()
+	_state_ticks -= 1
+	if _state_ticks > 0:
+		return
+	_behavior_state = BEHAVIOR_CHARGE
+	_charge_direction = _facing
+	_state_ticks = charge_ticks
+	velocity.x = float(_charge_direction) * charge_speed
+
+
+## 共享的冲撞状态推进；撞墙由 `_post_behavior_move()` 立即转入暴露窗口。
+func _advance_charge(charge_speed: float, stun_ticks: int) -> void:
+	_moving_toward_target = false
+	velocity.x = float(_charge_direction) * charge_speed
+	_state_ticks -= 1
+	if _state_ticks <= 0:
+		_enter_stun(stun_ticks)
+
+
+## 共享的暴露窗口推进；结束时回到追击并按原型恢复冷却。
+func _advance_stun(charge_cooldown: int, volley_cooldown: int = -1) -> void:
+	_moving_toward_target = false
+	velocity.x = 0.0
+	_state_ticks -= 1
+	if _state_ticks > 0:
+		return
+	_behavior_state = BEHAVIOR_CHASE
+	_action_cooldown = charge_cooldown
+	if volley_cooldown >= 0:
+		_volley_cooldown = volley_cooldown
+
+
+## 半血阈值只在跨过时发一次信号，并立即收紧下一轮预警与冷却。
+func _update_boss_phase() -> void:
+	var threshold := maxi(1, get_max_health() / 2)
+	var now_phase_two := get_health() <= threshold
+	if now_phase_two == _phase_two:
+		return
+	_phase_two = now_phase_two
+	if _phase_two:
+		_action_cooldown = mini(_action_cooldown, BOSS_PHASE2_COOLDOWN_FLOOR)
+		_volley_cooldown = mini(_volley_cooldown, BOSS_PHASE2_COOLDOWN_FLOOR + 8)
+	phase_changed.emit(_phase_two)
+
+
+## 每次 1–3 枚；二阶段改为 2–3 枚，但房间弹道池仍以 8 枚为硬上限。
+func _fire_volley() -> void:
+	if not _has_target():
+		return
+	var direction := signf(_target_x() - global_position.x)
+	if is_zero_approx(direction):
+		direction = float(_facing)
+	var count := 1 + (_volley_serial % 3)
+	if _phase_two:
+		count = 2 + (_volley_serial % 2)
+	_volley_serial += 1
+	var offsets: Array[float] = []
+	match count:
+		1:
+			offsets = [0.0]
+		2:
+			offsets = [-6.0, 6.0]
+		_:
+			offsets = [-10.0, 0.0, 10.0]
+	for offset: float in offsets:
+		var origin := get_visual_anchor() + Vector2(direction * 18.0, offset)
+		projectile_requested.emit(
+			origin,
+			Vector2(direction * BOSS_PROJECTILE_SPEED, 0.0),
+			BOSS_PROJECTILE_DAMAGE,
+			BOSS_PROJECTILE_SIZE
+		)
+
+
+func _enter_stun(ticks: int) -> void:
+	_behavior_state = BEHAVIOR_STUN
+	_state_ticks = ticks
+	_charge_direction = 0
+	_moving_toward_target = false
+	velocity.x = 0.0
+
+
+## 冲撞撞墙/场地边界后进入暴露窗口；由移动后的真实位置判定。
+func _post_behavior_move() -> void:
+	if _behavior_state != BEHAVIOR_CHARGE:
+		return
+	var hit_wall := false
+	if _charge_direction < 0 and global_position.x <= field_min_x + 0.5:
+		hit_wall = true
+	elif _charge_direction > 0 and global_position.x >= field_max_x - 0.5:
+		hit_wall = true
+	elif is_on_wall():
+		hit_wall = true
+	if not hit_wall:
+		return
+	if _kind == KIND_ELITE:
+		_enter_stun(ELITE_STUN_TICKS)
+	elif _kind == KIND_CHIMERA_BOSS:
+		_enter_stun(BOSS_STUN_TICKS)
+
+
+## 原型外观：体型、配色、边框与拼合部件都在同一份占位场景上切换。
+func _apply_kind_visual() -> void:
+	if _visual == null:
+		return
+	var body := _visual.get_node_or_null("Body") as ColorRect
+	var outline := _visual.get_node_or_null("Outline") as ColorRect
+	var patch := _visual.get_node_or_null("Patch") as ColorRect
+	var eye_left := _visual.get_node_or_null("EyeLeft") as ColorRect
+	var eye_right := _visual.get_node_or_null("EyeRight") as ColorRect
+	if body == null:
+		return
+	match _kind:
+		KIND_PLANT:
+			body.size = Vector2(18.0, 24.0)
+			body.position = Vector2(-9.0, -12.0)
+			body.color = Color(0.28, 0.68, 0.32, 1.0)
+			_set_eye(eye_left, Rect2(-6.0, -7.0, 3.0, 3.0))
+			_set_eye(eye_right, Rect2(3.0, -7.0, 3.0, 3.0))
+			_set_outline(outline, Rect2(), false, Color.WHITE)
+			if patch != null:
+				patch.visible = false
+		KIND_ELITE:
+			body.size = Vector2(26.0, 26.0)
+			body.position = Vector2(-13.0, -13.0)
+			body.color = Color(0.85, 0.4, 0.16, 1.0)
+			_set_eye(eye_left, Rect2(-8.0, -7.0, 4.0, 5.0))
+			_set_eye(eye_right, Rect2(4.0, -7.0, 4.0, 5.0))
+			_set_outline(outline, Rect2(-15.0, -15.0, 30.0, 30.0), true,
+					Color(1.0, 0.82, 0.25, 1.0))
+			if patch != null:
+				patch.visible = false
+		KIND_CHIMERA_BOSS:
+			body.size = Vector2(34.0, 34.0)
+			body.position = Vector2(-17.0, -17.0)
+			body.color = Color(0.55, 0.22, 0.7, 1.0)
+			_set_eye(eye_left, Rect2(-10.0, -9.0, 5.0, 6.0))
+			_set_eye(eye_right, Rect2(5.0, -9.0, 5.0, 6.0))
+			_set_outline(outline, Rect2(-19.0, -19.0, 38.0, 38.0), true,
+					Color(0.95, 0.8, 0.3, 1.0))
+			if patch != null:
+				patch.visible = true
+				patch.position = Vector2(9.0, -17.0)
+				patch.size = Vector2(14.0, 14.0)
+				patch.color = Color(0.28, 0.68, 0.32, 1.0)
+		_:
+			body.size = Vector2(20.0, 20.0)
+			body.position = Vector2(-10.0, -10.0)
+			body.color = PLACEHOLDER_COLOR
+			_set_eye(eye_left, Rect2(-6.0, -5.0, 3.0, 4.0))
+			_set_eye(eye_right, Rect2(3.0, -5.0, 3.0, 4.0))
+			_set_outline(outline, Rect2(), false, Color.WHITE)
+			if patch != null:
+				patch.visible = false
+
+
+func _set_eye(eye: ColorRect, rect: Rect2) -> void:
+	if eye == null:
+		return
+	eye.position = rect.position
+	eye.size = rect.size
+
+
+func _set_outline(outline: ColorRect, rect: Rect2, shown: bool, color: Color) -> void:
+	if outline == null:
+		return
+	outline.visible = shown
+	outline.position = rect.position
+	outline.size = rect.size
+	outline.color = color
+
+
 func _update_hitstun(delta: float) -> void:
 	_moving_toward_target = false
 	velocity.x = _knockback_velocity_x
@@ -423,15 +892,20 @@ func _apply_visual_state() -> void:
 	var flash := 0.0
 	var grayscale := 0.0
 	var alpha := 1.0
+	var telegraph := 0.0
 	if _dying:
 		var progress := get_death_fade_progress()
 		grayscale = progress
 		alpha = 1.0 - progress
 	elif _hitstun_ticks > 0:
 		flash = 1.0
+	elif is_telegraphing():
+		var pulse_source := _state_ticks if _behavior_state == BEHAVIOR_WINDUP else _volley_windup_ticks
+		telegraph = 0.45 if pulse_source % 8 >= 4 else 1.0
 	_visual_material.set_shader_parameter(SHADER_FLASH, flash)
 	_visual_material.set_shader_parameter(SHADER_GRAYSCALE, grayscale)
 	_visual_material.set_shader_parameter(SHADER_ALPHA, alpha)
+	_visual_material.set_shader_parameter(SHADER_TELEGRAPH, telegraph)
 
 
 func _shader_parameter(parameter: StringName, fallback: float) -> float:

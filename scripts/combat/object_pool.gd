@@ -99,6 +99,11 @@ func active_count() -> int:
 	return _active.size()
 
 
+## 当前借出对象的副本，供房间做只读遍历或测试观察。
+func active_items() -> Array[Object]:
+	return _active.duplicate()
+
+
 func stats() -> Dictionary:
 	return {"active": _active.size(), "capacity": _active.size() + _idle.size(),
 		"limit": _limit, "peak": _peak, "rejected": _rejected}

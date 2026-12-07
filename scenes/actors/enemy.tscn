@@ -23,6 +23,15 @@ shape = SubResource("RectangleShape2D_enemy_body")
 [node name="Visual" type="Node2D" parent="."]
 material = SubResource("ShaderMaterial_enemy_visual")
 
+[node name="Outline" type="ColorRect" parent="Visual"]
+visible = false
+use_parent_material = true
+offset_left = -12.0
+offset_top = -12.0
+offset_right = 12.0
+offset_bottom = 12.0
+color = Color(1, 0.82, 0.25, 1)
+
 [node name="Body" type="ColorRect" parent="Visual"]
 use_parent_material = true
 offset_left = -10.0
@@ -30,6 +39,15 @@ offset_top = -10.0
 offset_right = 10.0
 offset_bottom = 10.0
 color = Color(0.72, 0.2, 0.55, 1)
+
+[node name="Patch" type="ColorRect" parent="Visual"]
+visible = false
+use_parent_material = true
+offset_left = 6.0
+offset_top = -16.0
+offset_right = 18.0
+offset_bottom = -4.0
+color = Color(0.28, 0.68, 0.32, 1)
 
 [node name="EyeLeft" type="ColorRect" parent="Visual"]
 use_parent_material = true

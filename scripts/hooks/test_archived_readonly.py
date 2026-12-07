@@ -221,7 +221,7 @@ class ArchivedGuardCase(unittest.TestCase):
         child_env = {
             k: v
             for k, v in os.environ.items()
-            if k not in ("ALLOW_ARCHIVED_EDIT", "PYTHONUTF8")
+            if k not in _STRIPPED_ENV_KEYS and k != "PYTHONUTF8"
         }
         child_env["PYTHONIOENCODING"] = "cp1252"
         result = subprocess.run(

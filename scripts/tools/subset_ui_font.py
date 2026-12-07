@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""按界面实际用字裁剪缝合像素字体（Fusion Pixel Font, SIL OFL 1.1）。
+"""保留常用汉字（GB2312 一级 3,755 字）并叠加界面实际用字裁剪缝合像素字体（Fusion Pixel Font, SIL OFL 1.1）。
 
-完整字体每个字号约 8 MB，超出包体预算。本脚本扫描界面脚本、场景与契约目录里出现的
-非 ASCII 字符，保留这些字符加可打印 ASCII，输出到 assets/fonts/。新增界面文字后重跑即可。
+完整字体每个字号约 8 MB，超出包体预算。本脚本默认保留 GB2312 一级常用汉字（3,755 字）、
+可打印 ASCII、常用全角标点，并额外扫描界面脚本、场景与契约目录里出现的非 ASCII 字符，
+输出到 assets/fonts/，避免后续新增常规中文文案时频繁出现缺字或重复裁剪。
 
 用法（需要 fonttools）：
     python scripts/tools/subset_ui_font.py <fusion-pixel 解压目录>
@@ -17,12 +18,25 @@ from fontTools import subset
 
 ROOT = Path(__file__).resolve().parents[2]
 SCAN = ["scripts/ui", "scripts/run", "scripts/build", "scenes/ui", "scenes/run", "data/contracts"]
-EXTRA = "−：，。！？、…（）"  # U+2212 负号及常用全角标点
+EXTRA = "—−：，。！？、…（）「」【】·＋－×÷％"  # 破折号、U+2212 负号及常用全角标点
 SIZES = ["10px", "8px"]
 
 
+def collect_common_hanzi() -> set[str]:
+    chars: set[str] = set()
+    for hi in range(0xB0, 0xD8):
+        for lo in range(0xA1, 0xFF):
+            if hi == 0xD7 and lo >= 0xFA:
+                continue
+            try:
+                chars.add(bytes([hi, lo]).decode("gb2312"))
+            except UnicodeDecodeError:
+                pass
+    return chars
+
+
 def collect_chars() -> str:
-    chars = set(chr(c) for c in range(0x20, 0x7F)) | set(EXTRA)
+    chars = set(chr(c) for c in range(0x20, 0x7F)) | set(EXTRA) | collect_common_hanzi()
     for folder in SCAN:
         for path in (ROOT / folder).rglob("*"):
             if path.suffix in {".gd", ".tscn", ".json"}:

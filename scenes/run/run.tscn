@@ -38,11 +38,15 @@ mouse_filter = 2
 color = Color(0.07, 0.06, 0.09, 1)
 
 [node name="Label" type="Label" parent="Message"]
-offset_right = 320.0
-offset_bottom = 136.0
+offset_left = 8.0
+offset_top = 4.0
+offset_right = 312.0
+offset_bottom = 138.0
 mouse_filter = 2
 horizontal_alignment = 1
 vertical_alignment = 1
+autowrap_mode = 3
+clip_text = true
 
 [node name="RestartSameSeedButton" type="ColorRect" parent="Message"]
 visible = false

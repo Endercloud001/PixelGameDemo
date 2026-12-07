@@ -734,3 +734,36 @@ func test_snapshot_round_trip_preserves_elite_floors_and_weapon_reselect_lock() 
 	assert_bool(restored.advance_to(1, 0)).is_false()
 	assert_bool(restored.commit_weapon_reselect()).is_true()
 	assert_bool(restored.advance_to(1, 0)).is_true()
+
+
+func test_meta_currency_preview_follows_formula_and_caps_at_12() -> void:
+	var state := RunState.new(11)
+	assert_int(state.meta_currency_preview()).is_equal(0)
+
+	# 1 精英 + 0 过层 + 未通关 = 1
+	state.elite_wins = 1
+	assert_int(state.meta_currency_preview()).is_equal(1)
+
+	# 1 精英 + 1 过层 + 未通关 = 3
+	state.floors_cleared = 1
+	assert_int(state.meta_currency_preview()).is_equal(3)
+
+	# 3 精英 + 3 过层 + 通关 = 12
+	var win_state := RunState.new(11)
+	win_state.elite_wins = 3
+	win_state.floors_cleared = 2
+	_advance_sequentially(win_state, 2, 6)
+	_settle_current_node(win_state)
+	assert_bool(win_state.advance_to(2, 7, RouteGenerator.TYPE_BOSS)).is_true()
+	win_state.begin_battle()
+	assert_bool(win_state.report_battle_result(true)).is_true()
+	assert_bool(win_state.is_run_completed()).is_true()
+	assert_int(win_state.meta_currency_preview()).is_equal(12)
+
+	# 超出上限 12 截断为 12（5 + 6 + 3 = 14 -> 12）
+	win_state.elite_wins = 5
+	assert_int(win_state.meta_currency_preview()).is_equal(12)
+
+	# 重置后归零
+	win_state.reset(11)
+	assert_int(win_state.meta_currency_preview()).is_equal(0)

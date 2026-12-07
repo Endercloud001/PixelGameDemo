@@ -25,6 +25,8 @@ const SHOP_PLACEHOLDER_PRICE := 25
 const REST_HEAL_RATIO := 0.3
 ## 怜悯偏移以万分比存储，初始为 -500（见任务 2B 的抽取出率表）。
 const INITIAL_PITY_OFFSET_PERMILLE := -500
+## 局外货币 M 单局预览上限（见科技树 v1 公式）。
+const META_CURRENCY_CAP := 12
 
 const COMBAT_NODE_TYPES: Array[String] = [
 	RouteGenerator.TYPE_COMBAT,
@@ -242,6 +244,12 @@ func is_run_completed() -> bool:
 ## 是否已在本局战斗中败北。
 func is_run_defeated() -> bool:
 	return _run_defeated
+
+
+## 按公式 `精英胜场 + 2 × 通过层数 + 3 × 通关`（上限 12）只读计算本局局外货币 M 预览值，不写存档。
+func meta_currency_preview() -> int:
+	var clear_bonus := 3 if _run_completed else 0
+	return mini(META_CURRENCY_CAP, elite_wins + 2 * floors_cleared + clear_bonus)
 
 
 ## 当前所在节点是否已完成全部结算，可推进到下一节点。

@@ -28,6 +28,7 @@ const ENEMY_MAX_HEALTH_BY_TYPE := {
 ## 显示失败或结算后先忽略输入这么多 tick，避免触屏补发的模拟鼠标事件立刻触发重开。
 const RESTART_GRACE_TICKS := 30
 const DEFEAT_TEXT := "战斗失败"
+const VICTORY_TITLE := "通关胜利"
 const SUMMARY_TITLE := "本轮试玩结束"
 const SUMMARY_MARKS_TITLE := "累计印记："
 const SUMMARY_NO_MARKS := "无"
@@ -47,6 +48,10 @@ var _awaiting_weapon_reselect := false
 var _awaiting_restart := false
 var _restart_grace_ticks := 0
 var _selection_accepted := false
+var _total_run_seconds: float = 0.0
+var _battle_seconds: float = 0.0
+var _non_battle_seconds: float = 0.0
+var _timing_frozen := false
 
 @onready var _route_view: RouteView = $RouteView
 @onready var _contract_view: ContractView = $ContractView
@@ -85,6 +90,10 @@ func start_run(seed_value: int) -> void:
 	_awaiting_weapon_reselect = false
 	_awaiting_restart = false
 	_restart_grace_ticks = 0
+	_total_run_seconds = 0.0
+	_battle_seconds = 0.0
+	_non_battle_seconds = 0.0
+	_timing_frozen = false
 	_contract_view.visible = false
 	_node_option_view.visible = false
 	_weapon_reselect_view.visible = false
@@ -165,6 +174,14 @@ func get_message_text() -> String:
 	return _message_label.text if _message.visible else ""
 
 
+func get_timing_stats() -> Dictionary:
+	return {
+		"total_seconds": _total_run_seconds,
+		"battle_seconds": _battle_seconds,
+		"non_battle_seconds": _non_battle_seconds,
+	}
+
+
 func restart_same_seed() -> bool:
 	if not _awaiting_restart or _restart_grace_ticks > 0:
 		return false
@@ -177,6 +194,10 @@ func return_to_seed_input() -> bool:
 		return false
 	_awaiting_restart = false
 	_restart_grace_ticks = 0
+	_total_run_seconds = 0.0
+	_battle_seconds = 0.0
+	_non_battle_seconds = 0.0
+	_timing_frozen = false
 	_message.visible = false
 	_set_restart_buttons_visible(false)
 	_discard_room()
@@ -184,9 +205,24 @@ func return_to_seed_input() -> bool:
 	return true
 
 
-func _physics_process(_delta: float) -> void:
+func _physics_process(delta: float) -> void:
 	if _restart_grace_ticks > 0:
 		_restart_grace_ticks -= 1
+	if not _timing_frozen and not _awaiting_restart:
+		_total_run_seconds += delta
+		if _is_battle_tick_active():
+			_battle_seconds += delta
+		else:
+			_non_battle_seconds += delta
+
+
+func _is_battle_tick_active() -> bool:
+	return (
+		_run_state != null
+		and _run_state.is_battle_in_progress()
+		and _room != null
+		and _room.process_mode != Node.PROCESS_MODE_DISABLED
+	)
 
 
 func _on_node_selected(floor_index: int, node_index: int) -> void:
@@ -305,9 +341,8 @@ func _on_battle_lost() -> void:
 	if not _run_state.report_battle_result(false, _room.get_player().get_health()):
 		return
 	_freeze_room()
-	_show_message(DEFEAT_TEXT, true)
-	_awaiting_restart = true
-	_restart_grace_ticks = RESTART_GRACE_TICKS
+	_timing_frozen = true
+	_show_summary()
 
 
 func _show_map(arm_grace: bool = false) -> void:
@@ -334,16 +369,36 @@ func _is_slice_end() -> bool:
 
 
 func get_summary_text() -> String:
-	var lines: Array[String] = [SUMMARY_TITLE, "", SUMMARY_MARKS_TITLE]
+	var outcome := VICTORY_TITLE if _run_state.is_run_completed() else DEFEAT_TEXT
 	var marks := RunBuild.merge([], _run_state.selected_marks)
-	if marks.is_empty():
-		lines.append(SUMMARY_NO_MARKS)
+	var mark_parts: Array[String] = []
 	for mark: Dictionary in marks:
-		lines.append(ContractView.describe_mark(mark))
+		mark_parts.append(ContractView.describe_mark(mark))
+	var marks_line := "%s%s" % [
+		SUMMARY_MARKS_TITLE,
+		SUMMARY_NO_MARKS if mark_parts.is_empty() else "、".join(mark_parts),
+	]
+	var lines: Array[String] = [
+		"%s · %s" % [SUMMARY_TITLE, outcome],
+		"种子：%d  生命：%d/%d  货币：%d" % [
+			_run_state.seed_value,
+			_run_state.health,
+			RunState.INITIAL_HEALTH,
+			_run_state.currency,
+		],
+		"局外货币 M：%d（本局计算值/预览，未写入存档）" % _run_state.meta_currency_preview(),
+		"阶段1占位基线/取证 总 %.2fs | 战斗 %.2fs | 非战斗 %.2fs" % [
+			_total_run_seconds,
+			_battle_seconds,
+			_non_battle_seconds,
+		],
+		marks_line,
+	]
 	return "\n".join(lines)
 
 
 func _show_summary() -> void:
+	_timing_frozen = true
 	_clear_room_input()
 	_route_view.visible = false
 	_show_message(get_summary_text(), true)

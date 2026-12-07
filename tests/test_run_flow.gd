@@ -384,7 +384,8 @@ func test_defeat_waits_for_explicit_button_then_restarts_with_the_same_seed() ->
 	var player := room.get_player()
 	assert_bool(player.take_damage(player.get_health(), room.get_enemy().global_position)).is_true()
 	assert_bool(await _wait_until(_run.is_awaiting_restart)).is_true()
-	assert_str(_run.get_message_text()).is_equal(RunController.DEFEAT_TEXT)
+	assert_str(_run.get_message_text()).is_equal(_run.get_summary_text())
+	assert_str(_run.get_message_text()).contains(RunController.DEFEAT_TEXT)
 	assert_bool(_run.is_awaiting_contract()).is_false()
 
 	var restart_btn := _run.get_node("Message/RestartSameSeedButton") as Control
@@ -401,7 +402,8 @@ func test_defeat_waits_for_explicit_button_then_restarts_with_the_same_seed() ->
 	_push_key(KEY_ENTER)
 	_push_key(KEY_SPACE)
 	assert_bool(_run.is_awaiting_restart()).is_true()
-	assert_str(_run.get_message_text()).is_equal(RunController.DEFEAT_TEXT)
+	assert_str(_run.get_message_text()).is_equal(_run.get_summary_text())
+	assert_str(_run.get_message_text()).contains(RunController.DEFEAT_TEXT)
 
 	await _ticks(RunController.RESTART_GRACE_TICKS)
 	assert_bool(_run.is_awaiting_restart()).is_true()
@@ -954,7 +956,8 @@ func test_defeat_in_elite_preserves_heavy_hit_stop_and_grants_no_rewards() -> vo
 	assert_bool(_run.is_awaiting_restart()).is_false()
 
 	assert_bool(await _wait_until(_run.is_awaiting_restart)).is_true()
-	assert_str(_run.get_message_text()).is_equal(RunController.DEFEAT_TEXT)
+	assert_str(_run.get_message_text()).is_equal(_run.get_summary_text())
+	assert_str(_run.get_message_text()).contains(RunController.DEFEAT_TEXT)
 	assert_int(state.currency).is_equal(currency_before)
 	assert_int(state.elite_wins).is_zero()
 	assert_int(state.floors_cleared).is_zero()
@@ -981,3 +984,95 @@ func test_rejected_node_option_unlocks_view_for_leave() -> void:
 	assert_bool(_run.is_awaiting_node_option()).is_true()
 	assert_bool(_run.submit_node_option_leave()).is_true()
 	assert_bool(_run.is_awaiting_node_option()).is_false()
+
+
+func test_unified_victory_summary_shows_m_preview_and_frozen_split_timings() -> void:
+	await _ticks(3)
+	await _complete_full_run()
+	assert_bool(_run.is_awaiting_restart()).is_true()
+	var state := _run.get_run_state()
+	var summary := _run.get_summary_text()
+	assert_str(_run.get_message_text()).is_equal(summary)
+	assert_str(summary).contains("本轮试玩结束")
+	assert_str(summary).contains("通关胜利")
+	assert_str(summary).contains("种子：%d" % SEED)
+	assert_str(summary).contains("生命：%d/%d" % [state.health, RunState.INITIAL_HEALTH])
+	assert_str(summary).contains("货币：%d" % state.currency)
+	assert_str(summary).contains("M：%d" % state.meta_currency_preview())
+	assert_str(summary).contains("本局计算值/预览")
+	assert_str(summary).contains("未写入存档")
+	assert_str(summary).contains("阶段1占位基线/取证")
+
+	var frozen_timings := _run.get_timing_stats()
+	assert_float(float(frozen_timings["total_seconds"])).is_greater(0.0)
+	assert_float(float(frozen_timings["battle_seconds"])).is_greater(0.0)
+	assert_float(float(frozen_timings["non_battle_seconds"])).is_greater(0.0)
+	assert_float(float(frozen_timings["total_seconds"])).is_equal_approx(
+		float(frozen_timings["battle_seconds"]) + float(frozen_timings["non_battle_seconds"]),
+		0.001
+	)
+
+	await _ticks(10)
+	assert_dict(_run.get_timing_stats()).is_equal(frozen_timings)
+
+
+func test_defeat_after_shop_spend_shows_unified_summary_and_resets_timings_on_both_restarts() -> void:
+	await _enter_and_win(0, 0)
+	assert_bool(_run.choose_contract(0)).is_true()
+	await _enter_and_win(0, 1)
+	assert_bool(_run.choose_contract(0)).is_true()
+	assert_bool(_run.select_node(0, 2)).is_true()
+	assert_bool(_run.submit_node_option_leave()).is_true()
+	assert_bool(_run.select_node(0, 3)).is_true()
+	assert_bool(_run.submit_node_option_primary()).is_true()
+	var expected_balance := RunState.INITIAL_CURRENCY + 2 * RunState.COMBAT_CURRENCY_REWARD - RunState.SHOP_PLACEHOLDER_PRICE
+
+	assert_bool(_run.select_node(0, 4)).is_true()
+	var room := _run.get_current_room()
+	room.parameters.edit("stop.heavy_ticks", 1)
+	await get_tree().physics_frame
+	var player := room.get_player()
+	assert_bool(player.take_damage(player.get_health(), room.get_enemy().global_position)).is_true()
+	assert_bool(await _wait_until(_run.is_awaiting_restart)).is_true()
+
+	var summary := _run.get_summary_text()
+	assert_str(_run.get_message_text()).is_equal(summary)
+	assert_str(summary).contains(RunController.DEFEAT_TEXT)
+	assert_str(summary).contains("种子：%d" % SEED)
+	assert_str(summary).contains("生命：0/%d" % RunState.INITIAL_HEALTH)
+	assert_str(summary).contains("货币：%d" % expected_balance)
+	assert_str(summary).contains("M：0")
+	assert_str(summary).contains("本局计算值/预览")
+	assert_str(summary).contains("未写入存档")
+	assert_str(summary).contains("阶段1占位基线/取证")
+
+	var frozen_timings := _run.get_timing_stats()
+	await _ticks(RunController.RESTART_GRACE_TICKS)
+	assert_dict(_run.get_timing_stats()).is_equal(frozen_timings)
+
+	# 入口 1：同种子重开，计时与状态归零。
+	assert_bool(_run.restart_same_seed()).is_true()
+	var restarted_timings := _run.get_timing_stats()
+	assert_float(float(restarted_timings["total_seconds"])).is_equal(0.0)
+	assert_float(float(restarted_timings["battle_seconds"])).is_equal(0.0)
+	assert_float(float(restarted_timings["non_battle_seconds"])).is_equal(0.0)
+	_assert_initial_state(_run.get_run_state())
+
+	# 入口 2：返回改种子开启新局，计时与状态归零。
+	assert_bool(_run.select_node(0, 0)).is_true()
+	room = _run.get_current_room()
+	room.parameters.edit("stop.heavy_ticks", 1)
+	await get_tree().physics_frame
+	player = room.get_player()
+	assert_bool(player.take_damage(player.get_health(), room.get_enemy().global_position)).is_true()
+	assert_bool(await _wait_until(_run.is_awaiting_restart)).is_true()
+	await _ticks(RunController.RESTART_GRACE_TICKS)
+	assert_bool(_run.return_to_seed_input()).is_true()
+	_route_view().set_seed_text("29")
+	_click_control(_route_view().get_node("SeedSubmit") as Control)
+	var new_seed_timings := _run.get_timing_stats()
+	assert_float(float(new_seed_timings["total_seconds"])).is_equal(0.0)
+	assert_float(float(new_seed_timings["battle_seconds"])).is_equal(0.0)
+	assert_float(float(new_seed_timings["non_battle_seconds"])).is_equal(0.0)
+	assert_int(_run.get_run_state().seed_value).is_equal(29)
+	assert_int(_run.get_run_state().currency).is_equal(RunState.INITIAL_CURRENCY)

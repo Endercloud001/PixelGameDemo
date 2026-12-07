@@ -109,9 +109,10 @@ func test_attack_box_is_the_base_rect_facing_right_and_mirrored_facing_left() ->
 	assert_vector(left.local_attack_box().size).is_equal(Vector2(32.0, 24.0))
 
 
-func test_slash_exposes_damage_one_as_plain_data() -> void:
+func test_slash_exposes_damage_as_plain_data() -> void:
 	var slash := _slash()
-	assert_int(slash.damage).is_equal(1)
+	assert_int(slash.damage).is_equal(LongswordSlash.DEFAULT_DAMAGE)
+	assert_int(slash.damage).is_equal(10)
 
 
 func test_resolved_targets_persist_within_a_slash_and_clear_when_the_next_one_starts() -> void:

@@ -124,14 +124,14 @@ func test_slashes_only_damage_the_enemy_during_the_active_frames() -> void:
 
 	await _advance(ANTICIPATION_TICKS)
 	assert_bool(_player.has_attack_box()).is_false()
-	assert_int(_enemy.get_health()).is_equal(3)
+	assert_int(_enemy.get_health()).is_equal(30)
 	assert_int(_combat.get_hit_count()).is_equal(0)
 	assert_int(_events.size()).is_equal(0)
 
 	# 有效帧第 1 帧才第一次结算。
 	await _advance(1)
 	assert_bool(_player.has_attack_box()).is_true()
-	assert_int(_enemy.get_health()).is_equal(2)
+	assert_int(_enemy.get_health()).is_equal(20)
 	assert_int(_combat.get_hit_count()).is_equal(1)
 	assert_int(_events.size()).is_equal(1)
 
@@ -140,7 +140,7 @@ func test_slashes_only_damage_the_enemy_during_the_active_frames() -> void:
 	_place_bodies(300.0, 330.0)
 	await _advance(5)
 	assert_bool(_player.has_attack_box()).is_false()
-	assert_int(_enemy.get_health()).is_equal(2)
+	assert_int(_enemy.get_health()).is_equal(20)
 	assert_int(_combat.get_hit_count()).is_equal(1)
 	assert_int(_events.size()).is_equal(1)
 
@@ -178,7 +178,7 @@ func test_the_forgiving_hurt_box_lands_before_the_visible_slash_touches_the_body
 	assert_bool(HitboxResolver.overlaps(player_visual, enemy_visual)).is_false()
 	assert_bool(HitboxResolver.overlaps(_player.get_attack_box(), _enemy.get_hurt_box())).is_true()
 
-	assert_int(_enemy.get_health()).is_equal(2)
+	assert_int(_enemy.get_health()).is_equal(20)
 	assert_int(_events.size()).is_equal(1)
 
 
@@ -193,7 +193,7 @@ func test_five_continuous_active_frame_overlaps_deal_one_point_and_emit_one_even
 		_enemy.velocity = Vector2.ZERO
 		await _advance(1)
 
-	assert_int(_enemy.get_health()).is_equal(2)
+	assert_int(_enemy.get_health()).is_equal(20)
 	assert_int(_combat.get_hit_count()).is_equal(1)
 	assert_int(_events.size()).is_equal(1)
 	assert_bool(_player.is_attack_target_resolved(_enemy)).is_true()
@@ -205,7 +205,7 @@ func test_a_hit_flashes_white_and_knocks_the_enemy_back_at_160_for_five_ticks() 
 	await _advance(ANTICIPATION_TICKS + 1)
 
 	# 命中当帧：闪白参数立即生效，敌人朝远离玩家（右）的方向被击退。
-	assert_int(_enemy.get_health()).is_equal(2)
+	assert_int(_enemy.get_health()).is_equal(20)
 	assert_bool(_enemy.is_flashing()).is_true()
 	assert_float(_enemy.get_visual_flash()).is_equal_approx(1.0, 0.001)
 	assert_int(_enemy.get_hitstun_ticks()).is_equal(5)
@@ -243,8 +243,8 @@ func test_a_non_lethal_hit_still_lets_contact_land_in_the_same_tick() -> void:
 	_enemy.velocity = Vector2.ZERO
 	await _advance(1)
 
-	assert_int(_enemy.get_health()).is_equal(2)
-	assert_int(_player.get_health()).is_equal(2)
+	assert_int(_enemy.get_health()).is_equal(20)
+	assert_int(_player.get_health()).is_equal(20)
 	assert_int(_combat.get_hit_count()).is_equal(1)
 	assert_int(_combat.get_contact_hit_count()).is_equal(1)
 
@@ -255,13 +255,13 @@ func test_three_independent_slashes_take_three_health_and_the_third_is_lethal() 
 	healths.append(await _land_full_slash(300.0, 330.0))
 	healths.append(await _land_full_slash(300.0, 330.0))
 
-	assert_int(healths[0]).is_equal(2)
-	assert_int(healths[1]).is_equal(1)
+	assert_int(healths[0]).is_equal(20)
+	assert_int(healths[1]).is_equal(10)
 	assert_int(healths[2]).is_equal(0)
 	assert_bool(_enemy.is_dying()).is_true()
 	assert_bool(_enemy.is_targetable()).is_false()
 	assert_int(_events.size()).is_equal(3)
-	assert_int(_events[0]["damage"]).is_equal(1)
+	assert_int(_events[0]["damage"]).is_equal(Player.DEFAULT_ATTACK_DAMAGE)
 	assert_int(_events[0]["direction"]).is_equal(1)
 	assert_bool(_events[0]["lethal"]).is_false()
 	assert_bool(_events[1]["lethal"]).is_false()
@@ -272,7 +272,7 @@ func test_a_lethal_hit_removes_contact_for_the_rest_of_the_frame() -> void:
 	# 前两剑在不会接触的距离上削到剩 1 点生命。
 	await _land_full_slash(300.0, 330.0)
 	await _land_full_slash(300.0, 330.0)
-	assert_int(_enemy.get_health()).is_equal(1)
+	assert_int(_enemy.get_health()).is_equal(10)
 
 	# 第三剑贴着敌人挥出：攻击框与接触框同帧都重叠，但攻击先结算且致死。
 	# 前摇期间站在接触范围外，命中当帧才把敌人移进接触框。
@@ -285,7 +285,7 @@ func test_a_lethal_hit_removes_contact_for_the_rest_of_the_frame() -> void:
 
 	assert_int(_enemy.get_health()).is_equal(0)
 	assert_bool(_enemy.is_dying()).is_true()
-	assert_int(_player.get_health()).is_equal(3)
+	assert_int(_player.get_health()).is_equal(30)
 	assert_int(_combat.get_contact_hit_count()).is_equal(0)
 	assert_int(_combat.get_hit_count()).is_equal(3)
 
@@ -306,7 +306,7 @@ func test_a_dying_enemy_can_still_be_overlapped_without_dealing_damage_or_being_
 		_player.position = Vector2(_enemy.position.x - 10.0, GROUND_Y)
 		_player.velocity = Vector2.ZERO
 		await _advance(1)
-		assert_int(_player.get_health()).is_equal(3)
+		assert_int(_player.get_health()).is_equal(30)
 		assert_int(_combat.get_contact_hit_count()).is_equal(0)
 
 	_player.position = Vector2(_enemy.position.x - 10.0, GROUND_Y)
@@ -317,7 +317,7 @@ func test_a_dying_enemy_can_still_be_overlapped_without_dealing_damage_or_being_
 	assert_int(_enemy.get_health()).is_equal(0)
 	assert_int(_combat.get_hit_count()).is_equal(3)
 	assert_int(_events.size()).is_equal(3)
-	assert_int(_player.get_health()).is_equal(3)
+	assert_int(_player.get_health()).is_equal(30)
 
 
 func test_the_death_fade_runs_eighteen_ticks_with_grayscale_and_alpha_then_removes_the_enemy() -> void:

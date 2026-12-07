@@ -21,9 +21,9 @@ const COMBAT_TYPES: Array = [
 	RouteGenerator.TYPE_BOSS,
 ]
 const ENEMY_MAX_HEALTH_BY_TYPE := {
-	RouteGenerator.TYPE_COMBAT: 3,
-	RouteGenerator.TYPE_ELITE: 5,
-	RouteGenerator.TYPE_BOSS: 9,
+	RouteGenerator.TYPE_COMBAT: 30,
+	RouteGenerator.TYPE_ELITE: 50,
+	RouteGenerator.TYPE_BOSS: 90,
 }
 ## 显示失败或结算后先忽略输入这么多 tick，避免触屏补发的模拟鼠标事件立刻触发重开。
 const RESTART_GRACE_TICKS := 30
@@ -66,6 +66,7 @@ var _timing_frozen := false
 
 func _ready() -> void:
 	UiFont.apply_tree(_message)
+	EconomyRules.rules()
 	_catalog = ContractDraft.load_catalog(ContractDraft.CATALOG_PATH)
 	_route_view.node_selected.connect(_on_node_selected)
 	_route_view.seed_submitted.connect(_on_seed_submitted)
@@ -276,12 +277,13 @@ func _enter_battle(node_type: String = RouteGenerator.TYPE_COMBAT) -> void:
 	_room = ROOM_SCENE.instantiate() as BattleRoom
 	_room.set_node_mode(true)
 	_room_slot.add_child(_room)
-	_room.parameters.edit("enemy.max_health", int(ENEMY_MAX_HEALTH_BY_TYPE.get(node_type, 3)))
+	_room.parameters.edit("enemy.max_health", int(ENEMY_MAX_HEALTH_BY_TYPE.get(node_type, 30)))
 	_room.battle_won.connect(_on_battle_won)
 	_room.battle_lost.connect(_on_battle_lost)
 	_clear_room_input()
 	var player := _room.get_player()
-	player.apply_run_marks(RunBuild.merge([], _run_state.selected_marks))
+	# 先让印记刷新有效最大生命，再写入跨房间生命，避免新上限提升被旧上限截断。
+	player.apply_run_marks(RunBuild.merge([], _run_state.all_marks()))
 	player.set_health(_run_state.health)
 
 
@@ -312,10 +314,7 @@ func _on_contract_chosen(contract_id: String) -> void:
 	for contract: Dictionary in _offered:
 		if contract.get("id") != contract_id:
 			continue
-		var marks: Array = [contract["mark"].duplicate(true)]
-		if contract.get("negative_mark") is Dictionary:
-			marks.append(contract["negative_mark"].duplicate(true))
-		if not _run_state.claim_reward(_run_state.pending_reward_id(), marks):
+		if not _run_state.claim_contract_reward(_run_state.pending_reward_id(), contract):
 			return
 		_awaiting_contract = false
 		_offered = []
@@ -370,7 +369,7 @@ func _is_slice_end() -> bool:
 
 func get_summary_text() -> String:
 	var outcome := VICTORY_TITLE if _run_state.is_run_completed() else DEFEAT_TEXT
-	var marks := RunBuild.merge([], _run_state.selected_marks)
+	var marks := RunBuild.merge([], _run_state.all_marks())
 	var mark_parts: Array[String] = []
 	for mark: Dictionary in marks:
 		mark_parts.append(ContractView.describe_mark(mark))
@@ -383,7 +382,7 @@ func get_summary_text() -> String:
 		"种子：%d  生命：%d/%d  货币：%d" % [
 			_run_state.seed_value,
 			_run_state.health,
-			RunState.INITIAL_HEALTH,
+			_run_state.effective_max_health(),
 			_run_state.currency,
 		],
 		"局外货币 M：%d（本局计算值/预览，未写入存档）" % _run_state.meta_currency_preview(),

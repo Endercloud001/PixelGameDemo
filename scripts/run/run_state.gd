@@ -10,7 +10,7 @@ extends RefCounted
 signal changed
 
 ## 新开一局的满血，对应玩家默认最大生命。
-const INITIAL_HEALTH := 3
+const INITIAL_HEALTH := 30
 ## 新开一局的初始局内货币。
 const INITIAL_CURRENCY := 99
 ## 普通战斗胜利后一次性发放的局内货币。
@@ -55,8 +55,12 @@ var node_index: int = -1
 var health: int = INITIAL_HEALTH
 ## 当前持有的局内货币。
 var currency: int = INITIAL_CURRENCY
-## 已领取的印记字典数组，按领取顺序追加。
+## 已领取的印记字典数组，按领取顺序追加（兼容旧接口；正负印记另见下两列）。
 var selected_marks: Array = []
+## 显式追踪的正面印记：id、kind、effect、amount、rarity、source_contract_id。
+var positive_marks: Array = []
+## 显式追踪的负面印记：id、kind、effect、amount、source_contract_id。
+var negative_marks: Array = []
 ## 下一个奖励序号，从 0 开始。
 var reward_index: int = 0
 ## 当前怜悯偏移，单位万分比。
@@ -89,9 +93,11 @@ func reset(run_seed: int) -> void:
 	_route = RouteGenerator.generate(run_seed)
 	floor_index = -1
 	node_index = -1
-	health = INITIAL_HEALTH
-	currency = INITIAL_CURRENCY
+	health = EconomyRules.initial_health()
+	currency = EconomyRules.start_currency()
 	selected_marks = []
+	positive_marks = []
+	negative_marks = []
 	reward_index = 0
 	pity_offset_permille = INITIAL_PITY_OFFSET_PERMILLE
 	elite_wins = 0
@@ -112,6 +118,23 @@ func reset(run_seed: int) -> void:
 ## 当前游标；未开始时两项均为 -1。
 func current_position() -> Dictionary:
 	return {"floor_index": floor_index, "node_index": node_index}
+
+
+## 正负印记合并后的全量印记，保持与 RunBuild 计算接口兼容。
+func all_marks() -> Array:
+	var merged: Array = []
+	merged.append_array(positive_marks)
+	merged.append_array(negative_marks)
+	return merged
+
+
+## 基础生命经 `player.max_health` 印记倍率缩放后的有效最大生命。
+##
+## 先按 RunBuild 的覆盖规则合并同 id 印记，再取倍率，保证与 Player 读入结果一致。
+func effective_max_health() -> int:
+	var merged := RunBuild.merge([], all_marks())
+	var multiplier := float(RunBuild.multipliers(merged).get("player.max_health", 1.0))
+	return maxi(1, roundi(float(EconomyRules.initial_health()) * multiplier))
 
 
 ## 把游标推进到下一位置，并使用权威种子路线的节点类型作为阶段动作边界。
@@ -153,15 +176,15 @@ func advance_to(next_floor: int, next_node: int, node_type: String = "") -> bool
 	return true
 
 
-## 按战斗节点类型返回胜利后发放的局内货币。
+## 按战斗节点类型返回胜利后发放的局内货币；数值由 EconomyRules.node_income 提供。
 static func currency_reward_for_node_type(node_type: String) -> int:
 	match node_type:
 		RouteGenerator.TYPE_ELITE:
-			return ELITE_CURRENCY_REWARD
+			return EconomyRules.node_income("elite")
 		RouteGenerator.TYPE_BOSS:
-			return BOSS_CURRENCY_REWARD
+			return EconomyRules.node_income("boss")
 		_:
-			return COMBAT_CURRENCY_REWARD
+			return EconomyRules.node_income("combat")
 
 
 ## 标记当前战斗节点的战斗开始。每个战斗节点仅接受一次，直到推进到下一节点或重置一局。
@@ -193,7 +216,7 @@ func report_battle_result(won: bool, new_health: int = -1) -> bool:
 		return false
 	_battle_in_progress = false
 	if new_health >= 0:
-		health = new_health
+		health = clampi(new_health, 0, effective_max_health())
 	if won:
 		currency += currency_reward_for_node_type(_current_node_type)
 		if _current_node_type == RouteGenerator.TYPE_ELITE:
@@ -271,19 +294,78 @@ func can_claim_reward(reward_id: String) -> bool:
 	return reward_id == pending_reward_id()
 
 
-## 领取奖励：追加印记、奖励序号 +1、清空待领状态。
+## 领取奖励：追加印记（旧接口按 polarity 字段归类，默认正面）、奖励序号 +1、清空待领状态。
 ##
 ## 重复点击、错误 ID 或战斗尚未上报时返回 false，且不改动任何字段。
 func claim_reward(reward_id: String, marks: Array) -> bool:
 	if not can_claim_reward(reward_id):
 		return false
-	selected_marks.append_array(marks)
+	var old_max := effective_max_health()
+	for entry: Variant in marks:
+		if not entry is Dictionary:
+			continue
+		selected_marks.append(entry)
+		_track_legacy_mark(entry)
+	_apply_max_health_delta(old_max)
+	_finish_reward()
+	return true
+
+
+## 领取一份契约奖励：显式记录正面印记与（可选的）负面印记及来源契约 id。
+##
+## `selected_marks` 仍保存未加来源字段的原始印记，保持旧快照与合并计算的兼容。
+func claim_contract_reward(reward_id: String, contract: Dictionary) -> bool:
+	if not can_claim_reward(reward_id):
+		return false
+	var positive: Variant = contract.get("mark")
+	if not positive is Dictionary:
+		return false
+	var rarity := str(contract.get("rarity", ""))
+	var source_id := str(contract.get("id", ""))
+	var old_max := effective_max_health()
+
+	selected_marks.append(positive.duplicate(true))
+	var tracked_positive: Dictionary = positive.duplicate(true)
+	tracked_positive["rarity"] = rarity
+	tracked_positive["source_contract_id"] = source_id
+	positive_marks.append(tracked_positive)
+
+	var negative: Variant = contract.get("negative_mark")
+	if negative is Dictionary:
+		selected_marks.append(negative.duplicate(true))
+		var tracked_negative: Dictionary = negative.duplicate(true)
+		tracked_negative["rarity"] = rarity
+		tracked_negative["source_contract_id"] = source_id
+		negative_marks.append(tracked_negative)
+
+	_apply_max_health_delta(old_max)
+	_finish_reward()
+	return true
+
+
+func _finish_reward() -> void:
 	reward_index += 1
 	_reward_pending = false
 	_battle_in_progress = false
 	_node_settled = true
 	changed.emit()
-	return true
+
+
+## 最大生命变化时当前生命同步调整：仅提升时等量增加；降低时只收紧上限。
+func _apply_max_health_delta(old_max: int) -> void:
+	var new_max := effective_max_health()
+	if new_max > old_max and health > 0:
+		health = mini(new_max, health + new_max - old_max)
+	elif new_max < old_max:
+		health = mini(health, new_max)
+
+
+## 旧接口按 polarity 字段归类；默认视为正面印记。
+func _track_legacy_mark(entry: Dictionary) -> void:
+	if str(entry.get("polarity", "positive")) == "negative":
+		negative_marks.append(entry)
+	else:
+		positive_marks.append(entry)
 
 
 ## 写入任务 2B 算出的新怜悯偏移（单位万分比）。值未变化时不发信号。
@@ -313,9 +395,10 @@ func is_node_option_pending() -> bool:
 	return _node_option_pending
 
 
-## 休息处单次恢复量：最大生命的 30% 向上取整。
-static func rest_heal_amount(max_health: int = INITIAL_HEALTH) -> int:
-	return maxi(0, ceili(float(max_health) * REST_HEAL_RATIO))
+## 休息处单次恢复量：有效最大生命的比例向上取整；比例来自 EconomyRules。
+static func rest_heal_amount(max_health: int = -1) -> int:
+	var effective_max := max_health if max_health >= 0 else EconomyRules.initial_health()
+	return maxi(0, ceili(float(effective_max) * EconomyRules.rest_heal_ratio()))
 
 
 ## 提交商店占位购买：仅限商店节点，余额足够时扣费并解除选项阶段锁；余额不足或非选项阶段返回 false。
@@ -333,15 +416,16 @@ func commit_shop_purchase(price: int = SHOP_PLACEHOLDER_PRICE) -> bool:
 	return true
 
 
-## 提交休息处恢复：仅限休息处节点，缺血时恢复 30% 最大生命（向上取整并截断到最大生命）并解除锁；满血返回 false。
+## 提交休息处恢复：仅限休息处节点，缺血时恢复有效最大生命 30%（向上取整并截断）并解除锁；满血返回 false。
 func commit_rest_heal() -> bool:
 	if _current_node_type != RouteGenerator.TYPE_REST:
 		return false
 	if not _node_option_pending or _battle_in_progress or _reward_pending:
 		return false
-	if health >= INITIAL_HEALTH:
+	var max_health := effective_max_health()
+	if health >= max_health:
 		return false
-	health = mini(INITIAL_HEALTH, health + rest_heal_amount(INITIAL_HEALTH))
+	health = mini(max_health, health + rest_heal_amount(max_health))
 	_node_option_pending = false
 	_node_settled = true
 	changed.emit()
@@ -372,6 +456,8 @@ func snapshot() -> Dictionary:
 		"health": health,
 		"currency": currency,
 		"selected_marks": selected_marks.duplicate(true),
+		"positive_marks": positive_marks.duplicate(true),
+		"negative_marks": negative_marks.duplicate(true),
 		"reward_index": reward_index,
 		"pity_offset_permille": pity_offset_permille,
 		"elite_wins": elite_wins,
@@ -388,6 +474,21 @@ func snapshot() -> Dictionary:
 	}
 
 
+## 恢复新旧两种快照的正负印记：新快照直接读两列，旧快照按 polarity 回退归类。
+func _restore_marks(data: Dictionary) -> void:
+	var positive: Variant = data.get("positive_marks")
+	var negative: Variant = data.get("negative_marks")
+	if positive is Array and negative is Array:
+		positive_marks = positive.duplicate(true)
+		negative_marks = negative.duplicate(true)
+		return
+	positive_marks = []
+	negative_marks = []
+	for entry: Variant in selected_marks:
+		if entry is Dictionary:
+			_track_legacy_mark(entry)
+
+
 ## 从 snapshot() 的结果重建一局状态。缺失的字段回落到初始值。
 static func from_snapshot(data: Dictionary) -> RunState:
 	var state := RunState.new(int(data.get("seed_value", 0)))
@@ -402,8 +503,8 @@ static func from_snapshot(data: Dictionary) -> RunState:
 		state._current_node_type = str(entry.get("type", RouteGenerator.TYPE_COMBAT))
 	else:
 		state._current_node_type = ""
-	state.health = int(data.get("health", INITIAL_HEALTH))
-	state.currency = int(data.get("currency", INITIAL_CURRENCY))
+	state.health = int(data.get("health", EconomyRules.initial_health()))
+	state.currency = int(data.get("currency", EconomyRules.start_currency()))
 	state.reward_index = int(data.get("reward_index", 0))
 	state.pity_offset_permille = int(
 		data.get("pity_offset_permille", INITIAL_PITY_OFFSET_PERMILLE)
@@ -415,6 +516,7 @@ static func from_snapshot(data: Dictionary) -> RunState:
 		state.selected_marks = marks.duplicate(true)
 	else:
 		state.selected_marks = []
+	state._restore_marks(data)
 	state._battle_in_progress = bool(data.get("battle_in_progress", false))
 	state._reward_pending = bool(data.get("reward_pending", false))
 	state._battle_consumed = bool(

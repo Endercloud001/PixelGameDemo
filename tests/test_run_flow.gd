@@ -179,6 +179,28 @@ func test_combat_node_enters_a_node_mode_room() -> void:
 	assert_bool(_run.select_node(0, 1)).is_false()
 
 
+func test_enter_battle_applies_max_health_marks_before_setting_health() -> void:
+	var state := _run.get_run_state()
+	var mark := {
+		"id": "max_health_up",
+		"kind": "general",
+		"effect": "player.max_health",
+		"amount": 0.2,
+		"rarity": "rare",
+		"source_contract_id": "max_health_rare",
+	}
+	state.positive_marks = [mark]
+	state.selected_marks = [mark]
+	state.health = 30
+	assert_int(state.effective_max_health()).is_equal(36)
+
+	assert_bool(_run.select_node(0, 0)).is_true()
+	var player := _run.get_current_room().get_player()
+	assert_int(player.get_max_health()).is_equal(36)
+	# 先刷新上限再把跨房间生命写回，不能因为「上限提升」把 30 顶成 36。
+	assert_int(player.get_health()).is_equal(30)
+
+
 func test_first_combat_grants_currency_after_fade_and_locks_until_contract_chosen() -> void:
 	var state := _run.get_run_state()
 	assert_int(state.currency).is_equal(99)
@@ -426,15 +448,28 @@ func test_second_battle_ends_with_summary_merging_same_mark_id_and_restarts() ->
 	_run.start_run(1)
 	assert_str(RouteGenerator.node_at(_run.get_route(), 0, 2)["type"]).is_equal(RouteGenerator.TYPE_SHOP)
 	await _enter_and_win(0, 0)
-	# 种子 1 首场提供 float_fall_common (-8% / -4%)，次场提供 float_fall_rare (-12% / -5%)。
-	assert_str(_run.get_offered_contracts()[1]["id"]).is_equal("float_fall_common")
-	assert_bool(_run.choose_contract(1)).is_true()
+	# 种子 1 首场提供 max_health_common (+10% / -3%)，次场提供 max_health_rare (+20% / -4%)。
+	assert_str(_run.get_offered_contracts()[0]["id"]).is_equal("max_health_common")
+	assert_bool(_run.choose_contract(0)).is_true()
 	assert_bool(_run.is_awaiting_restart()).is_false()
 
 	await _enter_and_win(0, 1)
-	assert_str(_run.get_offered_contracts()[0]["id"]).is_equal("float_fall_rare")
-	assert_bool(_run.choose_contract(0)).is_true()
+	assert_str(_run.get_offered_contracts()[1]["id"]).is_equal("max_health_rare")
+	assert_bool(_run.choose_contract(1)).is_true()
 	assert_bool(_run.is_awaiting_restart()).is_false()
+
+	# 同一印记 id 取绝对值更大者：+10% 被 +20% 覆盖，-3% 被 -4% 覆盖，不叠加。
+	var merged_after_two := RunBuild.merge([], _run.get_run_state().selected_marks)
+	var health_marks := merged_after_two.filter(
+		func(mark: Dictionary) -> bool: return mark["id"] == "max_health_up"
+	)
+	assert_int(health_marks.size()).is_equal(1)
+	assert_float(float(health_marks[0]["amount"])).is_equal_approx(0.2, 0.0001)
+	var jump_marks := merged_after_two.filter(
+		func(mark: Dictionary) -> bool: return mark["id"] == "jump_velocity_down"
+	)
+	assert_int(jump_marks.size()).is_equal(1)
+	assert_float(float(jump_marks[0]["amount"])).is_equal_approx(-0.04, 0.0001)
 
 	assert_bool(_run.select_node(0, 2)).is_true()
 	assert_bool(_run.submit_node_option_primary()).is_true()
@@ -454,6 +489,9 @@ func test_second_battle_ends_with_summary_merging_same_mark_id_and_restarts() ->
 		if node_type in [RouteGenerator.TYPE_COMBAT, RouteGenerator.TYPE_ELITE, RouteGenerator.TYPE_BOSS]:
 			assert_bool(_run.select_node(f, n)).is_true()
 			var battle_room := _run.get_current_room()
+			assert_int(battle_room.get_player().get_max_health()).is_equal(
+				_run.get_run_state().effective_max_health()
+			)
 			battle_room.parameters.edit("enemy.death_fade_ticks", 2)
 			await get_tree().physics_frame
 			_kill_enemy(battle_room)
@@ -474,10 +512,16 @@ func test_second_battle_ends_with_summary_merging_same_mark_id_and_restarts() ->
 	var summary := _run.get_summary_text()
 	assert_str(_run.get_message_text()).is_equal(summary)
 	assert_str(summary).contains("本轮试玩结束")
-	assert_str(summary).contains("下落重力 -12%")
-	assert_str(summary).not_contains("下落重力 -8%")
-	assert_str(summary).contains("移动速度 -5%")
-	assert_str(summary).not_contains("移动速度 -4%")
+	var final_state := _run.get_run_state()
+	var final_marks := RunBuild.merge([], final_state.selected_marks)
+	var final_max_marks := final_marks.filter(
+		func(mark: Dictionary) -> bool: return mark["id"] == "max_health_up"
+	)
+	assert_int(final_max_marks.size()).is_equal(1)
+	assert_str(summary).contains(ContractView.describe_mark(final_max_marks[0]))
+	assert_str(summary).contains("生命：%d/%d" % [
+		final_state.health, final_state.effective_max_health()
+	])
 
 	await _ticks(RunController.RESTART_GRACE_TICKS)
 	var key := InputEventKey.new()
@@ -754,7 +798,7 @@ func test_rest_node_single_screen_heals_damaged_and_disables_at_full_health() ->
 	option_view.show_option(RouteGenerator.TYPE_REST, state)
 	assert_bool(option_view.is_primary_enabled()).is_true()
 	assert_str(option_view.get_reason_text()).is_empty()
-	assert_str(option_view.get_status_text()).contains("1/3")
+	assert_str(option_view.get_status_text()).contains("1/%d" % RunState.INITIAL_HEALTH)
 	var submitted := [0]
 	option_view.option_submitted.connect(func(action: String) -> void:
 		if action == NodeOptionView.ACTION_HEAL:
@@ -868,11 +912,11 @@ func test_full_three_floor_24_node_run_verifies_hp_currency_boss_reselect_and_va
 			if node_type in [RouteGenerator.TYPE_COMBAT, RouteGenerator.TYPE_ELITE, RouteGenerator.TYPE_BOSS]:
 				assert_bool(_run.select_node(f, n)).is_true()
 				var room := _run.get_current_room()
-				var expected_hp := 3
+				var expected_hp := 30
 				if node_type == RouteGenerator.TYPE_ELITE:
-					expected_hp = 5
+					expected_hp = 50
 				elif node_type == RouteGenerator.TYPE_BOSS:
-					expected_hp = 9
+					expected_hp = 90
 				assert_int(room.get_enemy().get_max_health()).is_equal(expected_hp)
 				room.parameters.edit("enemy.death_fade_ticks", 2)
 				await get_tree().physics_frame
@@ -996,7 +1040,7 @@ func test_unified_victory_summary_shows_m_preview_and_frozen_split_timings() -> 
 	assert_str(summary).contains("本轮试玩结束")
 	assert_str(summary).contains("通关胜利")
 	assert_str(summary).contains("种子：%d" % SEED)
-	assert_str(summary).contains("生命：%d/%d" % [state.health, RunState.INITIAL_HEALTH])
+	assert_str(summary).contains("生命：%d/%d" % [state.health, state.effective_max_health()])
 	assert_str(summary).contains("货币：%d" % state.currency)
 	assert_str(summary).contains("M：%d" % state.meta_currency_preview())
 	assert_str(summary).contains("本局计算值/预览")
@@ -1114,10 +1158,14 @@ func _walk_deterministic_24_node_run(damage_first_combat: bool) -> Dictionary:
 				else:
 					assert_bool(_run.submit_node_option_leave()).is_true()
 			elif node_type == RouteGenerator.TYPE_REST:
-				if _run.get_run_state().health < RunState.INITIAL_HEALTH:
+				var max_health := _run.get_run_state().effective_max_health()
+				if _run.get_run_state().health < max_health:
 					var hp_before := _run.get_run_state().health
 					assert_bool(_run.submit_node_option_primary()).is_true()
-					assert_int(_run.get_run_state().health).is_equal(mini(RunState.INITIAL_HEALTH, hp_before + 1))
+					assert_int(_run.get_run_state().health).is_equal(mini(
+						max_health,
+						hp_before + RunState.rest_heal_amount(max_health)
+					))
 					healed_at_rest = true
 				else:
 					assert_bool(_run.submit_node_option_leave()).is_true()

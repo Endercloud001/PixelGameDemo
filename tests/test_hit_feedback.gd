@@ -54,7 +54,7 @@ func test_three_sword_hits_reuse_prewarmed_nodes_and_leave_none_active() -> void
 		assert_vector(hits.back()).is_equal(enemy.get_visual_anchor())
 		assert_vector(burst.global_position).is_equal(hits.back())
 		assert_vector(number.global_position).is_equal(enemy.get_visual_anchor() + Vector2(-8, -24))
-		assert_str(number.text).is_equal("1")
+		assert_str(number.text).is_equal(str(Player.DEFAULT_ATTACK_DAMAGE))
 		assert_int(room.get_pool_stats().hit_burst.active).is_equal(1)
 		assert_int(room.get_pool_stats().damage_number.active).is_equal(1)
 		var start_y: float = number.position.y

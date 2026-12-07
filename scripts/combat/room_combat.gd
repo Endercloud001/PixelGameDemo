@@ -82,6 +82,8 @@ func _settle_player_attack() -> bool:
 		return false
 
 	var damage := _player.get_attack_damage()
+	if _player.roll_crit():
+		damage = maxi(1, roundi(float(damage) * Player.CRIT_DAMAGE_MULTIPLIER))
 	if not _enemy.take_damage(damage, _player.get_visual_anchor()):
 		return false
 

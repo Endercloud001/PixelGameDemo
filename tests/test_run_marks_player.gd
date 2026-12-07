@@ -193,7 +193,14 @@ func test_clearing_the_marks_restores_every_base_effective_value() -> void:
 	assert_dict(_player.get_run_multipliers()).is_empty()
 	assert_dict(_player.get_run_effective_values()).is_equal(baseline)
 	for effect in baseline:
-		assert_float(float(_player.parameters.read(effect))).is_equal_approx(float(baseline[effect]), EPSILON)
+		if not Player.PARAMETER_DEFAULTS.has(effect):
+			continue
+		if baseline[effect] is Rect2:
+			assert_that(_player.parameters.rect(effect)).is_equal(baseline[effect])
+		else:
+			assert_float(float(_player.parameters.read(effect))).is_equal_approx(
+				float(baseline[effect]), EPSILON
+			)
 
 
 func test_coyote_mark_rebuilds_the_timer_with_the_effective_window() -> void:

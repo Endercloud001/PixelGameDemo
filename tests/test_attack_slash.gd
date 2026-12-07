@@ -256,7 +256,7 @@ func test_a_press_from_early_anticipation_expires_instead_of_starting_a_free_sec
 
 func test_player_exposes_one_attack_box_and_a_narrow_resolved_target_interface_per_slash() -> void:
 	await _settle_on_ground()
-	assert_int(_player.get_attack_damage()).is_equal(1)
+	assert_int(_player.get_attack_damage()).is_equal(Player.DEFAULT_ATTACK_DAMAGE)
 	assert_bool(_player.has_attack_box()).is_false()
 
 	var target := RefCounted.new()

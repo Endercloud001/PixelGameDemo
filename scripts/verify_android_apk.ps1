@@ -172,6 +172,14 @@ try {
         'scripts/input/touch_control_layout.gd'
         'scripts/input/touch_settings.gd'
         'scripts/input/device_input_source.gd'
+        'scenes/ui/shop_view.tscn'
+        'scenes/ui/rest_view.tscn'
+        'scenes/ui/event_view.tscn'
+        'scenes/combat/enemy_projectile.tscn'
+        'scripts/ui/shop_view.gd'
+        'scripts/ui/rest_view.gd'
+        'scripts/ui/event_view.gd'
+        'scripts/combat/enemy_projectile.gd'
     )
     foreach ($resource in $requiredResources) {
         $remap = Get-RequiredApkEntry $archive "assets/$resource.remap"
@@ -185,6 +193,15 @@ try {
             throw "Missing res:// path in APK entry: $($remap.FullName)"
         }
         $null = Get-RequiredApkEntry $archive "assets/$($path.Groups[1].Value)"
+    }
+    foreach ($resource in @(
+        'data/economy/economy_rules.json'
+        'data/economy/shop_rules.json'
+        'data/economy/shop_items.json'
+        'data/economy/events.json'
+        'data/contracts/vertical_slice_2.json'
+    )) {
+        $null = Get-RequiredApkEntry $archive "assets/$resource"
     }
 } finally {
     $archive.Dispose()
@@ -202,7 +219,7 @@ try {
         $zipStream, [IO.Compression.ZipArchiveMode]::Create, $true)
     try {
         $zipEntry = $zipArchive.CreateEntry(
-            [IO.Path]::GetFileName($apkFile.FullName),
+            'PixelGameDemo-debug.apk',
             [IO.Compression.CompressionLevel]::Optimal)
         $entryStream = $zipEntry.Open()
         $apkStream = [IO.File]::OpenRead($apkFile.FullName)

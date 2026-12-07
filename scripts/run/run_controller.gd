@@ -40,6 +40,9 @@ const FOCUS_FRAME_COLOR := Color(1.0, 0.95, 0.55, 1)
 var _catalog: Array = []
 var _route: Array = []
 var _run_state: RunState
+var _battle_frame_start_usec := 0
+var _battle_frame_counts := PackedInt32Array()
+var _battle_state_sample_usec := 0
 var _room: BattleRoom
 var _offered: Array = []
 var _awaiting_contract := false
@@ -71,6 +74,8 @@ var _timing_frozen := false
 
 
 func _ready() -> void:
+	if OS.has_feature("android") and OS.is_debug_build():
+		RenderingServer.frame_post_draw.connect(_record_battle_frame)
 	UiFont.apply_tree(_message)
 	EconomyRules.rules()
 	ShopRules.rules()
@@ -573,6 +578,50 @@ func _enter_battle(node_type: String = RouteGenerator.TYPE_COMBAT) -> void:
 		opening_guard_multiplier = float(opening_effect.get("amount", 1.0))
 	player.set_opening_guard_damage_multiplier(opening_guard_multiplier)
 	player.apply_battle_supplements(_run_state.active_supplements)
+	if OS.has_feature("android") and OS.is_debug_build():
+		_battle_frame_counts.clear()
+		_battle_frame_start_usec = Time.get_ticks_usec()
+		_battle_state_sample_usec = 0
+
+
+func _record_battle_frame() -> void:
+	if _battle_frame_start_usec == 0:
+		return
+	var now := Time.get_ticks_usec()
+	var second := floori((now - _battle_frame_start_usec) / 1000000.0)
+	if second >= _battle_frame_counts.size():
+		_battle_frame_counts.resize(second + 1)
+	_battle_frame_counts[second] += 1
+	if now - _battle_state_sample_usec >= 60000 and _room != null:
+		_battle_state_sample_usec = now
+		_log_battle_state()
+
+
+func _log_battle_state() -> void:
+	var player := _room.get_player()
+	var foes := []
+	for enemy: Enemy in _room.get_enemies():
+		if enemy.is_targetable():
+			foes.append([enemy.position.x, enemy.velocity.x, enemy.is_charging()])
+	var shots := []
+	for projectile: EnemyProjectile in _room.get_active_projectiles():
+		shots.append([projectile.position.x, projectile.position.y, projectile.velocity.x])
+	print("RUN_BATTLE_STATE " + JSON.stringify({
+		"floor": _run_state.floor_index, "node": _run_state.node_index,
+		"x": player.position.x, "y": player.position.y, "vx": player.velocity.x,
+		"grounded": player.is_on_floor(), "hp": player.get_health(), "foes": foes, "shots": shots,
+	}))
+
+
+func _report_battle_frames() -> void:
+	if _battle_frame_start_usec == 0:
+		return
+	var seconds := floori((Time.get_ticks_usec() - _battle_frame_start_usec) / 1000000.0)
+	_battle_frame_counts.resize(seconds)
+	print("RUN_BATTLE_FRAMES floor=%d node=%d fps=%s" % [
+		_run_state.floor_index, _run_state.node_index, JSON.stringify(Array(_battle_frame_counts)),
+	])
+	_battle_frame_start_usec = 0
 
 
 func _on_battle_won() -> void:
@@ -581,6 +630,7 @@ func _on_battle_won() -> void:
 		true, player.get_health(), player.get_last_stand_charges()
 	):
 		return
+	_report_battle_frames()
 	_freeze_room()
 	if _run_state.is_weapon_reselect_pending():
 		_awaiting_weapon_reselect = true
@@ -633,6 +683,7 @@ func _on_battle_lost() -> void:
 		false, player.get_health(), player.get_last_stand_charges()
 	):
 		return
+	_report_battle_frames()
 	_freeze_room()
 	_timing_frozen = true
 	_show_summary()
@@ -695,6 +746,10 @@ func _show_summary() -> void:
 	_clear_room_input()
 	_route_view.visible = false
 	_show_message(get_summary_text(), true)
+	if OS.has_feature("android") and OS.is_debug_build():
+		print("RUN_SUMMARY seed=%d completed=%s" % [
+			_run_state.seed_value, str(_run_state.is_run_completed()),
+		])
 	_awaiting_restart = true
 	_restart_grace_ticks = RESTART_GRACE_TICKS
 

@@ -537,10 +537,19 @@ func _on_service_input(event: InputEvent, service: int) -> void:
 func _on_purify_row_input(event: InputEvent, negative_index: int) -> void:
 	if not _is_press(event) or not _panel_open or _locked:
 		return
+	# 行会在关闭面板时移出场景树，先停止本次 GUI 输入传播。
+	get_viewport().set_input_as_handled()
+	if event is InputEventScreenTouch:
+		_locked = true
+		_submit_purify_row.call_deferred(negative_index)
+		return
+	_submit_purify_row(negative_index)
+
+
+func _submit_purify_row(negative_index: int) -> void:
 	close_purify_panel()
 	_locked = true
 	purify_requested.emit(negative_index)
-	get_viewport().set_input_as_handled()
 
 
 func _on_page_input(event: InputEvent) -> void:

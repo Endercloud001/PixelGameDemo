@@ -220,8 +220,10 @@ func test_pending_reward_requires_a_won_report() -> void:
 	assert_str(state.pending_reward_id()).is_equal("")
 	assert_bool(state.can_claim_reward("reward_0")).is_false()
 	assert_int(state.reward_index).is_equal(0)
+	assert_bool(state.advance_to(0, 1)).is_false()
 
-	assert_bool(state.advance_to(0, 1)).is_true()
+	state.reset(7)
+	assert_bool(state.advance_to(0, 0)).is_true()
 	state.begin_battle()
 	state.report_battle_result(true)
 	assert_str(state.pending_reward_id()).is_equal("reward_0")
@@ -404,7 +406,8 @@ func test_changed_fires_once_per_accepted_state_change() -> void:
 
 
 func test_shop_purchase_deducts_currency_once_and_unlocks_advance() -> void:
-	var state := _state_at_node(0, 0, 12)
+	var state := RunState.new(12)
+	assert_bool(state.advance_to(0, 0, RouteGenerator.TYPE_SHOP)).is_true()
 	var changes := [0]
 	state.changed.connect(func() -> void: changes[0] += 1)
 
@@ -432,7 +435,8 @@ func test_shop_purchase_deducts_currency_once_and_unlocks_advance() -> void:
 
 
 func test_shop_purchase_rejects_when_currency_is_insufficient() -> void:
-	var state := _state_at_node(0, 0, 13)
+	var state := RunState.new(13)
+	assert_bool(state.advance_to(0, 0, RouteGenerator.TYPE_SHOP)).is_true()
 	state.currency = RunState.SHOP_PLACEHOLDER_PRICE - 1
 	assert_bool(state.begin_node_option()).is_true()
 	var changes := [0]
@@ -450,14 +454,15 @@ func test_shop_purchase_rejects_when_currency_is_insufficient() -> void:
 
 
 func test_rest_heal_recovers_ceil_thirty_percent_and_rejects_full_health() -> void:
-	var state := _state_at_node(0, 0, 14)
+	var state := RunState.new(14)
+	assert_bool(state.advance_to(0, 0, RouteGenerator.TYPE_REST)).is_true()
 	assert_bool(state.begin_node_option()).is_true()
 	assert_bool(state.commit_rest_heal()).is_false()
 	assert_int(state.health).is_equal(RunState.INITIAL_HEALTH)
 	assert_bool(state.is_node_option_pending()).is_true()
 	assert_bool(state.commit_node_leave()).is_true()
 
-	assert_bool(state.advance_to(0, 1)).is_true()
+	assert_bool(state.advance_to(0, 1, RouteGenerator.TYPE_REST)).is_true()
 	state.health = 1
 	assert_bool(state.begin_node_option()).is_true()
 	assert_bool(state.commit_rest_heal()).is_true()
@@ -466,7 +471,7 @@ func test_rest_heal_recovers_ceil_thirty_percent_and_rejects_full_health() -> vo
 	assert_bool(state.commit_rest_heal()).is_false()
 	assert_int(state.health).is_equal(2)
 
-	assert_bool(state.advance_to(0, 2)).is_true()
+	assert_bool(state.advance_to(0, 2, RouteGenerator.TYPE_REST)).is_true()
 	state.health = 2
 	assert_bool(state.begin_node_option()).is_true()
 	assert_bool(state.commit_rest_heal()).is_true()
@@ -474,7 +479,8 @@ func test_rest_heal_recovers_ceil_thirty_percent_and_rejects_full_health() -> vo
 
 
 func test_snapshot_round_trip_preserves_node_option_lock() -> void:
-	var state := _state_at_node(0, 0, 15)
+	var state := RunState.new(15)
+	assert_bool(state.advance_to(0, 0, RouteGenerator.TYPE_EVENT)).is_true()
 	assert_bool(state.begin_node_option()).is_true()
 
 	var restored := RunState.from_snapshot(state.snapshot())
@@ -484,3 +490,135 @@ func test_snapshot_round_trip_preserves_node_option_lock() -> void:
 	assert_bool(restored.is_node_option_pending()).is_false()
 	assert_bool(restored.begin_node_option()).is_false()
 	assert_bool(restored.advance_to(0, 1)).is_true()
+
+
+func test_node_type_boundaries_enforce_valid_actions_and_prevent_phase_switching() -> void:
+	var state := _state_at_node(0, 0, 16)
+	assert_bool(state.begin_node_option()).is_false()
+	assert_bool(state.commit_shop_purchase()).is_false()
+	assert_bool(state.commit_rest_heal()).is_false()
+	assert_bool(state.commit_node_leave()).is_false()
+	state.begin_battle()
+	assert_bool(state.report_battle_result(true)).is_true()
+	assert_bool(state.claim_reward("reward_0", [MARK_SPEED])).is_true()
+	# 同一已结算游标不能再进入非战斗或重选武器阶段。
+	assert_bool(state.begin_node_option()).is_false()
+	assert_bool(state.commit_weapon_reselect()).is_false()
+
+	assert_bool(state.advance_to(0, 1, RouteGenerator.TYPE_SHOP)).is_true()
+	state.begin_battle()
+	assert_bool(state.is_battle_in_progress()).is_false()
+	assert_bool(state.begin_node_option()).is_true()
+	assert_bool(state.commit_rest_heal()).is_false()
+	assert_bool(state.commit_shop_purchase()).is_true()
+	state.begin_battle()
+	assert_bool(state.is_battle_in_progress()).is_false()
+
+	state.health = 1
+	assert_bool(state.advance_to(0, 2, RouteGenerator.TYPE_REST)).is_true()
+	assert_bool(state.begin_node_option()).is_true()
+	assert_bool(state.commit_shop_purchase()).is_false()
+	assert_bool(state.commit_rest_heal()).is_true()
+
+	assert_bool(state.advance_to(0, 3, RouteGenerator.TYPE_EVENT)).is_true()
+	assert_bool(state.begin_node_option()).is_true()
+	assert_bool(state.commit_shop_purchase()).is_false()
+	assert_bool(state.commit_rest_heal()).is_false()
+	assert_bool(state.commit_node_leave()).is_true()
+
+
+func test_elite_and_boss_rewards_counts_and_weapon_reselect_lock() -> void:
+	# 先在 (0, 6) 打一场精英战。
+	var elite_state := RunState.new(22)
+	_advance_sequentially(elite_state, 0, 5)
+	assert_bool(elite_state.advance_to(0, 6, RouteGenerator.TYPE_ELITE)).is_true()
+	elite_state.begin_battle()
+	assert_bool(elite_state.report_battle_result(true)).is_true()
+	assert_int(elite_state.currency).is_equal(RunState.INITIAL_CURRENCY + RunState.ELITE_CURRENCY_REWARD)
+	assert_int(elite_state.elite_wins).is_equal(1)
+	assert_int(elite_state.floors_cleared).is_equal(0)
+	assert_str(elite_state.pending_reward_id()).is_equal("reward_0")
+	assert_bool(elite_state.is_weapon_reselect_pending()).is_false()
+	assert_bool(elite_state.advance_to(0, 7, RouteGenerator.TYPE_BOSS)).is_false()
+	assert_bool(elite_state.claim_reward("reward_0", [MARK_SPEED])).is_true()
+
+	# 第 1 层 Boss 胜利后进入重选武器占位阶段，确认后才可进第 2 层第 1 节点。
+	assert_bool(elite_state.advance_to(0, 7, RouteGenerator.TYPE_BOSS)).is_true()
+	elite_state.begin_battle()
+	assert_bool(elite_state.report_battle_result(true)).is_true()
+	assert_int(elite_state.currency).is_equal(
+		RunState.INITIAL_CURRENCY + RunState.ELITE_CURRENCY_REWARD + RunState.BOSS_CURRENCY_REWARD
+	)
+	assert_int(elite_state.floors_cleared).is_equal(1)
+	assert_str(elite_state.pending_reward_id()).is_empty()
+	assert_bool(elite_state.is_weapon_reselect_pending()).is_true()
+	assert_bool(elite_state.advance_to(1, 0)).is_false()
+	assert_bool(elite_state.commit_weapon_reselect()).is_true()
+	assert_bool(elite_state.commit_weapon_reselect()).is_false()
+	assert_bool(elite_state.is_weapon_reselect_pending()).is_false()
+	assert_bool(elite_state.advance_to(1, 0)).is_true()
+
+	# 第 2 层 Boss 胜利后同样进入重选武器占位阶段。
+	_advance_sequentially(elite_state, 1, 6)
+	assert_bool(elite_state.advance_to(1, 7, RouteGenerator.TYPE_BOSS)).is_true()
+	elite_state.begin_battle()
+	assert_bool(elite_state.report_battle_result(true)).is_true()
+	assert_int(elite_state.floors_cleared).is_equal(2)
+	assert_bool(elite_state.is_weapon_reselect_pending()).is_true()
+	assert_bool(elite_state.advance_to(2, 0)).is_false()
+	assert_bool(elite_state.commit_weapon_reselect()).is_true()
+	assert_bool(elite_state.advance_to(2, 0)).is_true()
+
+	# 第 3 层 Boss 胜利后直接通关，不进入重选武器阶段。
+	_advance_sequentially(elite_state, 2, 6)
+	assert_bool(elite_state.advance_to(2, 7, RouteGenerator.TYPE_BOSS)).is_true()
+	elite_state.begin_battle()
+	assert_bool(elite_state.report_battle_result(true)).is_true()
+	assert_int(elite_state.floors_cleared).is_equal(3)
+	assert_bool(elite_state.is_weapon_reselect_pending()).is_false()
+	assert_bool(elite_state.is_run_completed()).is_true()
+	assert_bool(elite_state.commit_weapon_reselect()).is_false()
+
+
+func test_report_battle_result_updates_health_atomically_before_changed_signal() -> void:
+	var state := _state_in_battle(0, 0, 23)
+	var observed := []
+	state.changed.connect(func() -> void:
+		observed.append({
+			"health": state.health,
+			"in_battle": state.is_battle_in_progress(),
+			"defeated": state.is_run_defeated(),
+		})
+	)
+
+	assert_bool(state.report_battle_result(true, 2)).is_true()
+	assert_array(observed).is_equal([{"health": 2, "in_battle": false, "defeated": false}])
+	assert_bool(state.claim_reward("reward_0", [MARK_SPEED])).is_true()
+
+	assert_bool(state.advance_to(0, 1)).is_true()
+	state.begin_battle()
+	assert_bool(state.report_battle_result(false, 0)).is_true()
+	assert_dict(observed[-1]).is_equal({"health": 0, "in_battle": false, "defeated": true})
+	assert_bool(state.advance_to(0, 2)).is_false()
+
+
+func test_snapshot_round_trip_preserves_elite_floors_and_weapon_reselect_lock() -> void:
+	var state := RunState.new(24)
+	_advance_sequentially(state, 0, 5)
+	assert_bool(state.advance_to(0, 6, RouteGenerator.TYPE_ELITE)).is_true()
+	state.begin_battle()
+	assert_bool(state.report_battle_result(true, 2)).is_true()
+	assert_bool(state.claim_reward("reward_0", [MARK_SPEED])).is_true()
+	assert_bool(state.advance_to(0, 7, RouteGenerator.TYPE_BOSS)).is_true()
+	state.begin_battle()
+	assert_bool(state.report_battle_result(true, 2)).is_true()
+
+	var snap := state.snapshot()
+	var restored := RunState.from_snapshot(snap)
+	assert_dict(restored.snapshot()).is_equal(snap)
+	assert_int(restored.elite_wins).is_equal(1)
+	assert_int(restored.floors_cleared).is_equal(1)
+	assert_bool(restored.is_weapon_reselect_pending()).is_true()
+	assert_bool(restored.advance_to(1, 0)).is_false()
+	assert_bool(restored.commit_weapon_reselect()).is_true()
+	assert_bool(restored.advance_to(1, 0)).is_true()

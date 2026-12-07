@@ -138,6 +138,10 @@ func is_locked() -> bool:
 	return _locked
 
 
+func unlock() -> void:
+	_locked = false
+
+
 func _build_button(button_name: String, pos: Vector2, handler: Callable) -> ColorRect:
 	var button := ColorRect.new()
 	button.name = button_name

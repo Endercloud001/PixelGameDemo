@@ -17,6 +17,7 @@ const HINT_TEXTS := {
 	REASON_UNREACHABLE: "需要先通过前面的节点",
 }
 const HINT_SECONDS := 1.6
+const INPUT_GRACE_TICKS := 8
 
 const NODE_SIZE := Vector2(30, 36)
 const NODE_STEP_X := 36.0
@@ -53,6 +54,7 @@ var _current := {"floor_index": -1, "node_index": -1}
 var _playable_types: Array = []
 var _locked := false
 var _hint_ticks_left := 0
+var _input_grace_ticks := 0
 
 @onready var _container: Control = $Nodes
 @onready var _hint: Label = $Hint
@@ -83,9 +85,15 @@ func show_route(route: Array, current: Dictionary, playable_types: Array) -> voi
 	_locked = false
 	_hint.visible = false
 	_hint_ticks_left = 0
+	_input_grace_ticks = 0
 	visible = true
 	for key: Vector2i in _nodes:
 		_render_node(key.x, key.y)
+
+
+## 从选项/契约/重选界面返回地图时启用短暂输入隔离，避免快速二次点击穿到下一地图节点。
+func arm_input_grace(ticks: int = INPUT_GRACE_TICKS) -> void:
+	_input_grace_ticks = maxi(_input_grace_ticks, ticks)
 
 
 func get_node_rect(floor_index: int, node_index: int) -> Control:
@@ -123,6 +131,8 @@ func _reject(floor_index: int, node_index: int, reason := "") -> void:
 
 
 func _physics_process(_delta: float) -> void:
+	if _input_grace_ticks > 0:
+		_input_grace_ticks -= 1
 	if _hint_ticks_left > 0:
 		_hint_ticks_left -= 1
 		if _hint_ticks_left == 0:
@@ -221,6 +231,9 @@ func _render_node(floor_index: int, node_index: int) -> void:
 
 func _on_node_input(event: InputEvent, floor_index: int, node_index: int) -> void:
 	if _is_press(event):
+		if _input_grace_ticks > 0:
+			get_viewport().set_input_as_handled()
+			return
 		select_node(floor_index, node_index)
 		get_viewport().set_input_as_handled()
 

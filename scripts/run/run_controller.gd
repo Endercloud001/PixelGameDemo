@@ -9,10 +9,22 @@ extends Control
 const ROOM_SCENE := preload("res://scenes/rooms/room_01.tscn")
 const PLAYABLE_TYPES: Array = [
 	RouteGenerator.TYPE_COMBAT,
+	RouteGenerator.TYPE_ELITE,
 	RouteGenerator.TYPE_SHOP,
 	RouteGenerator.TYPE_REST,
 	RouteGenerator.TYPE_EVENT,
+	RouteGenerator.TYPE_BOSS,
 ]
+const COMBAT_TYPES: Array = [
+	RouteGenerator.TYPE_COMBAT,
+	RouteGenerator.TYPE_ELITE,
+	RouteGenerator.TYPE_BOSS,
+]
+const ENEMY_MAX_HEALTH_BY_TYPE := {
+	RouteGenerator.TYPE_COMBAT: 3,
+	RouteGenerator.TYPE_ELITE: 5,
+	RouteGenerator.TYPE_BOSS: 9,
+}
 ## 显示失败或结算后先忽略输入这么多 tick，避免触屏补发的模拟鼠标事件立刻触发重开。
 const RESTART_GRACE_TICKS := 30
 const DEFEAT_TEXT := "战斗失败\n按任意键以同一种子重开"
@@ -30,6 +42,7 @@ var _room: BattleRoom
 var _offered: Array = []
 var _awaiting_contract := false
 var _awaiting_node_option := false
+var _awaiting_weapon_reselect := false
 var _awaiting_restart := false
 var _restart_grace_ticks := 0
 var _selection_accepted := false
@@ -37,6 +50,7 @@ var _selection_accepted := false
 @onready var _route_view: RouteView = $RouteView
 @onready var _contract_view: ContractView = $ContractView
 @onready var _node_option_view: NodeOptionView = $NodeOptionView
+@onready var _weapon_reselect_view: WeaponReselectView = $WeaponReselectView
 @onready var _room_slot: Node2D = $RoomSlot
 @onready var _message: CanvasLayer = $Message
 @onready var _message_label: Label = $Message/Label
@@ -48,6 +62,7 @@ func _ready() -> void:
 	_route_view.node_selected.connect(_on_node_selected)
 	_contract_view.contract_chosen.connect(_on_contract_chosen)
 	_node_option_view.option_submitted.connect(_on_node_option_submitted)
+	_weapon_reselect_view.continued.connect(_on_weapon_reselect_continued)
 	start_run(start_seed)
 
 
@@ -58,10 +73,12 @@ func start_run(seed_value: int) -> void:
 	_offered = []
 	_awaiting_contract = false
 	_awaiting_node_option = false
+	_awaiting_weapon_reselect = false
 	_awaiting_restart = false
 	_restart_grace_ticks = 0
 	_contract_view.visible = false
 	_node_option_view.visible = false
+	_weapon_reselect_view.visible = false
 	_message.visible = false
 	_show_map()
 
@@ -103,6 +120,16 @@ func is_awaiting_node_option() -> bool:
 	return _awaiting_node_option
 
 
+func is_awaiting_weapon_reselect() -> bool:
+	return _awaiting_weapon_reselect
+
+
+func continue_weapon_reselect() -> bool:
+	if not _awaiting_weapon_reselect:
+		return false
+	return _weapon_reselect_view.submit_continue() and not _awaiting_weapon_reselect
+
+
 func submit_node_option_primary() -> bool:
 	if not _awaiting_node_option:
 		return false
@@ -141,14 +168,19 @@ func _input(event: InputEvent) -> void:
 
 func _on_node_selected(floor_index: int, node_index: int) -> void:
 	var type: String = RouteGenerator.node_at(_route, floor_index, node_index).get("type", "")
-	if not PLAYABLE_TYPES.has(type) or not _run_state.advance_to(floor_index, node_index):
-		if not _run_state.is_battle_in_progress() and not _awaiting_contract and not _awaiting_node_option:
+	if not PLAYABLE_TYPES.has(type) or not _run_state.advance_to(floor_index, node_index, type):
+		if (
+			not _run_state.is_battle_in_progress()
+			and not _awaiting_contract
+			and not _awaiting_node_option
+			and not _awaiting_weapon_reselect
+		):
 			_show_map()
 		return
 	_selection_accepted = true
 	_route_view.visible = false
-	if type == RouteGenerator.TYPE_COMBAT:
-		_enter_battle()
+	if COMBAT_TYPES.has(type):
+		_enter_battle(type)
 	else:
 		_enter_node_option(type)
 
@@ -173,17 +205,19 @@ func _on_node_option_submitted(action: String) -> void:
 		NodeOptionView.ACTION_LEAVE:
 			accepted = _run_state.commit_node_leave()
 	if not accepted:
+		_node_option_view.unlock()
 		return
 	_awaiting_node_option = false
 	_node_option_view.visible = false
-	_show_map()
+	_show_map(true)
 
 
-func _enter_battle() -> void:
+func _enter_battle(node_type: String = RouteGenerator.TYPE_COMBAT) -> void:
 	_run_state.begin_battle()
 	_room = ROOM_SCENE.instantiate() as BattleRoom
 	_room.set_node_mode(true)
 	_room_slot.add_child(_room)
+	_room.parameters.edit("enemy.max_health", int(ENEMY_MAX_HEALTH_BY_TYPE.get(node_type, 3)))
 	_room.battle_won.connect(_on_battle_won)
 	_room.battle_lost.connect(_on_battle_lost)
 	_clear_room_input()
@@ -193,10 +227,17 @@ func _enter_battle() -> void:
 
 
 func _on_battle_won() -> void:
-	if not _run_state.report_battle_result(true):
+	if not _run_state.report_battle_result(true, _room.get_player().get_health()):
 		return
-	_run_state.health = _room.get_player().get_health()
 	_freeze_room()
+	if _run_state.is_weapon_reselect_pending():
+		_awaiting_weapon_reselect = true
+		_weapon_reselect_view.show_reselect(_run_state)
+		return
+	if _run_state.is_run_completed():
+		_discard_room()
+		_show_summary()
+		return
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash("%d:%d" % [_run_state.seed_value, _run_state.reward_index])
 	_offered = ContractDraft.draw(_catalog, _run_state.pity_offset_permille, rng)
@@ -221,22 +262,35 @@ func _on_contract_chosen(contract_id: String) -> void:
 		_offered = []
 		_contract_view.visible = false
 		_discard_room()
-		_show_map()
+		_show_map(true)
 		return
+
+
+func _on_weapon_reselect_continued() -> void:
+	if not _awaiting_weapon_reselect:
+		return
+	if not _run_state.commit_weapon_reselect():
+		_weapon_reselect_view.unlock()
+		return
+	_awaiting_weapon_reselect = false
+	_weapon_reselect_view.visible = false
+	_discard_room()
+	_show_map(true)
 
 
 func _on_battle_lost() -> void:
-	if not _run_state.report_battle_result(false):
+	if not _run_state.report_battle_result(false, _room.get_player().get_health()):
 		return
-	_run_state.health = _room.get_player().get_health()
 	_freeze_room()
 	_show_message(DEFEAT_TEXT)
 	_awaiting_restart = true
 	_restart_grace_ticks = RESTART_GRACE_TICKS
 
 
-func _show_map() -> void:
+func _show_map(arm_grace: bool = false) -> void:
 	_route_view.show_route(_route, _run_state.current_position(), PLAYABLE_TYPES)
+	if arm_grace:
+		_route_view.arm_input_grace()
 	if _is_slice_end():
 		_show_summary()
 

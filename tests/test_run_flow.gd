@@ -32,6 +32,10 @@ func _node_option_view() -> NodeOptionView:
 	return _run.get_node("NodeOptionView") as NodeOptionView
 
 
+func _weapon_reselect_view() -> WeaponReselectView:
+	return _run.get_node("WeaponReselectView") as WeaponReselectView
+
+
 func _ticks(count: int) -> void:
 	for i in count:
 		await get_tree().physics_frame
@@ -374,6 +378,33 @@ func test_second_battle_ends_with_summary_merging_same_mark_id_and_restarts() ->
 		assert_bool(_run.select_node(0, 3)).is_true()
 		assert_bool(_run.submit_node_option_leave()).is_true()
 
+	# 第 1 层精英与后续节点已开放，走完其余 3 层 24 节点后在通关终点验证合并印记与重开。
+	var start_pos := _run.get_run_state().current_position()
+	var start_linear := int(start_pos["floor_index"]) * RouteGenerator.NODES_PER_FLOOR + int(start_pos["node_index"]) + 1
+	for linear in range(start_linear, RouteGenerator.FLOOR_COUNT * RouteGenerator.NODES_PER_FLOOR):
+		var f := linear / RouteGenerator.NODES_PER_FLOOR
+		var n := linear % RouteGenerator.NODES_PER_FLOOR
+		var entry := RouteGenerator.node_at(_run.get_route(), f, n)
+		var node_type: String = entry["type"]
+		if node_type in [RouteGenerator.TYPE_COMBAT, RouteGenerator.TYPE_ELITE, RouteGenerator.TYPE_BOSS]:
+			assert_bool(_run.select_node(f, n)).is_true()
+			var battle_room := _run.get_current_room()
+			battle_room.parameters.edit("enemy.death_fade_ticks", 2)
+			await get_tree().physics_frame
+			_kill_enemy(battle_room)
+			if node_type == RouteGenerator.TYPE_BOSS:
+				if f < RouteGenerator.FLOOR_COUNT - 1:
+					assert_bool(await _wait_until(_run.is_awaiting_weapon_reselect)).is_true()
+					assert_bool(_run.continue_weapon_reselect()).is_true()
+				else:
+					assert_bool(await _wait_until(_run.is_awaiting_restart)).is_true()
+			else:
+				assert_bool(await _wait_until(_run.is_awaiting_contract)).is_true()
+				assert_bool(_run.choose_contract(0)).is_true()
+		else:
+			assert_bool(_run.select_node(f, n)).is_true()
+			assert_bool(_run.submit_node_option_leave()).is_true()
+
 	assert_bool(_run.is_awaiting_restart()).is_true()
 	var summary := _run.get_summary_text()
 	assert_str(_run.get_message_text()).is_equal(summary)
@@ -397,6 +428,9 @@ func test_second_battle_ends_with_summary_merging_same_mark_id_and_restarts() ->
 	assert_int(reset_state.floor_index).is_equal(-1)
 	assert_int(reset_state.node_index).is_equal(-1)
 	assert_int(reset_state.health).is_equal(RunState.INITIAL_HEALTH)
+	assert_int(reset_state.currency).is_equal(RunState.INITIAL_CURRENCY)
+	assert_int(reset_state.elite_wins).is_zero()
+	assert_int(reset_state.floors_cleared).is_zero()
 	assert_array(reset_state.selected_marks).is_empty()
 	assert_int(reset_state.reward_index).is_zero()
 
@@ -429,6 +463,12 @@ func test_ui_labels_use_pixel_fonts_at_native_sizes() -> void:
 	_assert_label_font(option_view.get_primary_button().get_node("Fill/Label") as Label, UiFont.FONT_10, UiFont.SIZE_NORMAL)
 	_assert_label_font(option_view.get_leave_button().get_node("Fill/Label") as Label, UiFont.FONT_10, UiFont.SIZE_NORMAL)
 
+	var reselect_view := _weapon_reselect_view()
+	_assert_label_font(reselect_view.get_node("Title") as Label, UiFont.FONT_10, UiFont.SIZE_NORMAL)
+	_assert_label_font(reselect_view.get_node("Body") as Label, UiFont.FONT_10, UiFont.SIZE_NORMAL)
+	_assert_label_font(reselect_view.get_node("Status") as Label, UiFont.FONT_10, UiFont.SIZE_NORMAL)
+	_assert_label_font(reselect_view.get_continue_button().get_node("Fill/Label") as Label, UiFont.FONT_10, UiFont.SIZE_NORMAL)
+
 	_assert_label_font(_run.get_node("Message/Label") as Label, UiFont.FONT_10, UiFont.SIZE_NORMAL)
 
 
@@ -456,7 +496,10 @@ func test_shop_node_buys_once_and_disables_when_currency_is_insufficient() -> vo
 	_push_click(buy_center, false)
 	assert_int(state.currency).is_equal(123 - RunState.SHOP_PLACEHOLDER_PRICE)
 	assert_bool(_run.is_awaiting_node_option()).is_false()
-	assert_bool(_run.is_awaiting_restart()).is_true()
+	assert_bool(_run.is_awaiting_restart()).is_false()
+	assert_bool(_route_view().visible).is_true()
+	assert_bool(_route_view().is_node_selectable(0, 4)).is_true()
+	assert_bool(_route_view().is_node_playable(0, 4)).is_true()
 
 	_run.start_run(SEED)
 	await _enter_and_win(0, 0)
@@ -536,3 +579,171 @@ func test_node_option_click_does_not_leak_attack_into_next_battle() -> void:
 		await get_tree().physics_frame
 		assert_bool(player.is_slashing()).is_false()
 	Input.action_release("attack_mouse")
+
+
+func test_double_click_leave_at_same_coordinates_does_not_bleed_into_next_map_node() -> void:
+	# 种子 11 的事件 (0,2)「免费离开」按钮中心落在下一商店 (0,3) 地图矩形内。
+	await _enter_and_win(0, 0)
+	assert_bool(_run.choose_contract(0)).is_true()
+	await _enter_and_win(0, 1)
+	assert_bool(_run.choose_contract(0)).is_true()
+	assert_bool(_run.select_node(0, 2)).is_true()
+
+	var option_view := _node_option_view()
+	var leave_center := option_view.get_leave_button().get_global_rect().get_center()
+	assert_bool(_route_view().get_node_rect(0, 3).get_global_rect().has_point(leave_center)).is_true()
+
+	_push_click(leave_center, true)
+	_push_click(leave_center, false)
+	assert_bool(_run.is_awaiting_node_option()).is_false()
+	assert_bool(_route_view().visible).is_true()
+	assert_dict(_run.get_run_state().current_position()).is_equal({"floor_index": 0, "node_index": 2})
+
+	# 同一坐标快速二次点击不得穿到 (0, 3) 商店。
+	await get_tree().physics_frame
+	_push_click(leave_center, true)
+	_push_click(leave_center, false)
+	assert_bool(_run.is_awaiting_node_option()).is_false()
+	assert_bool(_route_view().visible).is_true()
+	assert_dict(_run.get_run_state().current_position()).is_equal({"floor_index": 0, "node_index": 2})
+
+	# 经过短暂输入隔离后，有意点击同一坐标可正常进入 (0, 3)。
+	await _ticks(RouteView.INPUT_GRACE_TICKS)
+	_push_click(leave_center, true)
+	_push_click(leave_center, false)
+	assert_bool(_run.is_awaiting_node_option()).is_true()
+	assert_dict(_run.get_run_state().current_position()).is_equal({"floor_index": 0, "node_index": 3})
+
+
+func test_full_three_floor_24_node_run_verifies_hp_currency_boss_reselect_and_variant() -> void:
+	# 种子 11 第 2 层变体为 fantasy_beast 或 robot，保留标识且全 24 节点可通。
+	var route := _run.get_route()
+	assert_int(route.size()).is_equal(24)
+	var floor_2_variant: String = RouteGenerator.node_at(route, 1, 0).get("variant", "")
+	assert_bool(floor_2_variant in RouteGenerator.FLOOR_2_VARIANTS).is_true()
+
+	var state := _run.get_run_state()
+	var expected_currency := RunState.INITIAL_CURRENCY
+	var expected_elites := 0
+	var expected_floors := 0
+
+	for f in RouteGenerator.FLOOR_COUNT:
+		for n in RouteGenerator.NODES_PER_FLOOR:
+			var node_type: String = RouteGenerator.node_at(route, f, n)["type"]
+			if node_type in [RouteGenerator.TYPE_COMBAT, RouteGenerator.TYPE_ELITE, RouteGenerator.TYPE_BOSS]:
+				assert_bool(_run.select_node(f, n)).is_true()
+				var room := _run.get_current_room()
+				var expected_hp := 3
+				if node_type == RouteGenerator.TYPE_ELITE:
+					expected_hp = 5
+				elif node_type == RouteGenerator.TYPE_BOSS:
+					expected_hp = 9
+				assert_int(room.get_enemy().get_max_health()).is_equal(expected_hp)
+				room.parameters.edit("enemy.death_fade_ticks", 2)
+				await get_tree().physics_frame
+				_kill_enemy(room)
+
+				if node_type == RouteGenerator.TYPE_BOSS:
+					expected_currency += RunState.BOSS_CURRENCY_REWARD
+					expected_floors += 1
+					if f < RouteGenerator.FLOOR_COUNT - 1:
+						assert_bool(await _wait_until(_run.is_awaiting_weapon_reselect)).is_true()
+						assert_int(state.currency).is_equal(expected_currency)
+						assert_int(state.floors_cleared).is_equal(expected_floors)
+						assert_str(state.pending_reward_id()).is_empty()
+						var reselect := _weapon_reselect_view()
+						assert_bool(reselect.visible).is_true()
+						assert_str(reselect.get_body_text()).contains("当前仅长剑可用")
+						assert_str(reselect.get_continue_text()).is_equal("继续")
+						# 未点击继续前不得推进到下一层。
+						assert_bool(_run.select_node(f + 1, 0)).is_false()
+						var continue_center := reselect.get_continue_button().get_global_rect().get_center()
+						_push_click(continue_center, true)
+						_push_click(continue_center, false)
+						# 防重复提交。
+						_push_click(continue_center, true)
+						_push_click(continue_center, false)
+						assert_bool(_run.is_awaiting_weapon_reselect()).is_false()
+						assert_bool(reselect.visible).is_false()
+						assert_bool(_route_view().visible).is_true()
+					else:
+						assert_bool(await _wait_until(_run.is_awaiting_restart)).is_true()
+						assert_bool(_run.is_awaiting_weapon_reselect()).is_false()
+						assert_int(state.currency).is_equal(expected_currency)
+						assert_int(state.floors_cleared).is_equal(3)
+				else:
+					expected_currency += RunState.ELITE_CURRENCY_REWARD if node_type == RouteGenerator.TYPE_ELITE else RunState.COMBAT_CURRENCY_REWARD
+					if node_type == RouteGenerator.TYPE_ELITE:
+						expected_elites += 1
+					assert_bool(await _wait_until(_run.is_awaiting_contract)).is_true()
+					assert_int(state.currency).is_equal(expected_currency)
+					assert_int(state.elite_wins).is_equal(expected_elites)
+					assert_bool(_run.choose_contract(0)).is_true()
+			else:
+				assert_bool(_run.select_node(f, n)).is_true()
+				if node_type == RouteGenerator.TYPE_SHOP and state.currency >= RunState.SHOP_PLACEHOLDER_PRICE:
+					assert_bool(_run.submit_node_option_primary()).is_true()
+					expected_currency -= RunState.SHOP_PLACEHOLDER_PRICE
+				else:
+					assert_bool(_run.submit_node_option_leave()).is_true()
+
+	assert_bool(state.is_run_completed()).is_true()
+	assert_int(state.elite_wins).is_equal(3)
+	assert_int(state.floors_cleared).is_equal(3)
+	assert_str(_run.get_message_text()).contains("本轮试玩结束")
+
+
+func test_defeat_in_elite_preserves_heavy_hit_stop_and_grants_no_rewards() -> void:
+	await _enter_and_win(0, 0)
+	assert_bool(_run.choose_contract(0)).is_true()
+	await _enter_and_win(0, 1)
+	assert_bool(_run.choose_contract(0)).is_true()
+	assert_bool(_run.select_node(0, 2)).is_true()
+	assert_bool(_run.submit_node_option_leave()).is_true()
+	assert_bool(_run.select_node(0, 3)).is_true()
+	assert_bool(_run.submit_node_option_leave()).is_true()
+
+	# 种子 11 的 (0, 4) 为精英节点。
+	assert_str(RouteGenerator.node_at(_run.get_route(), 0, 4)["type"]).is_equal(RouteGenerator.TYPE_ELITE)
+	assert_bool(_run.select_node(0, 4)).is_true()
+	var room := _run.get_current_room()
+	room.parameters.edit("stop.heavy_ticks", 3)
+	await get_tree().physics_frame
+
+	var state := _run.get_run_state()
+	var currency_before := state.currency
+	var player := room.get_player()
+	assert_bool(player.take_damage(player.get_health(), room.get_enemy().global_position)).is_true()
+	assert_int(room.get_hit_stop_remaining_ticks()).is_equal(3)
+	await _ticks(2)
+	assert_bool(room.is_combat_tick_frozen()).is_true()
+	assert_bool(_run.is_awaiting_restart()).is_false()
+
+	assert_bool(await _wait_until(_run.is_awaiting_restart)).is_true()
+	assert_str(_run.get_message_text()).is_equal(RunController.DEFEAT_TEXT)
+	assert_int(state.currency).is_equal(currency_before)
+	assert_int(state.elite_wins).is_zero()
+	assert_int(state.floors_cleared).is_zero()
+	assert_bool(_run.is_awaiting_contract()).is_false()
+	assert_bool(_run.is_awaiting_weapon_reselect()).is_false()
+	assert_str(state.pending_reward_id()).is_empty()
+
+
+func test_rejected_node_option_unlocks_view_for_leave() -> void:
+	await _enter_and_win(0, 0)
+	assert_bool(_run.choose_contract(0)).is_true()
+	await _enter_and_win(0, 1)
+	assert_bool(_run.choose_contract(0)).is_true()
+	assert_bool(_run.select_node(0, 2)).is_true()
+	assert_bool(_run.submit_node_option_leave()).is_true()
+
+	assert_bool(_run.select_node(0, 3)).is_true()
+	var option_view := _node_option_view()
+	assert_bool(option_view.is_primary_enabled()).is_true()
+	# 模拟界面显示后余额被外部扣减导致 RunState 拒绝购买，选项页不得永久锁死。
+	_run.get_run_state().currency = 0
+	assert_bool(_run.submit_node_option_primary()).is_false()
+	assert_bool(option_view.is_locked()).is_false()
+	assert_bool(_run.is_awaiting_node_option()).is_true()
+	assert_bool(_run.submit_node_option_leave()).is_true()
+	assert_bool(_run.is_awaiting_node_option()).is_false()

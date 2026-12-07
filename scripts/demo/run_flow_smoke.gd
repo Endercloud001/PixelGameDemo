@@ -157,7 +157,7 @@ func _run_smoke() -> void:
 					_fail("rest leave failed at (%d, %d)" % [f, n])
 					return
 			else:
-				if not _run.submit_node_option_leave():
+				if not _run.is_awaiting_event() or not _run.submit_node_option_leave():
 					_fail("event leave failed at (%d, %d)" % [f, n])
 					return
 
@@ -166,6 +166,9 @@ func _run_smoke() -> void:
 		return
 
 	var state := _run.get_run_state()
+	if state.seen_event_ids.size() != 6:
+		_fail("expected six unique events during the 24-node run")
+		return
 	var summary := _run.get_summary_text()
 	for expected in [RunController.VICTORY_TITLE, "M：%d" % state.meta_currency_preview(), "未写入存档", "阶段1占位基线/取证"]:
 		if not summary.contains(expected):

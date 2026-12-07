@@ -366,7 +366,7 @@ func test_restart_resets_state_and_replays_the_same_contracts() -> void:
 	assert_int(_run.get_run_state().pity_offset_permille).is_equal(first_offset)
 
 
-func test_event_node_shows_placeholder_and_returns_to_map() -> void:
+func test_event_node_shows_choices_and_returns_to_map() -> void:
 	await _enter_and_win(0, 0)
 	assert_bool(_run.choose_contract(0)).is_true()
 	await _enter_and_win(0, 1)
@@ -376,10 +376,11 @@ func test_event_node_shows_placeholder_and_returns_to_map() -> void:
 	assert_that(_run.get_current_room()).is_null()
 	assert_int(_run.get_node("RoomSlot").get_child_count()).is_zero()
 	assert_bool(_run.is_awaiting_node_option()).is_true()
-	var option_view := _node_option_view()
+	var option_view := _run.get_event_view()
+	var leave_button := option_view.get_choice_button(_run.get_run_state().event_choices().size() - 1)
 	assert_bool(option_view.visible).is_true()
-	assert_bool(option_view.get_primary_button().visible).is_false()
-	assert_str(option_view.get_leave_text()).is_equal("免费离开")
+	assert_bool(_run.is_awaiting_event()).is_true()
+	assert_str(leave_button.get_node("Label").text).contains("免费离开")
 	assert_bool(_route_view().visible).is_false()
 	assert_dict(_run.get_run_state().current_position()).is_equal({"floor_index": 0, "node_index": 2})
 	assert_bool(_run.select_node(0, 3)).is_false()
@@ -389,7 +390,7 @@ func test_event_node_shows_placeholder_and_returns_to_map() -> void:
 	assert_bool(_run.is_awaiting_node_option()).is_true()
 	assert_bool(option_view.visible).is_true()
 
-	var leave_center := option_view.get_leave_button().get_global_rect().get_center()
+	var leave_center := leave_button.get_global_rect().get_center()
 	_push_click(leave_center, true)
 	_push_click(leave_center, false)
 	assert_bool(_run.is_awaiting_node_option()).is_false()
@@ -968,9 +969,10 @@ func test_node_option_click_does_not_leak_attack_into_next_battle() -> void:
 	assert_bool(_run.choose_contract(0)).is_true()
 	assert_bool(_run.select_node(0, 1)).is_true()
 
-	var option_view := _node_option_view()
+	var option_view := _run.get_event_view()
+	var leave_button := option_view.get_choice_button(_run.get_run_state().event_choices().size() - 1)
 	Input.action_press("attack_mouse")
-	var leave_center := option_view.get_leave_button().get_global_rect().get_center()
+	var leave_center := leave_button.get_global_rect().get_center()
 	_push_click(leave_center, true)
 	_push_click(leave_center, false)
 	assert_bool(_run.is_awaiting_node_option()).is_false()
@@ -991,8 +993,10 @@ func test_double_click_leave_at_same_coordinates_does_not_bleed_into_next_map_no
 	assert_bool(_run.choose_contract(0)).is_true()
 	assert_bool(_run.select_node(0, 2)).is_true()
 
-	var option_view := _node_option_view()
-	var leave_center := option_view.get_leave_button().get_global_rect().get_center()
+	var option_view := _run.get_event_view()
+	var leave_button := option_view.get_choice_button(_run.get_run_state().event_choices().size() - 1)
+	var leave_center := _route_view().get_node_rect(0, 3).get_global_rect().get_center()
+	assert_bool(leave_button.get_global_rect().has_point(leave_center)).is_true()
 	assert_bool(_route_view().get_node_rect(0, 3).get_global_rect().has_point(leave_center)).is_true()
 
 	_push_click(leave_center, true)

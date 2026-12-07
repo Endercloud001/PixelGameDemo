@@ -157,19 +157,18 @@ func test_visual_brushing_without_box_overlap_does_not_hurt_the_player() -> void
 	assert_bool(HitboxResolver.overlaps(_player.get_hurt_box(), _enemy.get_contact_box())).is_false()
 
 	await _advance(30)
-	assert_int(_player.get_health()).is_equal(3)
-	assert_int(_hud.get_filled_count()).is_equal(3)
+	assert_int(_player.get_health()).is_equal(30)
+	assert_int(_hud.get_filled_count()).is_equal(30)
 
 
-func test_real_contact_box_overlap_deals_one_point_and_updates_the_life_blocks() -> void:
+func test_real_contact_box_overlap_deals_ten_points_and_updates_the_health_readout() -> void:
 	_place_bodies(300.0, 312.0)
 	await _advance(1)
 
-	assert_int(_player.get_health()).is_equal(2)
-	assert_int(_hud.get_filled_count()).is_equal(2)
-	assert_that(_hud.get_slot_color(0)).is_equal(HealthHud.FILLED_COLOR)
-	assert_that(_hud.get_slot_color(1)).is_equal(HealthHud.FILLED_COLOR)
-	assert_that(_hud.get_slot_color(2)).is_equal(HealthHud.EMPTY_COLOR)
+	assert_int(_player.get_health()).is_equal(20)
+	assert_int(_hud.get_filled_count()).is_equal(20)
+	assert_bool(_hud.is_using_text()).is_true()
+	assert_str(_hud.get_health_text()).is_equal("20 / 30")
 	assert_int(_combat.get_contact_hit_count()).is_equal(1)
 	assert_int(_player.get_invulnerable_ticks()).is_equal(60)
 	assert_int(_enemy.get_contact_cooldown_ticks()).is_equal(60)
@@ -183,12 +182,12 @@ func test_the_player_can_walk_into_the_stopped_enemy_until_the_boxes_overlap() -
 	var enemy_x_at_hurt := 0.0
 	for i in 20:
 		await _advance(1)
-		if hurt_tick < 0 and _player.get_health() < 3:
+		if hurt_tick < 0 and _player.get_health() < _player.get_max_health():
 			hurt_tick = i + 1
 			enemy_x_at_hurt = _enemy.position.x
 
 	assert_bool(hurt_tick > 0).is_true()
-	assert_int(_player.get_health()).is_equal(2)
+	assert_int(_player.get_health()).is_equal(20)
 	# 敌人先停在 24 px 外，玩家主动走进判定框才受伤。
 	assert_float(enemy_x_at_hurt).is_between(399.0, 401.0)
 
@@ -218,7 +217,7 @@ func test_hitstun_holds_the_120_knockback_for_six_ticks_over_held_input_and_slas
 	_enemy.position = Vector2(_player.position.x + 5.0, ENEMY_GROUND_Y)
 
 	await _advance(1)
-	assert_int(_player.get_health()).is_equal(2)
+	assert_int(_player.get_health()).is_equal(20)
 	assert_bool(_player.is_in_hitstun()).is_true()
 	await _advance(_room.get_hit_stop_remaining_ticks())
 	# 朝右按住输入、且正在挥砍，但击退优先级更高：方向仍是远离敌人（向左）。
@@ -261,7 +260,7 @@ func test_input_pressed_during_hitstun_is_sampled_and_jumps_when_hitstun_ends() 
 func test_invulnerability_blinks_then_ends_visible_after_sixty_ticks() -> void:
 	_place_bodies(300.0, 312.0)
 	await _advance(1)
-	assert_int(_player.get_health()).is_equal(2)
+	assert_int(_player.get_health()).is_equal(20)
 
 	# 把敌人移远，排除后续接触，只看无敌表现。
 	_enemy.position = Vector2(600.0, ENEMY_GROUND_Y)
@@ -289,7 +288,7 @@ func test_invulnerability_blinks_then_ends_visible_after_sixty_ticks() -> void:
 func test_invulnerability_uses_real_ticks_and_contact_cooldown_uses_combat_ticks() -> void:
 	_place_bodies(300.0, 312.0)
 	await _advance(1)
-	assert_int(_player.get_health()).is_equal(2)
+	assert_int(_player.get_health()).is_equal(20)
 	var frozen_ticks := _room.get_hit_stop_remaining_ticks()
 
 	# 每一 tick 都重新贴回敌人，保证接触持续存在。
@@ -297,7 +296,7 @@ func test_invulnerability_uses_real_ticks_and_contact_cooldown_uses_combat_ticks
 		_player.position = Vector2(_enemy.position.x - 10.0, GROUND_Y)
 		_player.velocity = Vector2.ZERO
 		await _advance(1)
-	assert_int(_player.get_health()).is_equal(2)
+	assert_int(_player.get_health()).is_equal(20)
 	assert_int(_player.get_invulnerable_ticks()).is_equal(1)
 
 	for ticks_left in range(frozen_ticks, 0, -1):
@@ -306,20 +305,20 @@ func test_invulnerability_uses_real_ticks_and_contact_cooldown_uses_combat_ticks
 		await _advance(1)
 		assert_int(_player.get_invulnerable_ticks()).is_equal(0)
 		assert_int(_enemy.get_contact_cooldown_ticks()).is_equal(ticks_left)
-		assert_int(_player.get_health()).is_equal(2)
+		assert_int(_player.get_health()).is_equal(20)
 	_player.position = Vector2(_enemy.position.x - 10.0, GROUND_Y)
 	_player.velocity = Vector2.ZERO
 	await _advance(1)
-	assert_int(_player.get_health()).is_equal(1)
+	assert_int(_player.get_health()).is_equal(10)
 	assert_int(_player.get_invulnerable_ticks()).is_equal(60)
-	assert_int(_hud.get_filled_count()).is_equal(1)
+	assert_int(_hud.get_filled_count()).is_equal(10)
 
 	# 再过 60 个战斗 tick，下一次有效接触将生命扣到 0，并登记重档顿帧。
 	for i in 59 + frozen_ticks:
 		_player.position = Vector2(_enemy.position.x - 10.0, GROUND_Y)
 		_player.velocity = Vector2.ZERO
 		await _advance(1)
-	assert_int(_player.get_health()).is_equal(1)
+	assert_int(_player.get_health()).is_equal(10)
 
 	_player.position = Vector2(_enemy.position.x - 10.0, GROUND_Y)
 	_player.velocity = Vector2.ZERO
@@ -339,7 +338,7 @@ func test_invulnerability_uses_real_ticks_and_contact_cooldown_uses_combat_ticks
 	await get_tree().create_timer(0.0, true, true).timeout
 	assert_int(Engine.get_physics_frames()).is_equal(last_frozen_frame)
 	assert_int(_player.get_health()).is_equal(_player.get_max_health())
-	assert_int(_hud.get_filled_count()).is_equal(3)
+	assert_int(_hud.get_filled_count()).is_equal(_player.get_max_health())
 	assert_bool(_room.is_hit_stop_active()).is_false()
 
 

@@ -42,6 +42,20 @@ $exportRelative = "build/p0-windows-smoke/$RunId/export/PixelGameDemo.exe"
 $script:lastStdout = ""
 $script:lastStderr = ""
 
+function Get-Sha256Hex([string]$Path) {
+    $sha = [System.Security.Cryptography.SHA256]::Create()
+    try {
+        $stream = [System.IO.File]::OpenRead($Path)
+        try {
+            return ([System.BitConverter]::ToString($sha.ComputeHash($stream)) -replace '-', '')
+        } finally {
+            $stream.Dispose()
+        }
+    } finally {
+        $sha.Dispose()
+    }
+}
+
 function Fail([string]$message) {
     Write-Host ""
     Write-Host "SMOKE RUN FAIL: $message" -ForegroundColor Red
@@ -287,7 +301,7 @@ if ($smoke.ExitCode -ne 0) {
 }
 
 $text = $smoke.StdOut
-$buildInfoHash = (Get-FileHash -Algorithm SHA256 -LiteralPath $buildInfoPath).Hash.ToLowerInvariant()
+$buildInfoHash = (Get-Sha256Hex $buildInfoPath).ToLowerInvariant()
 if ($text -notmatch "(?m)^SMOKE build_info_sha256=$buildInfoHash\s*$" -or
     $text -notmatch '(?m)^SMOKE assert build_overlay=pass\s*$') {
     Fail "包内构建标识、F2 叠加层或随包文件不一致"
@@ -351,12 +365,12 @@ if ($runSmokeText -match '(?m)^SMOKE_RUN FAIL') {
 }
 if ($runSmokeText -notmatch '(?m)^SMOKE_RUN runtime exported=true' -or
     $runSmokeText -notmatch '(?m)^SMOKE_RUN route_nodes=24\b' -or
-    $runSmokeText -notmatch '(?m)^SMOKE_RUN restart currency=99 health=3\s*$' -or
+    $runSmokeText -notmatch '(?m)^SMOKE_RUN restart currency=99 health=30\s*$' -or
     $runSmokeText -notmatch '(?m)^SMOKE_RUN PASS\s*$') {
     Fail "真实入口 24 节点烟测缺少关键通关/重开证据（见 run_flow_smoke.stdout.log）"
 }
 
-$exeHash = (Get-FileHash -Algorithm SHA256 -LiteralPath $exePath).Hash
+$exeHash = Get-Sha256Hex $exePath
 @(
     "P0 Windows export gameplay smoke",
     "run_id=$RunId",

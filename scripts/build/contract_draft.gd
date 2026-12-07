@@ -9,6 +9,21 @@ const DRAW_SIZE := 3
 const MIN_PER_RARITY := DRAW_SIZE
 const RARITIES: Array[String] = ["common", "rare", "epic"]
 const KINDS: Array[String] = ["general", "sword"]
+## 已注册、能在 Player/RoomCombat 中真实结算的契约效果键。
+const EFFECTS: Array[String] = [
+	"player.max_speed",
+	"player.jump_speed",
+	"player.attack_move_speed",
+	"player.fall_gravity",
+	"player.coyote_window_ticks",
+	"player.attack_damage",
+	"player.attack_anticipation_ticks",
+	"player.attack_recovery_ticks",
+	"player.attack_box",
+	"player.crit_chance",
+	"player.invulnerability_ticks",
+	"player.max_health",
+]
 const WEIGHT_TOTAL := 10000
 const INITIAL_OFFSET_PERMILLE := -500
 const RARITY_WEIGHTS_PERMILLE := {"common": 6000, "rare": 3700, "epic": 300}
@@ -34,41 +49,29 @@ static func load_catalog(path: String) -> Array:
 	return [] if not errors.is_empty() else catalog
 
 
+## 用通用 DataValidator 做结构、唯一性、区间与正负一致性校验。
 static func validate(catalog: Array) -> Array[String]:
-	var errors: Array[String] = []
-	var seen_ids := {}
+	var errors := DataValidator.validate_unique_ids(catalog, "contracts")
 	var counts := {}
 	for rarity in RARITIES:
 		counts[rarity] = 0
 	for index in catalog.size():
 		var entry: Variant = catalog[index]
-		var where := "contracts[%d]" % index
+		var where := DataValidator.entry_where(entry, "contracts", index)
 		if not entry is Dictionary:
-			errors.append("%s 不是对象" % where)
 			continue
-		for field in ["id", "rarity", "mark", "negative_mark"]:
-			if not entry.has(field):
-				errors.append("%s 缺少字段 %s" % [where, field])
-		var id: Variant = entry.get("id")
-		if not _is_non_empty_string(id):
-			errors.append("%s 的 id 必须是非空字符串" % where)
-		elif seen_ids.has(id):
-			errors.append("%s 的 id 重复：%s" % [where, id])
-		else:
-			seen_ids[id] = true
+		errors.append_array(DataValidator.validate_required_fields(
+			entry, ["id", "rarity", "mark", "negative_mark"], where
+		))
 		var rarity: Variant = entry.get("rarity")
 		if rarity is String and RARITIES.has(rarity):
 			counts[rarity] += 1
 		elif entry.has("rarity"):
 			errors.append("%s 的稀有度非法：%s" % [where, rarity])
-		if entry.has("mark"):
-			errors.append_array(_validate_mark(entry["mark"], where + ".mark"))
-		var negative: Variant = entry.get("negative_mark")
-		if negative != null:
-			errors.append_array(_validate_mark(negative, where + ".negative_mark"))
-			if entry.get("mark") is Dictionary and negative is Dictionary \
-					and entry["mark"].get("kind") != negative.get("kind"):
-				errors.append("%s 的正负印记 kind 不一致" % where)
+		errors.append_array(DataValidator.validate_mark_pair(
+			entry.get("mark"), entry.get("negative_mark"), where, KINDS, EFFECTS
+		))
+		errors.append_array(DataValidator.validate_no_floor_multipliers(entry, where))
 	for rarity in RARITIES:
 		if counts[rarity] < MIN_PER_RARITY:
 			errors.append("稀有度 %s 只有 %d 条，至少需要 %d 条" % [rarity, counts[rarity], MIN_PER_RARITY])
@@ -115,28 +118,3 @@ static func _roll_rarity(table: Dictionary, rng: RandomNumberGenerator) -> Strin
 		if roll < 0:
 			return rarity
 	return RARITIES[-1]
-
-
-static func _validate_mark(mark: Variant, where: String) -> Array[String]:
-	var errors: Array[String] = []
-	if not mark is Dictionary:
-		errors.append("%s 必须是对象" % where)
-		return errors
-	for field in ["id", "kind", "effect", "amount"]:
-		if not mark.has(field):
-			errors.append("%s 缺少字段 %s" % [where, field])
-	if mark.has("id") and not _is_non_empty_string(mark["id"]):
-		errors.append("%s.id 必须是非空字符串" % where)
-	if mark.has("kind") and not (mark["kind"] is String and KINDS.has(mark["kind"])):
-		errors.append("%s.kind 非法：%s" % [where, mark["kind"]])
-	if mark.has("effect") and not _is_non_empty_string(mark["effect"]):
-		errors.append("%s.effect 必须是非空字符串" % where)
-	if mark.has("amount"):
-		var amount: Variant = mark["amount"]
-		if not (amount is float or amount is int) or is_zero_approx(float(amount)):
-			errors.append("%s.amount 必须是非零数值" % where)
-	return errors
-
-
-static func _is_non_empty_string(value: Variant) -> bool:
-	return value is String and not value.strip_edges().is_empty()

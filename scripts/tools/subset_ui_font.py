@@ -17,7 +17,7 @@ from pathlib import Path
 from fontTools import subset
 
 ROOT = Path(__file__).resolve().parents[2]
-SCAN = ["scripts/ui", "scripts/run", "scripts/build", "scenes/ui", "scenes/run", "data/contracts"]
+SCAN = ["scripts/ui", "scripts/run", "scripts/build", "scenes/ui", "scenes/run", "data/contracts", "data/economy"]
 EXTRA = "—−：，。！？、…（）「」【】·＋－×÷％"  # 破折号、U+2212 负号及常用全角标点
 SIZES = ["10px", "8px"]
 

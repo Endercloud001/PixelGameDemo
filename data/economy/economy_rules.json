@@ -1,0 +1,16 @@
+{
+	"version": 1,
+	"initial_health": 30,
+	"start_currency": 99,
+	"base_attack_damage": 10,
+	"node_income": {
+		"combat": 12,
+		"elite": 28,
+		"boss": 20
+	},
+	"rest_heal_ratio": 0.3,
+	"last_stand_per_floor": 1,
+	"event_income_cap_per_floor": 70,
+	"event_income_cap_per_run": 150,
+	"discount_floor": 0.5
+}

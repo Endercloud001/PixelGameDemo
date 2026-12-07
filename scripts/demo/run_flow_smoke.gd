@@ -141,13 +141,15 @@ func _run_smoke() -> void:
 					_fail("shop leave failed at (%d, %d)" % [f, n])
 					return
 			elif node_type == RouteGenerator.TYPE_REST:
-				if _run.get_run_state().health < RunState.INITIAL_HEALTH:
+				var max_hp := _run.get_run_state().effective_max_health()
+				if _run.get_run_state().health < max_hp:
 					var hp_before := _run.get_run_state().health
 					if not _run.submit_node_option_primary():
 						_fail("rest heal failed at (%d, %d)" % [f, n])
 						return
-					if _run.get_run_state().health != mini(RunState.INITIAL_HEALTH, hp_before + 1):
-						_fail("rest heal amount mismatch")
+					var expected_hp := mini(max_hp, hp_before + RunState.rest_heal_amount(max_hp))
+					if _run.get_run_state().health != expected_hp:
+						_fail("rest heal amount mismatch: got=%d want=%d" % [_run.get_run_state().health, expected_hp])
 						return
 					healed_at_rest = true
 				elif not _run.submit_node_option_leave():
@@ -195,7 +197,11 @@ func _run_smoke() -> void:
 		_fail("restart_same_seed failed")
 		return
 	var reset_state := _run.get_run_state()
-	if reset_state.currency != RunState.INITIAL_CURRENCY or reset_state.health != RunState.INITIAL_HEALTH or not reset_state.selected_marks.is_empty():
+	if (
+		reset_state.currency != EconomyRules.start_currency()
+		or reset_state.health != EconomyRules.initial_health()
+		or not reset_state.selected_marks.is_empty()
+	):
 		_fail("restart_same_seed did not reset state cleanly")
 		return
 	print("SMOKE_RUN restart currency=%d health=%d" % [reset_state.currency, reset_state.health])

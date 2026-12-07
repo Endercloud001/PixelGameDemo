@@ -25,8 +25,20 @@ ARCHIVED_FILE = "docs/archived/vs1-vs2/old.md"
 BIG_TEXT = "".join(f"line {i}\n" for i in range(40))
 
 
+_STRIPPED_ENV_KEYS = {
+    "ALLOW_ARCHIVED_EDIT",
+    "GIT_DIR",
+    "GIT_WORK_TREE",
+    "GIT_INDEX_FILE",
+    "GIT_COMMON_DIR",
+    "GIT_OBJECT_DIRECTORY",
+    "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+    "GIT_PREFIX",
+}
+
+
 def run(cmd: list[str], cwd: Path | None = None, env: dict | None = None):
-    child_env = {k: v for k, v in os.environ.items() if k != "ALLOW_ARCHIVED_EDIT"}
+    child_env = {k: v for k, v in os.environ.items() if k not in _STRIPPED_ENV_KEYS}
     # Windows 控制台默认用本地代码页；固定 UTF-8，避免中文输出在管道里解码失败。
     child_env["PYTHONUTF8"] = "1"
     child_env["PYTHONIOENCODING"] = "utf-8"

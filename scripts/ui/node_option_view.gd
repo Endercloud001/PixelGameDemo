@@ -45,7 +45,9 @@ func _ready() -> void:
 func show_option(node_type: String, state: RunState) -> void:
 	_locked = false
 	visible = true
-	_status.text = "生命: %d/%d  货币: %d" % [state.health, RunState.INITIAL_HEALTH, state.currency]
+	_status.text = "生命: %d/%d  货币: %d" % [
+		state.health, state.effective_max_health(), state.currency
+	]
 	_reason.text = ""
 	_reason.visible = false
 	_primary_button.modulate = Color.WHITE
@@ -66,10 +68,11 @@ func show_option(node_type: String, state: RunState) -> void:
 			_set_button_text(_primary_button, "购买占位补给（%d 货币）" % RunState.SHOP_PLACEHOLDER_PRICE)
 			_set_button_text(_leave_button, "离开")
 		RouteGenerator.TYPE_REST:
-			var heal_amount := RunState.rest_heal_amount(RunState.INITIAL_HEALTH)
+			var max_health := state.effective_max_health()
+			var heal_amount := RunState.rest_heal_amount(max_health)
 			_title.text = "休息处（占位）"
 			_primary_action = ACTION_HEAL
-			_primary_enabled = state.health < RunState.INITIAL_HEALTH
+			_primary_enabled = state.health < max_health
 			_primary_button.visible = true
 			_primary_button.color = HEAL_BORDER if _primary_enabled else DISABLED_BORDER
 			if not _primary_enabled:

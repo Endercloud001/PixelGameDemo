@@ -197,22 +197,22 @@ func test_editing_enemy_max_health_updates_active_enemy_for_elite_and_boss() -> 
 	_room.set_node_mode(true)
 	await _probe.ticked
 	var enemy := _room.get_enemy()
-	assert_int(enemy.get_max_health()).is_equal(3)
-	assert_int(enemy.get_health()).is_equal(3)
+	assert_int(enemy.get_max_health()).is_equal(30)
+	assert_int(enemy.get_health()).is_equal(30)
 
-	_room.parameters.edit("enemy.max_health", 5)
-	assert_int(enemy.get_max_health()).is_equal(5)
-	assert_int(enemy.get_health()).is_equal(5)
+	_room.parameters.edit("enemy.max_health", 50)
+	assert_int(enemy.get_max_health()).is_equal(50)
+	assert_int(enemy.get_health()).is_equal(50)
 
-	_room.parameters.edit("enemy.max_health", 9)
-	assert_int(enemy.get_max_health()).is_equal(9)
-	assert_int(enemy.get_health()).is_equal(9)
+	_room.parameters.edit("enemy.max_health", 90)
+	assert_int(enemy.get_max_health()).is_equal(90)
+	assert_int(enemy.get_health()).is_equal(90)
 
-	enemy.take_damage(5, _player.position)
-	assert_int(enemy.get_health()).is_equal(4)
+	enemy.take_damage(50, _player.position)
+	assert_int(enemy.get_health()).is_equal(40)
 	assert_int(_wins).is_zero()
 
-	enemy.take_damage(4, _player.position)
+	enemy.take_damage(40, _player.position)
 	await _enemies.child_exiting_tree
 	await _probe.ticked
 	assert_int(_wins).is_equal(1)

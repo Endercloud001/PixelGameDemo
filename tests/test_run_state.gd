@@ -918,6 +918,108 @@ func test_meta_currency_preview_follows_formula_and_caps_at_12() -> void:
 	assert_int(win_state.meta_currency_preview()).is_equal(0)
 
 
+func test_a_new_run_starts_with_economy_last_stand_charges_and_no_benedictions() -> void:
+	var state := RunState.new(11)
+
+	assert_int(EconomyRules.last_stand_per_floor()).is_equal(1)
+	assert_int(state.last_stand_charges).is_equal(EconomyRules.last_stand_per_floor())
+	assert_array(state.owned_benedictions).is_empty()
+	assert_bool(state.has_benediction(RunState.BENEDICTION_DESPERATE_POWER)).is_false()
+
+
+func test_last_stand_charges_are_shared_within_a_floor_and_reset_on_crossing() -> void:
+	var state := _state_in_battle(0, 0, 11)
+	assert_int(state.last_stand_charges).is_equal(1)
+	assert_bool(state.report_battle_result(true, RunState.INITIAL_HEALTH, 0)).is_true()
+	assert_int(state.last_stand_charges).is_zero()
+	assert_bool(state.claim_reward("reward_0", [])).is_true()
+
+	# 同一层内推进到下一场战斗不重置，剩余 0 次继续沿用。
+	assert_bool(state.advance_to(0, 1)).is_true()
+	assert_int(state.last_stand_charges).is_zero()
+	state.begin_battle()
+	assert_bool(state.report_battle_result(true, RunState.INITIAL_HEALTH, 0)).is_true()
+	assert_bool(state.claim_reward("reward_1", [])).is_true()
+
+	_advance_sequentially(state, 0, RouteGenerator.NODES_PER_FLOOR - 1)
+	assert_int(state.last_stand_charges).is_zero()
+	_settle_current_node(state)
+	assert_int(state.last_stand_charges).is_zero()
+
+	# 跨层推进后回到经济规则的每层初始次数。
+	assert_bool(state.advance_to(1, 0)).is_true()
+	assert_int(state.last_stand_charges).is_equal(EconomyRules.last_stand_per_floor())
+
+
+func test_report_battle_result_writes_back_last_stand_charges_atomically() -> void:
+	var won := _state_in_battle(0, 0, 11)
+	var observed := []
+	won.changed.connect(func() -> void: observed.append(won.last_stand_charges))
+
+	assert_bool(won.report_battle_result(true, 12, 0)).is_true()
+	assert_int(won.last_stand_charges).is_zero()
+	assert_array(observed).is_equal([0])
+
+	var lost := _state_in_battle(0, 0, 11)
+	lost.last_stand_charges = 0
+	assert_bool(lost.report_battle_result(false, 0, 0)).is_true()
+	var after_loss := lost.snapshot()
+	assert_bool(lost.report_battle_result(false, 0, 1)).is_false()
+	assert_dict(lost.snapshot()).is_equal(after_loss)
+
+
+func test_report_battle_result_clamps_remaining_charges_to_the_per_floor_budget() -> void:
+	var state := _state_in_battle(0, 0, 11)
+
+	assert_bool(state.report_battle_result(true, RunState.INITIAL_HEALTH, 99)).is_true()
+
+	assert_int(state.last_stand_charges).is_equal(EconomyRules.last_stand_per_floor())
+
+
+func test_grant_benediction_is_unique_and_reset_clears_it() -> void:
+	var state := RunState.new(11)
+	assert_bool(state.grant_benediction(RunState.BENEDICTION_DESPERATE_POWER)).is_false()
+	assert_bool(state.advance_to(0, 0)).is_true()
+	var changes := [0]
+	state.changed.connect(func() -> void: changes[0] += 1)
+
+	assert_bool(state.grant_benediction(RunState.BENEDICTION_DESPERATE_POWER)).is_true()
+	assert_int(changes[0]).is_equal(1)
+	assert_bool(state.has_benediction(RunState.BENEDICTION_DESPERATE_POWER)).is_true()
+	assert_bool(state.grant_benediction(RunState.BENEDICTION_DESPERATE_POWER)).is_false()
+	assert_bool(state.grant_benediction("")).is_false()
+	assert_int(changes[0]).is_equal(1)
+
+	assert_bool(state.grant_benediction(RunState.BENEDICTION_REST_ANY)).is_true()
+	assert_bool(state.grant_benediction(RunState.BENEDICTION_SHOP_DISCOUNT)).is_true()
+	assert_array(state.owned_benedictions).is_equal([
+		RunState.BENEDICTION_DESPERATE_POWER,
+		RunState.BENEDICTION_REST_ANY,
+		RunState.BENEDICTION_SHOP_DISCOUNT,
+	])
+
+	state.reset(12)
+	assert_array(state.owned_benedictions).is_empty()
+	assert_int(state.last_stand_charges).is_equal(EconomyRules.last_stand_per_floor())
+
+
+func test_snapshot_round_trip_preserves_last_stand_charges_and_benedictions() -> void:
+	var state := _state_in_battle(0, 0, 11)
+	state.last_stand_charges = 0
+	assert_bool(state.grant_benediction(RunState.BENEDICTION_SHOP_DISCOUNT)).is_true()
+
+	var snap := state.snapshot()
+	var restored := RunState.from_snapshot(snap)
+
+	assert_dict(restored.snapshot()).is_equal(snap)
+	assert_int(restored.last_stand_charges).is_zero()
+	assert_array(restored.owned_benedictions).is_equal([RunState.BENEDICTION_SHOP_DISCOUNT])
+
+	var legacy := RunState.from_snapshot({"seed_value": 11, "floor_index": 0, "node_index": 0})
+	assert_int(legacy.last_stand_charges).is_equal(EconomyRules.last_stand_per_floor())
+	assert_array(legacy.owned_benedictions).is_empty()
+
+
 # --- 「阶段 × 动作」状态机矩阵 ----------------------------------------------
 # 每个阶段样本独立构造；矩阵对每一格新建状态，避免动作之间互相污染。
 # legal 列出该阶段唯一被接受的动作，其余动作一律视为必须被拒绝的非法转移。
@@ -934,6 +1036,7 @@ const MATRIX_ACTION_NAMES: Array[String] = [
 	"commit_rest_heal",
 	"commit_node_leave",
 	"commit_weapon_reselect",
+	"grant_benediction",
 ]
 
 const MATRIX_STAGES: Array[Dictionary] = [
@@ -941,107 +1044,121 @@ const MATRIX_STAGES: Array[Dictionary] = [
 	{
 		"name": "pending_combat",
 		"snap": {"seed_value": 11, "floor_index": 0, "node_index": 0, "current_node_type": RouteGenerator.TYPE_COMBAT},
-		"legal": ["begin_battle"],
+		"legal": ["begin_battle", "grant_benediction"],
 	},
 	{
 		"name": "pending_elite",
 		"snap": {"seed_value": 11, "floor_index": 0, "node_index": 4, "current_node_type": RouteGenerator.TYPE_ELITE},
-		"legal": ["begin_battle"],
+		"legal": ["begin_battle", "grant_benediction"],
 	},
 	{
 		"name": "pending_boss",
 		"snap": {"seed_value": 11, "floor_index": 0, "node_index": 7, "current_node_type": RouteGenerator.TYPE_BOSS},
-		"legal": ["begin_battle"],
+		"legal": ["begin_battle", "grant_benediction"],
 	},
 	{
 		"name": "pending_shop",
 		"snap": {"seed_value": 11, "floor_index": 0, "node_index": 3, "current_node_type": RouteGenerator.TYPE_SHOP},
-		"legal": ["begin_node_option"],
+		"legal": ["begin_node_option", "grant_benediction"],
 	},
 	{
 		"name": "pending_rest",
 		"snap": {"seed_value": 11, "floor_index": 0, "node_index": 5, "current_node_type": RouteGenerator.TYPE_REST},
-		"legal": ["begin_node_option"],
+		"legal": ["begin_node_option", "grant_benediction"],
 	},
 	{
 		"name": "pending_event",
 		"snap": {"seed_value": 11, "floor_index": 0, "node_index": 2, "current_node_type": RouteGenerator.TYPE_EVENT},
-		"legal": ["begin_node_option"],
+		"legal": ["begin_node_option", "grant_benediction"],
 	},
 	{
 		"name": "in_battle_combat",
 		"snap": {"seed_value": 11, "floor_index": 0, "node_index": 0, "current_node_type": RouteGenerator.TYPE_COMBAT, "battle_in_progress": true},
-		"legal": ["report_battle_result_win", "report_battle_result_loss"],
+		"legal": ["report_battle_result_win", "report_battle_result_loss", "grant_benediction"],
 	},
 	{
 		"name": "in_battle_elite",
 		"snap": {"seed_value": 11, "floor_index": 0, "node_index": 4, "current_node_type": RouteGenerator.TYPE_ELITE, "battle_in_progress": true},
-		"legal": ["report_battle_result_win", "report_battle_result_loss"],
+		"legal": ["report_battle_result_win", "report_battle_result_loss", "grant_benediction"],
 	},
 	{
 		"name": "in_battle_boss",
 		"snap": {"seed_value": 11, "floor_index": 0, "node_index": 7, "current_node_type": RouteGenerator.TYPE_BOSS, "battle_in_progress": true},
-		"legal": ["report_battle_result_win", "report_battle_result_loss"],
+		"legal": ["report_battle_result_win", "report_battle_result_loss", "grant_benediction"],
 	},
 	{
 		"name": "reward_pending_combat",
 		"snap": {"seed_value": 11, "floor_index": 0, "node_index": 0, "current_node_type": RouteGenerator.TYPE_COMBAT, "reward_pending": true},
-		"legal": ["claim_reward"],
+		"legal": ["claim_reward", "grant_benediction"],
 	},
 	{
 		"name": "reward_pending_elite",
 		"snap": {"seed_value": 11, "floor_index": 0, "node_index": 4, "current_node_type": RouteGenerator.TYPE_ELITE, "reward_pending": true, "reward_index": 2, "elite_wins": 1},
-		"legal": ["claim_reward"],
+		"legal": ["claim_reward", "grant_benediction"],
 	},
 	{
 		"name": "option_pending_shop",
 		"snap": {"seed_value": 11, "floor_index": 0, "node_index": 3, "current_node_type": RouteGenerator.TYPE_SHOP, "node_option_pending": true, "option_consumed": true},
-		"legal": ["commit_shop_purchase", "commit_node_leave"],
+		"legal": ["commit_shop_purchase", "commit_node_leave", "grant_benediction"],
 	},
 	{
 		"name": "option_pending_rest_injured",
 		"snap": {"seed_value": 11, "floor_index": 0, "node_index": 5, "current_node_type": RouteGenerator.TYPE_REST, "health": 1, "node_option_pending": true, "option_consumed": true},
-		"legal": ["commit_rest_heal", "commit_node_leave"],
+		"legal": ["commit_rest_heal", "commit_node_leave", "grant_benediction"],
 	},
 	{
 		"name": "option_pending_rest_full",
 		"snap": {"seed_value": 11, "floor_index": 0, "node_index": 5, "current_node_type": RouteGenerator.TYPE_REST, "node_option_pending": true, "option_consumed": true},
-		"legal": ["commit_node_leave"],
+		"legal": ["commit_node_leave", "grant_benediction"],
 	},
 	{
 		"name": "option_pending_event",
 		"snap": {"seed_value": 11, "floor_index": 0, "node_index": 2, "current_node_type": RouteGenerator.TYPE_EVENT, "node_option_pending": true, "option_consumed": true},
-		"legal": ["commit_node_leave"],
+		"legal": ["commit_node_leave", "grant_benediction"],
 	},
 	{
 		"name": "weapon_reselect_pending",
 		"snap": {"seed_value": 11, "floor_index": 0, "node_index": 7, "current_node_type": RouteGenerator.TYPE_BOSS, "battle_consumed": true, "weapon_reselect_pending": true, "floors_cleared": 1},
-		"legal": ["commit_weapon_reselect"],
+		"legal": ["commit_weapon_reselect", "grant_benediction"],
 	},
 	{
 		"name": "node_settled_combat",
 		"snap": {"seed_value": 11, "floor_index": 0, "node_index": 0, "current_node_type": RouteGenerator.TYPE_COMBAT, "battle_consumed": true, "node_settled": true},
-		"legal": ["advance_to"],
+		"legal": ["advance_to", "grant_benediction"],
+	},
+	{
+		"name": "node_settled_combat_last_stand_used",
+		"snap": {
+			"seed_value": 11,
+			"floor_index": 0,
+			"node_index": 0,
+			"current_node_type": RouteGenerator.TYPE_COMBAT,
+			"battle_consumed": true,
+			"node_settled": true,
+			"last_stand_charges": 0,
+			"owned_benedictions": [RunState.BENEDICTION_DESPERATE_POWER],
+		},
+		"legal": ["advance_to", "grant_benediction"],
 	},
 	{
 		"name": "node_settled_shop",
 		"snap": {"seed_value": 11, "floor_index": 0, "node_index": 3, "current_node_type": RouteGenerator.TYPE_SHOP, "option_consumed": true, "node_settled": true},
-		"legal": ["advance_to"],
+		"legal": ["advance_to", "grant_benediction"],
 	},
 	{
 		"name": "node_settled_rest",
 		"snap": {"seed_value": 11, "floor_index": 0, "node_index": 5, "current_node_type": RouteGenerator.TYPE_REST, "option_consumed": true, "node_settled": true},
-		"legal": ["advance_to"],
+		"legal": ["advance_to", "grant_benediction"],
 	},
 	{
 		"name": "node_settled_event",
 		"snap": {"seed_value": 11, "floor_index": 0, "node_index": 2, "current_node_type": RouteGenerator.TYPE_EVENT, "option_consumed": true, "node_settled": true},
-		"legal": ["advance_to"],
+		"legal": ["advance_to", "grant_benediction"],
 	},
 	{
 		"name": "node_settled_weapon_reselect",
 		"snap": {"seed_value": 11, "floor_index": 0, "node_index": 7, "current_node_type": RouteGenerator.TYPE_BOSS, "battle_consumed": true, "node_settled": true, "floors_cleared": 1},
-		"legal": ["advance_to"],
+		"legal": ["advance_to", "grant_benediction"],
 	},
 	{
 		"name": "run_completed",
@@ -1097,6 +1214,8 @@ func _dispatch_matrix_action(state: RunState, action: String) -> Variant:
 			return state.commit_node_leave()
 		"commit_weapon_reselect":
 			return state.commit_weapon_reselect()
+		"grant_benediction":
+			return state.grant_benediction(RunState.BENEDICTION_SHOP_DISCOUNT)
 	return null
 
 

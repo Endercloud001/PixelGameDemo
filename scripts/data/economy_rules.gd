@@ -29,6 +29,7 @@ const DEFAULTS := {
 	"base_attack_damage": 10,
 	"node_income": {"combat": 12, "elite": 28, "boss": 20},
 	"rest_heal_ratio": 0.3,
+	"last_stand_per_floor": 1,
 }
 
 static var _cached: Dictionary = {}
@@ -81,6 +82,11 @@ static func base_attack_damage() -> int:
 
 static func rest_heal_ratio() -> float:
 	return clampf(float(_value("rest_heal_ratio")), 0.0, 1.0)
+
+
+## 每层可用的锁血保护次数；开局与进入新层时以此重置。
+static func last_stand_per_floor() -> int:
+	return maxi(0, int(_value("last_stand_per_floor")))
 
 
 ## 按节点净收入 key（combat/elite/boss）读取绝对货币奖励。

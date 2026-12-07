@@ -1,4 +1,4 @@
-[gd_scene load_steps=7 format=3]
+[gd_scene load_steps=8 format=3]
 
 [ext_resource type="Script" path="res://scripts/run/run_controller.gd" id="1_run_controller"]
 [ext_resource type="PackedScene" path="res://scenes/ui/route_view.tscn" id="2_route_view"]
@@ -6,6 +6,7 @@
 [ext_resource type="PackedScene" path="res://scenes/ui/node_option_view.tscn" id="4_node_option_view"]
 [ext_resource type="PackedScene" path="res://scenes/ui/weapon_reselect_view.tscn" id="5_weapon_reselect_view"]
 [ext_resource type="PackedScene" path="res://scenes/ui/shop_view.tscn" id="6_shop_view"]
+[ext_resource type="PackedScene" path="res://scenes/ui/rest_view.tscn" id="7_rest_view"]
 
 [node name="Run" type="Control"]
 layout_mode = 3
@@ -24,6 +25,9 @@ visible = false
 visible = false
 
 [node name="ShopView" parent="." instance=ExtResource("6_shop_view")]
+visible = false
+
+[node name="RestView" parent="." instance=ExtResource("7_rest_view")]
 visible = false
 
 [node name="WeaponReselectView" parent="." instance=ExtResource("5_weapon_reselect_view")]

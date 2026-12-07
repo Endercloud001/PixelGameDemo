@@ -78,6 +78,21 @@ static func validate(catalog: Array) -> Array[String]:
 	return errors
 
 
+## 同 id 按效果幅度升档；相同幅度的候选保留目录中的第一项。
+static func next_mark_contract(catalog: Array, mark: Dictionary) -> Dictionary:
+	var mark_id: Variant = mark.get("id")
+	var minimum := absf(float(mark.get("amount", 0.0))) + 0.0001
+	var best_amount := INF
+	var best: Dictionary = {}
+	for contract: Dictionary in catalog:
+		var candidate: Dictionary = contract["mark"]
+		var amount := absf(float(candidate["amount"]))
+		if candidate["id"] == mark_id and amount > minimum and amount < best_amount:
+			best = contract
+			best_amount = amount
+	return best
+
+
 ## 每个选项先按偏移权重独立掷稀有度，再从该档尚未抽中的契约里等概率取一份。
 static func draw(catalog: Array, offset_permille: int, rng: RandomNumberGenerator) -> Array:
 	var table := weights(offset_permille)

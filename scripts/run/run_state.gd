@@ -95,6 +95,8 @@ var _reward_pending: bool = false
 var _battle_consumed: bool = false
 var _node_option_pending: bool = false
 var _option_consumed: bool = false
+var _rest_heal_used: bool = false
+var _rest_enhance_used: bool = false
 var _weapon_reselect_pending: bool = false
 var _node_settled: bool = false
 var _run_completed: bool = false
@@ -131,6 +133,8 @@ func reset(run_seed: int) -> void:
 	_battle_consumed = false
 	_node_option_pending = false
 	_option_consumed = false
+	_rest_heal_used = false
+	_rest_enhance_used = false
 	_weapon_reselect_pending = false
 	_node_settled = false
 	_run_completed = false
@@ -226,6 +230,8 @@ func advance_to(next_floor: int, next_node: int, node_type: String = "") -> bool
 	_current_node_type = actual_type
 	_battle_consumed = false
 	_option_consumed = false
+	_rest_heal_used = false
+	_rest_enhance_used = false
 	_node_settled = false
 	if actual_type != RouteGenerator.TYPE_SHOP:
 		shop_state = {}
@@ -781,20 +787,101 @@ func _benediction_battle_bounty() -> int:
 	return maxi(0, roundi(ShopInventory.benediction_total(owned_benedictions, "battle_bounty")))
 
 
-## 提交休息处恢复：仅限休息处节点，缺血时恢复有效最大生命 30%（向上取整并截断）并解除锁；满血返回 false。
+func rest_heal_used() -> bool:
+	return _rest_heal_used
+
+
+func rest_enhance_used() -> bool:
+	return _rest_enhance_used
+
+
+func rest_enhance_options() -> Array[Dictionary]:
+	var options: Array[Dictionary] = []
+	if not _rest_action_allowed() or _rest_enhance_used or positive_marks.is_empty():
+		return options
+	var catalog := ContractDraft.load_catalog(ContractDraft.CATALOG_PATH)
+	var capped_ids := {}
+	for mark: Dictionary in RunBuild.merge([], positive_marks):
+		if ContractDraft.next_mark_contract(catalog, mark).is_empty():
+			capped_ids[mark.get("id")] = true
+	for index in positive_marks.size():
+		var mark: Variant = positive_marks[index]
+		if not mark is Dictionary or capped_ids.has(mark.get("id")):
+			continue
+		var next := ContractDraft.next_mark_contract(catalog, mark)
+		if not next.is_empty():
+			options.append({"index": index, "contract": next})
+	return options
+
+
 func commit_rest_heal() -> bool:
-	if _current_node_type != RouteGenerator.TYPE_REST:
-		return false
-	if not _node_option_pending or _battle_in_progress or _reward_pending:
-		return false
 	var max_health := effective_max_health()
-	if health >= max_health:
+	if not _rest_action_allowed() or _rest_heal_used or health >= max_health:
 		return false
 	health = mini(max_health, health + rest_heal_amount(max_health))
-	_node_option_pending = false
-	_node_settled = true
-	changed.emit()
+	_rest_heal_used = true
+	_finish_rest_action()
 	return true
+
+
+func commit_rest_enhance(mark_index: int) -> bool:
+	for option in rest_enhance_options():
+		if option["index"] != mark_index:
+			continue
+		var contract: Dictionary = option["contract"]
+		var next_mark: Dictionary = contract["mark"]
+		var old_max := effective_max_health()
+		var upgraded: Dictionary = positive_marks[mark_index].duplicate(true)
+		upgraded["amount"] = next_mark["amount"]
+		upgraded["rarity"] = contract["rarity"]
+		upgraded["source_contract_id"] = contract["id"]
+		_replace_selected_positive(mark_index, upgraded)
+		positive_marks[mark_index] = upgraded
+		_apply_max_health_delta(old_max)
+		_rest_enhance_used = true
+		_finish_rest_action()
+		return true
+	return false
+
+
+## 两列都保留领取顺序，以同 id 的第几条正面印记定位对应项。
+func _replace_selected_positive(mark_index: int, upgraded: Dictionary) -> void:
+	var mark_id: String = upgraded["id"]
+	var occurrence := 0
+	for index in mark_index:
+		var mark: Variant = positive_marks[index]
+		if mark is Dictionary and mark.get("id") == mark_id:
+			occurrence += 1
+	for index in selected_marks.size():
+		var mark: Variant = selected_marks[index]
+		if not mark is Dictionary or mark.get("id") != mark_id:
+			continue
+		if mark.get("polarity", "positive") == "negative":
+			continue
+		if occurrence == 0:
+			var updated: Dictionary = mark.duplicate(true)
+			updated["amount"] = upgraded["amount"]
+			for key in ["rarity", "source_contract_id"]:
+				if updated.has(key):
+					updated[key] = upgraded[key]
+			selected_marks[index] = updated
+			return
+		occurrence -= 1
+	selected_marks.append(upgraded.duplicate(true))
+
+
+func _rest_action_allowed() -> bool:
+	return (
+		_current_node_type == RouteGenerator.TYPE_REST
+		and _node_option_pending and not _battle_in_progress and not _reward_pending
+	)
+
+
+func _finish_rest_action() -> void:
+	if not has_benediction(BENEDICTION_REST_ANY):
+		_node_option_pending = false
+		_node_settled = true
+	changed.emit()
 
 
 ## 提交离开非战斗节点：仅限非战斗节点，解除选项阶段锁。
@@ -840,6 +927,8 @@ func snapshot() -> Dictionary:
 		"battle_consumed": _battle_consumed,
 		"node_option_pending": _node_option_pending,
 		"option_consumed": _option_consumed,
+		"rest_heal_used": _rest_heal_used,
+		"rest_enhance_used": _rest_enhance_used,
 		"weapon_reselect_pending": _weapon_reselect_pending,
 		"node_settled": _node_settled,
 		"run_completed": _run_completed,
@@ -931,6 +1020,8 @@ static func from_snapshot(data: Dictionary) -> RunState:
 		data.get("battle_consumed", state._battle_in_progress or state._reward_pending)
 	)
 	state._node_option_pending = bool(data.get("node_option_pending", false))
+	state._rest_heal_used = bool(data.get("rest_heal_used", false))
+	state._rest_enhance_used = bool(data.get("rest_enhance_used", false))
 	state._option_consumed = bool(
 		data.get("option_consumed", state._node_option_pending)
 	)

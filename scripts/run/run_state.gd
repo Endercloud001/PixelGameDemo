@@ -28,6 +28,11 @@ const INITIAL_PITY_OFFSET_PERMILLE := -500
 ## 局外货币 M 单局预览上限（见科技树 v1 公式）。
 const META_CURRENCY_CAP := 12
 
+## 阶段 2 赐福 ID：纯正面机制效果，单局唯一，供商店/休息处等下游系统消费。
+const BENEDICTION_DESPERATE_POWER := "benediction_desperate_power"
+const BENEDICTION_REST_ANY := "benediction_rest_any"
+const BENEDICTION_SHOP_DISCOUNT := "benediction_shop_discount"
+
 const COMBAT_NODE_TYPES: Array[String] = [
 	RouteGenerator.TYPE_COMBAT,
 	RouteGenerator.TYPE_ELITE,
@@ -55,6 +60,10 @@ var node_index: int = -1
 var health: int = INITIAL_HEALTH
 ## 当前持有的局内货币。
 var currency: int = INITIAL_CURRENCY
+## 本层剩余的锁血保护次数；开局与进入新层时重置为经济规则的每层初值。
+var last_stand_charges: int = 0
+## 本局已持有的赐福 ID，按获得顺序追加，单局唯一。
+var owned_benedictions: Array[String] = []
 ## 已领取的印记字典数组，按领取顺序追加（兼容旧接口；正负印记另见下两列）。
 var selected_marks: Array = []
 ## 显式追踪的正面印记：id、kind、effect、amount、rarity、source_contract_id。
@@ -95,6 +104,8 @@ func reset(run_seed: int) -> void:
 	node_index = -1
 	health = EconomyRules.initial_health()
 	currency = EconomyRules.start_currency()
+	last_stand_charges = EconomyRules.last_stand_per_floor()
+	owned_benedictions.clear()
 	selected_marks = []
 	positive_marks = []
 	negative_marks = []
@@ -126,6 +137,23 @@ func all_marks() -> Array:
 	merged.append_array(positive_marks)
 	merged.append_array(negative_marks)
 	return merged
+
+
+## 本局是否已持有指定赐福。
+func has_benediction(benediction_id: String) -> bool:
+	return owned_benedictions.has(benediction_id)
+
+
+## 授予一个赐福：开局前、空 ID、重复授予或本局已结束时拒绝；
+## 接受时恰好发出一次 changed。
+func grant_benediction(benediction_id: String) -> bool:
+	if benediction_id.is_empty() or floor_index < 0 or _run_completed or _run_defeated:
+		return false
+	if owned_benedictions.has(benediction_id):
+		return false
+	owned_benedictions.append(benediction_id)
+	changed.emit()
+	return true
 
 
 ## 基础生命经 `player.max_health` 印记倍率缩放后的有效最大生命。
@@ -166,8 +194,11 @@ func advance_to(next_floor: int, next_node: int, node_type: String = "") -> bool
 	else:
 		if next_floor != floor_index + 1 or next_node != 0:
 			return false
+	var previous_floor := floor_index
 	floor_index = next_floor
 	node_index = next_node
+	if next_floor > previous_floor:
+		last_stand_charges = EconomyRules.last_stand_per_floor()
 	_current_node_type = actual_type
 	_battle_consumed = false
 	_option_consumed = false
@@ -205,18 +236,25 @@ func is_battle_in_progress() -> bool:
 	return _battle_in_progress
 
 
-## 上报当前战斗结果，并在发出 changed 前原子写入生命（当 new_health >= 0）。
+## 上报当前战斗结果，并在发出 changed 前原子写入生命（当 new_health >= 0）与
+## 剩余锁血次数（当 remaining_last_stand_charges >= 0）。
 ##
 ## 仅在战斗进行中才接受上报：
 ## - 普通/精英胜利：发放对应货币（精英额外累加 elite_wins）并打开待领契约；
 ## - Boss 胜利：发放货币并累加 floors_cleared，第 1/2 层打开重选武器占位，第 3 层标记通关；
 ## - 失败：不发放奖励，清空待领状态并标记败北。
-func report_battle_result(won: bool, new_health: int = -1) -> bool:
+func report_battle_result(
+	won: bool, new_health: int = -1, remaining_last_stand_charges: int = -1
+) -> bool:
 	if not _battle_in_progress:
 		return false
 	_battle_in_progress = false
 	if new_health >= 0:
 		health = clampi(new_health, 0, effective_max_health())
+	if remaining_last_stand_charges >= 0:
+		last_stand_charges = clampi(
+			remaining_last_stand_charges, 0, EconomyRules.last_stand_per_floor()
+		)
 	if won:
 		currency += currency_reward_for_node_type(_current_node_type)
 		if _current_node_type == RouteGenerator.TYPE_ELITE:
@@ -455,6 +493,8 @@ func snapshot() -> Dictionary:
 		"current_node_type": _current_node_type,
 		"health": health,
 		"currency": currency,
+		"last_stand_charges": last_stand_charges,
+		"owned_benedictions": owned_benedictions.duplicate(),
 		"selected_marks": selected_marks.duplicate(true),
 		"positive_marks": positive_marks.duplicate(true),
 		"negative_marks": negative_marks.duplicate(true),
@@ -505,6 +545,19 @@ static func from_snapshot(data: Dictionary) -> RunState:
 		state._current_node_type = ""
 	state.health = int(data.get("health", EconomyRules.initial_health()))
 	state.currency = int(data.get("currency", EconomyRules.start_currency()))
+	state.last_stand_charges = clampi(
+		int(data.get("last_stand_charges", EconomyRules.last_stand_per_floor())),
+		0,
+		EconomyRules.last_stand_per_floor()
+	)
+	state.owned_benedictions.clear()
+	var benedictions: Variant = data.get("owned_benedictions", [])
+	if benedictions is Array:
+		for entry: Variant in benedictions:
+			var benediction_id := str(entry)
+			if benediction_id.is_empty() or state.owned_benedictions.has(benediction_id):
+				continue
+			state.owned_benedictions.append(benediction_id)
 	state.reward_index = int(data.get("reward_index", 0))
 	state.pity_offset_permille = int(
 		data.get("pity_offset_permille", INITIAL_PITY_OFFSET_PERMILLE)

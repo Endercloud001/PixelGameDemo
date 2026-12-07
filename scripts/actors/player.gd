@@ -39,9 +39,18 @@ const DEFAULT_KNOCKBACK_SPEED := 120.0
 const DEFAULT_HITSTUN_TICKS := 6
 const DEFAULT_INVULNERABILITY_TICKS := 60
 const DEFAULT_INVULNERABILITY_BLINK_INTERVAL_TICKS := 4
+## 锁血保护授予的最短无敌帧；与印记加成后的有效受击无敌帧取较大者。
+const DEFAULT_LAST_STAND_INVULNERABILITY_TICKS := 120
+## 「背水增伤」赐福的低生命阈值比例（按有效最大生命向上取整）。
+const DESPERATE_POWER_HEALTH_RATIO := 0.3
+## 「背水增伤」赐福在低生命条件下额外叠加的攻击伤害倍率。
+const DESPERATE_POWER_DAMAGE_BONUS := 0.3
 
 ## 仅在一次有效伤害把正数生命扣至零时发出。
 signal health_depleted
+
+## 锁血保护触发时发出一次；此时生命已保底为 1，且绝不发出 health_depleted。
+signal last_stand_triggered
 
 ## 生命变化是画面角落生命格的唯一数据源。
 signal health_changed(current_health: int, max_health: int)
@@ -78,6 +87,7 @@ const PARAMETER_DEFAULTS := {
 	"player.hitstun_ticks": DEFAULT_HITSTUN_TICKS,
 	"player.invulnerability_ticks": DEFAULT_INVULNERABILITY_TICKS,
 	"player.invulnerability_blink_interval_ticks": DEFAULT_INVULNERABILITY_BLINK_INTERVAL_TICKS,
+	"player.last_stand_invulnerability_ticks": DEFAULT_LAST_STAND_INVULNERABILITY_TICKS,
 }
 
 var parameters := FeelParameters.new(PARAMETER_DEFAULTS)
@@ -175,6 +185,9 @@ var _parameters_bound := false
 @export var invulnerability_blink_interval_ticks: int = DEFAULT_INVULNERABILITY_BLINK_INTERVAL_TICKS:
 	get: return parameters.read("player.invulnerability_blink_interval_ticks")
 	set(value): _edit_parameter("player.invulnerability_blink_interval_ticks", value)
+@export var last_stand_invulnerability_ticks: int = DEFAULT_LAST_STAND_INVULNERABILITY_TICKS:
+	get: return parameters.read("player.last_stand_invulnerability_ticks")
+	set(value): _edit_parameter("player.last_stand_invulnerability_ticks", value)
 
 var facing: int = 1
 
@@ -196,6 +209,11 @@ var _health: int = DEFAULT_MAX_HEALTH
 var _invulnerable_ticks: int = 0
 var _hitstun_ticks: int = 0
 var _knockback_velocity_x: float = 0.0
+
+## 本场战斗可用的锁血保护次数；训练房与独立场景默认 0，不改变原有死亡逻辑。
+var _last_stand_charges: int = 0
+## 本局持有的赐福 ID；只在本局 RoomController 注入的 Player 实例上生效。
+var _benedictions: Array[String] = []
 
 # 局内印记只在本局的 Player 实例上计算，不写回 FeelParameters。
 var _run_marks: Array = []
@@ -329,7 +347,7 @@ func get_run_effective_values() -> Dictionary:
 		"player.attack_move_speed": _effective_attack_move_speed,
 		"player.attack_anticipation_ticks": _effective_attack_anticipation_ticks,
 		"player.attack_recovery_ticks": _effective_attack_recovery_ticks,
-		"player.attack_damage": _effective_attack_damage,
+		"player.attack_damage": get_attack_damage(),
 		"player.attack_box": _effective_attack_box,
 		"player.crit_chance": _effective_crit_chance,
 		"player.invulnerability_ticks": _effective_invulnerability_ticks,
@@ -414,12 +432,58 @@ func _resolve_hit_box(base_box: Rect2, direction: int, per_side_offset: int) -> 
 	)
 
 
+## 本次攻击伤害：印记缓存值，或「背水增伤」在低生命条件下独立叠加后的值。
 func get_attack_damage() -> int:
-	return _effective_attack_damage
+	if not _is_desperate_power_active():
+		return _effective_attack_damage
+	var multiplier := clampf(
+		float(_run_multipliers.get("player.attack_damage", 1.0)) + DESPERATE_POWER_DAMAGE_BONUS,
+		RunBuild.MIN_MULTIPLIER,
+		RunBuild.MAX_MULTIPLIER
+	)
+	return maxi(1, roundi(float(parameters.read("player.attack_damage")) * multiplier))
+
+
+## 持有「背水增伤」且当前生命不超过有效最大生命的 30%（向上取整）时为真。
+func _is_desperate_power_active() -> bool:
+	if not has_benediction(RunState.BENEDICTION_DESPERATE_POWER):
+		return false
+	if _health <= 0:
+		return false
+	return _health <= ceili(float(_effective_max_health) * DESPERATE_POWER_HEALTH_RATIO)
 
 
 func get_health() -> int:
 	return _health
+
+
+## 注入本场战斗剩余的锁血保护次数；负数按 0 处理。
+func set_last_stand_charges(value: int) -> void:
+	_last_stand_charges = maxi(value, 0)
+
+
+func get_last_stand_charges() -> int:
+	return _last_stand_charges
+
+
+## 注入本局持有的赐福；顺序保留并获得顺序，重复 ID 只保留一份。
+func apply_run_benedictions(benediction_ids: Array) -> void:
+	_benedictions.clear()
+	for entry: Variant in benediction_ids:
+		var benediction_id := str(entry)
+		if benediction_id.is_empty() or _benedictions.has(benediction_id):
+			continue
+		_benedictions.append(benediction_id)
+
+
+func has_benediction(benediction_id: String) -> bool:
+	return _benedictions.has(benediction_id)
+
+
+func get_benedictions() -> Array[String]:
+	var copy: Array[String] = []
+	copy.assign(_benedictions)
+	return copy
 
 
 ## 有效最大生命：基础值经 `player.max_health` 印记倍率缩放后的结果。
@@ -446,10 +510,22 @@ func is_in_hitstun() -> bool:
 ## 受伤唯一入口：扣血、无敌、闪烁、远离来源的击退与硬直都只在这里设置。
 ##
 ## 无敌期间（含生命已归零）直接拒绝，且不刷新任何计时器或状态。
+## 致命伤害且本场尚有锁血次数时：消耗 1 次、生命保底 1、授予保护无敌帧与受击反馈，
+## 只发 health_changed 与 last_stand_triggered，绝不发 health_depleted。
 ## 返回本次是否真的造成了伤害。
 func take_damage(amount: int, source_position: Vector2) -> bool:
 	if amount <= 0 or _health <= 0 or is_invulnerable():
 		return false
+
+	if _last_stand_charges > 0 and _health - amount <= 0:
+		_last_stand_charges -= 1
+		_health = 1
+		_invulnerable_ticks = maxi(_effective_invulnerability_ticks, last_stand_invulnerability_ticks)
+		_hitstun_ticks = hitstun_ticks
+		_knockback_velocity_x = _knockback_direction(source_position) * knockback_speed
+		health_changed.emit(_health, get_max_health())
+		last_stand_triggered.emit()
+		return true
 
 	_health = maxi(_health - amount, 0)
 	_invulnerable_ticks = _effective_invulnerability_ticks

@@ -1,14 +1,14 @@
 # 阶段 1：占位三层 24 节点贯通 —— 工单映射（已发布 `#33–#38`）
 
-> **状态**：阶段 1（`#33–#38`）已全部实施、验收并收口（2026-12-07），真机与双端实测证据见第 5 节。
+> **状态**：阶段 1（`#33–#38`）已全部实施、验收并合入 `main`（[PR #39](https://github.com/Endercloud001/PixelGameDemo/pull/39)，`e86c739`，2026-12-07），远端 Issue `#33–#38` 均已 `CLOSED`，对应临时工作树已全部回收；实测证据见第 5 节。
 > **来源规格**：[阶段 1 本地规格](stage-1-placeholder-run.spec.md)（G4 测试接缝与 G5 粒度/阻塞边均已确认）。
 > **Issue 映射**（`T1–T6` → 真实 Issue 号与原生 `blockedBy`）：
-> - `T1` → [#33](https://github.com/Endercloud001/PixelGameDemo/issues/33)（无前置阻塞，已实施并验收）
-> - `T2` → [#34](https://github.com/Endercloud001/PixelGameDemo/issues/34)（`blockedBy`: #33，已实施并验收）
-> - `T3` → [#35](https://github.com/Endercloud001/PixelGameDemo/issues/35)（`blockedBy`: #33，已实施并验收）
-> - `T4` → [#36](https://github.com/Endercloud001/PixelGameDemo/issues/36)（`blockedBy`: #35，已实施并验收）
-> - `T5` → [#37](https://github.com/Endercloud001/PixelGameDemo/issues/37)（`blockedBy`: #34, #36，已实施并验收）
-> - `T6` → [#38](https://github.com/Endercloud001/PixelGameDemo/issues/38)（`blockedBy`: #37，已实施并验收）
+> - `T1` → [#33](https://github.com/Endercloud001/PixelGameDemo/issues/33)（无前置阻塞，已关闭）
+> - `T2` → [#34](https://github.com/Endercloud001/PixelGameDemo/issues/34)（`blockedBy`: #33，已关闭）
+> - `T3` → [#35](https://github.com/Endercloud001/PixelGameDemo/issues/35)（`blockedBy`: #33，已关闭）
+> - `T4` → [#36](https://github.com/Endercloud001/PixelGameDemo/issues/36)（`blockedBy`: #35，已关闭）
+> - `T5` → [#37](https://github.com/Endercloud001/PixelGameDemo/issues/37)（`blockedBy`: #34, #36，已关闭）
+> - `T6` → [#38](https://github.com/Endercloud001/PixelGameDemo/issues/38)（`blockedBy`: #37，已关闭）
 
 ---
 
@@ -55,12 +55,12 @@ L4    T6（真实入口 24 节点全回归、双端构建与 Android 真机性�
 
 ---
 
-## 3. 工单明细（已发布）
+## 3. 工单明细（已实施并关闭）
 
 ### T1（#33）：首场普通战斗货币发放、领契约与最小状态锁闭环
 
 - **Blocked by**：无（可立即开始）
-- **Status**：已实施并验收（[#33](https://github.com/Endercloud001/PixelGameDemo/issues/33)，分支 `Endercloud001/stage1-issue-33` @ `4ccc246`，已合入 `#38`）
+- **Status**：已关闭（[#33](https://github.com/Endercloud001/PixelGameDemo/issues/33)，`CLOSED`，提交 `d4f85d0`、`4ccc246` 已随 [PR #39](https://github.com/Endercloud001/PixelGameDemo/pull/39) 合入 `main@e86c739`，原工作树已回收）
 - **端到端产出（What to build）**：从真实主流程入口进入当前可玩的第 1 层第 1 场普通战斗，击败敌人并等待死亡淡出后，一次性发放普通战斗局内货币（开局 `99` 变为 `111`），随后抽取并选定一份三选一契约返回地图；在该最小可观察路径内收口顺序推进校验、战斗中/未领奖禁止推进、非战斗拒绝上报胜负与领后防重领，并做对应 `RunState` 纯逻辑与真实入口两处已确认接缝的最小断言（不提前实现购买、回血、精英/过层统计、`M` 或后续节点）。
 - **验收标准**：
   - [x] 新开局默认货币为 `99`；从真实入口打完首场普通战斗并等待敌人淡出后，货币一次性增加 `12`（变为 `111`）并进入三选一契约界面，选定契约后返回地图。
@@ -73,7 +73,7 @@ L4    T6（真实入口 24 节点全回归、双端构建与 Android 真机性�
 ### T2（#34）：地图十进制种子输入、校验与双入口重开/换种子闭环
 
 - **Blocked by**：`T1`（#33）
-- **Status**：已实施并验收（[#34](https://github.com/Endercloud001/PixelGameDemo/issues/34)，分支 `Endercloud001/stage1-issue-34` @ `0c786fe`，已合入 `#38`）
+- **Status**：已关闭（[#34](https://github.com/Endercloud001/PixelGameDemo/issues/34)，`CLOSED`，提交 `5abc337`、`0c786fe` 已随 [PR #39](https://github.com/Endercloud001/PixelGameDemo/pull/39) 合入 `main@e86c739`，原工作树已回收）
 - **端到端产出（What to build）**：在地图入口提供十进制种子输入框（`0–2147483647`，默认 `1`）与非法输入报错拦截，并在现有败北与试玩结算界面上把「任意键重开」替换为「同种子重开」与「返回改种子」两个键鼠/触屏均可达的独立可操作入口，配合宽限帧与触点隔离，完成可独立演示的改种子与重开归 `99` 闭环（不依赖 `T5` 的统一结算信息改造）。
 - **验收标准**：
   - [x] 默认种子为 `1`，输入 `0–2147483647` 合法十进制整数可生成对应三层路线并开局；空值、非整数或越界输入留在输入界面报错，不破坏当前局状态。
@@ -86,7 +86,7 @@ L4    T6（真实入口 24 节点全回归、双端构建与 Android 真机性�
 ### T3（#35）：商店、休息处与事件单屏占位节点闭环
 
 - **Blocked by**：`T1`（#33）
-- **Status**：已实施并验收（[#35](https://github.com/Endercloud001/PixelGameDemo/issues/35)，分支 `Endercloud001/stage1-issue-35` @ `924f350`，已合入 `#38`）
+- **Status**：已关闭（[#35](https://github.com/Endercloud001/PixelGameDemo/issues/35)，`CLOSED`，提交 `924f350` 已随 [PR #39](https://github.com/Endercloud001/PixelGameDemo/pull/39) 合入 `main@e86c739`，原工作树已回收）
 - **端到端产出（What to build）**：实现商店、休息处与事件的单屏占位选项界面及各自首次引入的状态逻辑（商店扣费与余额不足拒绝、休息处按最大生命 `30%` 向上取整回血与满血禁用、事件「免费离开」替代 45 tick 自动退出），提交一次有效收口操作后立即锁输入并返回地图。在真实入口首层前段可实际走通「首战 → 前置事件/商店消费 → 返回地图」闭环，休息处逻辑与界面在单屏/状态接缝完成校验，待 `T4` 整合进完整三层路线。
 - **验收标准**：
   - [x] 商店单屏界面显示当前生命、局内货币、1 项可花钱占位购买项与离开；货币足够时购买扣减余额并结束节点，余额不足时禁用购买并显示原因。
@@ -99,7 +99,7 @@ L4    T6（真实入口 24 节点全回归、双端构建与 Android 真机性�
 ### T4（#36）：精英与 Boss 占位战斗、重选壳与三层 24 节点贯通
 
 - **Blocked by**：`T3`（#35）
-- **Status**：已实施并验收（[#36](https://github.com/Endercloud001/PixelGameDemo/issues/36)，分支 `Endercloud001/stage1-issue-36` @ `1d91eb2`，已合入 `#38`）
+- **Status**：已关闭（[#36](https://github.com/Endercloud001/PixelGameDemo/issues/36)，`CLOSED`，提交 `78ae27b`、`1d91eb2` 已随 [PR #39](https://github.com/Endercloud001/PixelGameDemo/pull/39) 合入 `main@e86c739`，原工作树已回收）
 - **端到端产出（What to build）**：在 `T3` 已解锁沿途商店/休息处/事件的基础上，接通第 1–3 层全 24 节点的精英与 Boss 战斗及跨层推进：按节点类型覆盖占位敌人最大生命（普通 `3` / 精英 `5` / Boss `9`，可调候选），路线数据保留第 2 层两种场景变体标识且共用同一占位内容；首次引入精英胜场与通过层数统计，战斗胜利按节点发放货币（候选 `12 / 28 / 20`），普通/精英走三选一契约并跨层保留印记与怜悯；第 1、2 层 Boss 后弹出单屏占位重选主武器壳（「当前仅长剑可用 → 继续」，防重复提交）并解锁下一层，第 3 层 Boss 胜利后进入胜利终点；任意战斗败北保留既有致死重档顿帧且不发奖励。
 - **验收标准**：
   - [x] 任意固定种子下，从真实入口可按顺序走通第 1–3 层全部 24 个节点，路线数据保留第 2 层变体标识，战斗与节点共用占位内容。
@@ -112,7 +112,7 @@ L4    T6（真实入口 24 节点全回归、双端构建与 Android 真机性�
 ### T5（#37）：统一胜败结算信息（含 M 预览）与整局分项计时取证
 
 - **Blocked by**：`T2`（#34）, `T4`（#36）
-- **Status**：已实施并验收（[#37](https://github.com/Endercloud001/PixelGameDemo/issues/37)，分支 `Endercloud001/stage1-issue-37` @ `a9b8d49`，已合入 `#38`）
+- **Status**：已关闭（[#37](https://github.com/Endercloud001/PixelGameDemo/issues/37)，`CLOSED`，提交 `e87dcb2`、`4b9b4f4`、`a9b8d49` 已随 [PR #39](https://github.com/Endercloud001/PixelGameDemo/pull/39) 合入 `main@e86c739`，原工作树已回收）
 - **端到端产出（What to build）**：在 `T2` 的双入口重开/换种子界面与 `T4` 的三层贯通基础上，把胜利与败北结算内容统一升级为：种子、剩余生命、最终局内货币、合并后印记、按 `精英胜场 + 2 × 通过层数 + 3 × 通关`（上限 `12`）算出的局外货币 `M`「本局计算值/预览（未写入存档）」，以及整局总耗时与战斗/非战斗分项耗时（标明为阶段 1 占位实测基线/取证）。
 - **验收标准**：
   - [x] 通关胜利与中途败北均展示种子、剩余生命、最终局内货币、合并后印记，以及明确标注「本局计算值/预览（未写入存档）」的 `M`。
@@ -125,7 +125,7 @@ L4    T6（真实入口 24 节点全回归、双端构建与 Android 真机性�
 ### T6（#38）：真实入口 24 节点全回归、双端构建与 Android 真机性能取证
 
 - **Blocked by**：`T5`（#37）
-- **Status**：已实施并验收（[#38](https://github.com/Endercloud001/PixelGameDemo/issues/38)，分支 `Endercloud001/stage1-issue-38` @ `c56e90e`）
+- **Status**：已关闭（[#38](https://github.com/Endercloud001/PixelGameDemo/issues/38)，`CLOSED`，提交 `001d2ae`、`c56e90e` 已随 [PR #39](https://github.com/Endercloud001/PixelGameDemo/pull/39) 合入 `main@e86c739`，原工作树已回收）
 - **端到端产出（What to build）**：作为阶段 1 的可独立留证验收收口票，在真实主流程入口场景跑通 headless 全 24 节点集成回归、确定性校验（同种子路线与第 2 层变体标识重现、同种子同有效操作序列契约报价重现、消费后败北重开归 `99`）并保持既有训练房与无头回归全过；由同一候选提交产出 Windows 单 EXE（≤ `90 MB`）与 Android 双 ABI debug APK（≤ `55 MB`）并走通双端完整流程，在 Android 真机记录完整战斗全程逐完整秒 FPS（底线 `≥ 45 FPS`，目标 `60 FPS`）与 `TOTAL PSS`（`≤ 250 MB`）及占位实测基线计时。
 - **验收标准**：
   - [x] 真实主流程入口集成测试在 headless 下通过：覆盖非法种子拦截、固定种子走完 3 层 24 节点、同种子路线与同有效操作序列报价重现、消费后败北重开归 `99`、以及宽限帧与触点隔离。
@@ -149,7 +149,7 @@ L4    T6（真实入口 24 节点全回归、双端构建与 Android 真机性�
 
 ### 5.1 候选提交与自动化回归（`c56e90e`）
 
-- **代码候选提交**：`Endercloud001/stage1-issue-38` @ `c56e90e08fe2f6bc3911f3afcb9d5f16ae28562b`（包含 `#33` `4ccc246`、`#34` `0c786fe`、`#35` `924f350`、`#36` `1d91eb2`、`#37` `a9b8d49` 与 `#38` `001d2ae` / `c56e90e`）。
+- **合入与候选提交**：[PR #39](https://github.com/Endercloud001/PixelGameDemo/pull/39) 已合入 `main`（合并提交 `e86c739`，文档取证提交 `c08e545`，代码候选 `c56e90e08fe2f6bc3911f3afcb9d5f16ae28562b`，包含 `#33` `4ccc246`、`#34` `0c786fe`、`#35` `924f350`、`#36` `1d91eb2`、`#37` `a9b8d49` 与 `#38` `001d2ae` / `c56e90e`）；远端 CI（PR 检查 [`47782425262`](https://github.com/Endercloud001/PixelGameDemo/actions/runs/47782425262) 与 `main` 推送检查 [`47782946555`](https://github.com/Endercloud001/PixelGameDemo/actions/runs/47782946555)）均 PASS，且 `#33–#38` 工作树均已回收。
 - **全量无头测试（`scripts/run_tests.ps1`）**：退出码 `0`，`34/34` 测试套件共 **`331/331`** 用例全部通过，`0` 失败、`0` 孤儿节点警告（JUnit 报告 `junit_tests=331`）。
 - **独立训练房与工具链脚本校验**：
   - `res://scenes/rooms/room_01.tscn --headless --quit-after 10`：退出码 `0`。

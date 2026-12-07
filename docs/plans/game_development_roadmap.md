@@ -43,7 +43,7 @@
 
 **当前位置：阶段 1 的 `/grill-with-docs` 已完成证据复核。** 当前默认已记录（见 §11 与[阶段 1 访谈记录](../grilling/2026-12-07-stage1-grilling.md)），等待用户认可共享理解或提出异议；后续若获授权才进入 `/to-spec`（并走 G4 正式接缝确认），而不是直接 `/implement`。每个阶段都要独立走完下面的闸门。
 
-> 进度更新（2026-12-07）：阶段 1（[规格](../specs_and_tickets/stage-1-placeholder-run.spec.md)、[工单与实测证据](../specs_and_tickets/stage-1-placeholder-run.tickets.md)，Issues `#33–#38`）已完成实施与双端取证：34 套件 / 331 项测试全过，Windows（84,850,112 B，ZIP 30,793,098 B）与 Android（54,283,543 B）满足 ADR-0002 门禁，小米 `22041211AC` 真机完成 24 节点通关与 12 场完整战斗采样（最低完整秒 60 FPS、均值 60.68 FPS、`TOTAL PSS` 205,876–243,620 KB，占位实测基线总耗时 428.02s）。
+> 进度更新（2026-12-07）：阶段 1（[规格](../specs_and_tickets/stage-1-placeholder-run.spec.md)、[工单与实测证据](../specs_and_tickets/stage-1-placeholder-run.tickets.md)，Issues `#33–#38` 均已 `CLOSED`）已通过 [PR #39](https://github.com/Endercloud001/PixelGameDemo/pull/39) 合入 `main`（`e86c739`），`main` CI（[`47782946555`](https://github.com/Endercloud001/PixelGameDemo/actions/runs/47782946555)）通过：34 套件 / 331 项测试全过，Windows（84,850,112 B，ZIP 30,793,098 B）与 Android（54,283,543 B）满足 ADR-0002 门禁，小米 `22041211AC` 真机完成 24 节点通关与 12 场完整战斗采样（最低完整秒 60 FPS、均值 60.68 FPS、`TOTAL PSS` 205,876–243,620 KB，占位实测基线总耗时 428.02s），并完成 MuMu 模拟器 `x86_64` 24 节点复测。当前已进入**阶段 2（首层加深/回填）**的前沿准备（G1–G3 待启动）。
 
 ### 3.2 每个阶段都要过的闸门
 
@@ -270,6 +270,8 @@
 两点边界：其一，`/to-spec` 与 `/to-tickets` 规定的流程确认（G4 测试接缝、G5 粒度与阻塞边）是那两个技能到时的正式环节，**本表的默认不替代它们，也不是它们的预先授权**；其二，本轮没有向用户提出这些问题，也没有发布任何 spec 或工单。
 
 ## 12. 下一步
+
+> 状态更新（2026-12-07）：阶段 1 已完成 G4–G7 并通过 [PR #39](https://github.com/Endercloud001/PixelGameDemo/pull/39) 合入 `main`（`e86c739`），Issues `#33–#38` 全部关闭（见[阶段 1 工单与实测证据](../specs_and_tickets/stage-1-placeholder-run.tickets.md)）。下一步按 §6.2 / §6.5 启动**阶段 2（首层加深/回填）**的 G1–G3 访谈与调研（可并行开展 D3 包体门禁断言、D4 美术原型、D5 弓原型）。以下为阶段 1 启动前的原始历史记录：
 
 1. 用户审阅本版方向与 §7 的默认；觉得哪项默认不对，直接指出即可，不必逐项回答。
 2. 阶段 1 的 `/grill-with-docs` 已在本轮完成证据复核，§11 的默认与依据已记录（见[阶段 1 访谈记录](../grilling/2026-12-07-stage1-grilling.md)），无需逐项审批；等待用户认可共享理解或提出异议。后续若获授权，才进入 `/to-spec`（含 G4 测试接缝正式确认）与 `/to-tickets`（含 G5 粒度与阻塞边确认），`/implement` 在其后。

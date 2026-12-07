@@ -1,5 +1,7 @@
 # 垂直切片 3 实施计划：首层打通与构筑取舍
 
+> 历史草案说明（2026-12-07）：本文为未授权的切片 3 草稿，其「先打通三层占位，再回填首层」路径调整已被[开发路线图（草案）](game_development_roadmap.md)与[阶段 1 规格](../specs_and_tickets/stage-1-placeholder-run.spec.md)取代；阶段 1（`#33–#38`）已通过 [PR #39](https://github.com/Endercloud001/PixelGameDemo/pull/39) 合入 `main`（`e86c739`），本文中的首层商店/休息/事件/Boss 真实玩法留待阶段 2 独立审定与设计。
+
 **下一步把第 1 层的 8 个节点全部接通。** 玩家带着前两场留下的伤和印记走进商店，可以花钱移除拖慢自己的负面印记，随后在休息处选择回血或升级，最后用这套构筑挑战首层 Boss。
 
 > 基线为 `main` 的 `f3beb45`。沿用 Godot 4.3.stable、GDScript、Compatibility、320×180 整数缩放，以及 Windows 键鼠和 Android 横屏触控。本文中的新增数值为切片试玩初值。

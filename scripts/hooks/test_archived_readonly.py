@@ -182,6 +182,57 @@ class ArchivedGuardCase(unittest.TestCase):
         self.assertIn(ARCHIVED_FILE, result.stderr)
         self.assertIn("[allow-archived-edit]", result.stderr)
 
+    # 10. 正文句中顺带提及 [allow-archived-edit] 不应误豁免
+    def test_prose_mention_in_body_does_not_bypass(self) -> None:
+        self.seed_base()
+        git(self.repo, "checkout", "-q", "-b", "feature")
+        write(self.repo / ARCHIVED_FILE, BIG_TEXT + "extra line\n")
+        git(self.repo, "add", "-A")
+        git(
+            self.repo,
+            "commit",
+            "-q",
+            "-m",
+            "docs: 更新归档守卫说明",
+            "-m",
+            "- 仅在说明里提及 [allow-archived-edit] 豁免机制",
+        )
+        result = self.check("--base", "main", "--head", "feature")
+        self.assertEqual(1, result.returncode, result.stdout)
+
+    # 11. cp1252 控制台编码下不因打印中文而崩溃
+    def test_cp1252_console_encoding_does_not_crash(self) -> None:
+        self.seed_base()
+        git(self.repo, "checkout", "-q", "-b", "feature")
+        write(self.repo / "README.md", "updated\n")
+        self.commit("update readme")
+        child_env = {
+            k: v
+            for k, v in os.environ.items()
+            if k not in ("ALLOW_ARCHIVED_EDIT", "PYTHONUTF8")
+        }
+        child_env["PYTHONIOENCODING"] = "cp1252"
+        result = subprocess.run(
+            [
+                sys.executable,
+                "-B",
+                str(CHECK),
+                "--repo",
+                str(self.repo),
+                "--base",
+                "main",
+                "--head",
+                "feature",
+            ],
+            capture_output=True,
+            env=child_env,
+        )
+        self.assertEqual(
+            0,
+            result.returncode,
+            result.stderr.decode("utf-8", errors="replace"),
+        )
+
 
 class SyncIssueDepsCase(unittest.TestCase):
     """sync_issue_deps.py 的 --source 接口契约。"""

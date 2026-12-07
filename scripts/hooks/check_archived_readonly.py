@@ -34,6 +34,7 @@ from __future__ import annotations
 
 import argparse
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -153,7 +154,28 @@ def report_violations(bad: list[tuple[str, str, str, str]]) -> int:
     return 1
 
 
+def has_allow_marker(repo: Path, base: str, head: str) -> bool:
+    """仅当提交标题包含标记，或提交正文出现独立成行的标记时豁免，避免说明文字误触发。"""
+    subjects = git(repo, "log", "--format=%s", f"{base}..{head}")
+    if subjects.returncode != 0:
+        die(f"无法读取 {base}..{head} 的提交说明：{subjects.stderr.strip()}")
+    if ALLOW_MARKER in subjects.stdout:
+        return True
+    bodies = git(repo, "log", "--format=%b", f"{base}..{head}")
+    if bodies.returncode != 0:
+        die(f"无法读取 {base}..{head} 的提交正文：{bodies.stderr.strip()}")
+    return bool(re.search(rf"(?m)^\s*{re.escape(ALLOW_MARKER)}\s*$", bodies.stdout))
+
+
+def _ensure_utf8_streams() -> None:
+    for stream in (sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, "reconfigure", None)
+        if callable(reconfigure):
+            reconfigure(encoding="utf-8", errors="replace")
+
+
 def main(argv: list[str] | None = None) -> int:
+    _ensure_utf8_streams()
     ap = argparse.ArgumentParser(
         description="拦截对 docs/archived/ 已归档文档的正文改写与删除"
     )
@@ -189,10 +211,7 @@ def main(argv: list[str] | None = None) -> int:
     else:
         base, head = args.base, args.head
         entries = diff_entries(repo, [f"{base}...{head}"], "提交范围")
-        log = git(repo, "log", "--format=%B", f"{base}..{head}")
-        if log.returncode != 0:
-            die(f"无法读取 {base}..{head} 的提交说明：{log.stderr.strip()}")
-        if ALLOW_MARKER in log.stdout:
+        if has_allow_marker(repo, base, head):
             print(f"[archived-readonly] 提交说明包含 {ALLOW_MARKER}，已豁免归档区检查。")
             return 0
         bad = find_violations(entries)

@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """PixelGameDemo 真机 / MuMu 模拟器 24 节点贯通与性能取证脚本。
 
-阶段 1 复盘 P1-3 收编版：把原先写死机器绝对路径与私有 scratch 目录的一次性
-脚本通用化为可复用工具。脚本按阶段 1 种子 1 的固定三层 24 节点路线点击，
-采集 SurfaceFlinger 帧时间、内存 PSS 与 Godot logcat，并把 JSON、日志与
+脚本按阶段 2 种子 1 的固定三层 24 节点路线点击，
+采集 Godot 渲染完成帧、内存 PSS 与 logcat，并把 JSON、日志与
 截图写入项目内已被忽略的 `reports/android-<UTC 时间戳>/`。
+需要带战斗取证日志的 Android debug APK。MuMu 使用虚拟键盘同时走位、
+跳跃和挥砍，菜单仍通过触屏操作。SurfaceFlinger 帧时间可用时一并保留。
 
 坐标映射遵循 `project.godot` 的 `viewport + integer` 规则：
     scale = max(1, min(screen_w // 320, screen_h // 180))
@@ -25,9 +26,11 @@
 from __future__ import annotations
 
 import argparse
+import gzip
 import json
 import math
 import os
+import queue
 import re
 import shutil
 import subprocess
@@ -91,11 +94,14 @@ RESTART_FILL_INSET = 3.0
 # 多点采样中至少这么多比例命中才判为重开界面。
 RESTART_MIN_HIT_RATIO = 2.0 / 3.0
 
-# 战斗内左上角红色生命方块，沿用阶段 1 采样点 (vx=8, vy=8)。
-BATTLE_PROBE = (8.0, 8.0)
-BATTLE_RGB_MIN_RED = 160
-BATTLE_RGB_MAX_GREEN = 100
-BATTLE_RGB_MAX_BLUE = 100
+# 场景原生色块。生命数值 HUD 会随剩余生命与锁血状态改变。
+ROOM_FLOOR_RGB = (85, 93, 111)
+NEXT_NODE_RGB = (89, 235, 250)
+EVENT_SCREEN_RGB = (20, 27, 33)
+MENU_BACKGROUND_RGB = (18, 15, 23)
+
+# EventView._refresh_choices 把最后一项固定在 y=136，按钮高 24 px。
+EVENT_LEAVE_Y = 148
 
 
 @dataclass(frozen=True)
@@ -231,17 +237,23 @@ def is_restart_screen(raw: bytes, mapping: ViewportMapping) -> bool:
 
 
 def is_battle_screen(raw: bytes, mapping: ViewportMapping) -> bool:
-    """战斗内左上角红色生命方块判态。"""
-    px, py = viewport_to_pixel(*BATTLE_PROBE, mapping)
+    return all(at_color(raw, mapping, x, 173, ROOM_FLOOR_RGB) for x in (115, 160, 205))
+
+
+def at_color(raw, mapping, vx, vy, color, tolerance=5):
+    px, py = viewport_to_pixel(vx, vy, mapping)
     try:
-        r, g, b = sample_raw_rgb(raw, mapping.screen_w, mapping.screen_h, px, py)
+        sample = sample_raw_rgb(raw, mapping.screen_w, mapping.screen_h, px, py)
     except (ValueError, IndexError):
         return False
-    return (
-        r > BATTLE_RGB_MIN_RED
-        and g < BATTLE_RGB_MAX_GREEN
-        and b < BATTLE_RGB_MAX_BLUE
-    )
+    return color_within(sample, color, (tolerance,) * 3)
+
+
+def is_map_at(raw, mapping, entry):
+    # RouteView 高亮下一节点的边框，取顶边内部像素避开图标和文字。
+    x = NODE_ORIGIN_X + entry["node_index"] * NODE_STEP_X + NODE_CENTER_DX
+    y = FLOOR_ROW_Y[entry["floor_index"]] + 1
+    return at_color(raw, mapping, x, y, NEXT_NODE_RGB)
 
 
 def parse_pss_kb(meminfo: str) -> int | None:
@@ -447,7 +459,7 @@ def capture_png(adb: AdbClient, path: Path) -> None:
 
 
 def capture_raw(adb: AdbClient) -> bytes:
-    return adb.run("exec-out", "screencap", binary=True)
+    return gzip.decompress(adb.run("exec-out", "screencap | gzip -1", binary=True))
 
 
 def detect_screen_size(adb: AdbClient) -> tuple[int, int]:
@@ -461,6 +473,8 @@ def find_blast_layer(adb: AdbClient, component: str) -> str | None:
     marker = f"SurfaceView[{component}](BLAST)"
     for line in adb.shell("dumpsys", "SurfaceFlinger", "--list").splitlines():
         if marker in line:
+            if line.startswith("RequestedLayerState{"):
+                return line[line.index(marker):].split(" parentId=")[0]
             return line.strip()
     return None
 
@@ -534,11 +548,11 @@ class PerfCollector:
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description=(
-            "PixelGameDemo 阶段 1：真机 / MuMu 模拟器 24 节点贯通与性能取证。"
+            "PixelGameDemo 阶段 2：真机 / MuMu 模拟器 24 节点贯通与性能取证。"
             "默认写入 reports/android-<UTC 时间戳>/。"
         ),
         epilog=(
-            "路线布局按阶段 1 种子 1 固定；--seed 仅写入取证元信息。"
+            "路线与事件选项按种子 1 固定。"
             "示例：python scripts/tools/run_android_24_nodes.py --connect 127.0.0.1:7555"
         ),
     )
@@ -562,7 +576,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--width", type=int, help="显式覆盖屏幕宽度（默认 wm size 检测）。")
     parser.add_argument("--height", type=int, help="显式覆盖屏幕高度（默认 wm size 检测）。")
-    parser.add_argument("--seed", type=int, default=1, help="局内种子，默认 1（仅记录元信息）。")
+    parser.add_argument("--seed", type=int, default=1, choices=(1,), help="局内种子。")
     parser.add_argument("--device-label", default="", help="设备标签，如 'MuMu 12' 或手机型号。")
     parser.add_argument(
         "--package", default=DEFAULT_PACKAGE, help=f"Android 包名，默认 {DEFAULT_PACKAGE}。"
@@ -579,16 +593,143 @@ def launch_component(package: str, activity: str) -> str:
     return activity if "/" in activity else f"{package}/{activity}"
 
 
+def classify_logcat(logcat: str) -> tuple[list[str], list[str]]:
+    errors = []
+    warnings = []
+    warning_location = False
+    for line in logcat.splitlines():
+        if "USER WARNING:" in line:
+            warnings.append(line)
+            warning_location = True
+            continue
+        if warning_location and re.search(r"\s+at:", line):
+            warning_location = False
+            continue
+        warning_location = False
+        if re.search(r"\b(?:SCRIPT ERROR|FATAL EXCEPTION|ERROR:)|\s[EF]\s+(?:godot|AndroidRuntime|libc)\s*:", line):
+            errors.append(line)
+    return errors, warnings
+
+
+def mumu_keyboard(adb: AdbClient) -> str | None:
+    devices = adb.shell("getevent", "-p", "2>/dev/null")
+    match = re.search(r"(/dev/input/event\d+)\r?\n\s+name:\s+\"Xiaomi Keyboard\"", devices)
+    return match.group(1) if match else None
+
+
+class BattleInput:
+    """MuMu 局部持键，离开战斗时释放所有按键。"""
+
+    def __init__(self, adb: AdbClient, keyboard: str):
+        self.keyboard = keyboard
+        self.held: set[int] = set()
+        self.process = subprocess.Popen(
+            [*adb.base_command, "shell", "-T", "sh"],
+            stdin=subprocess.PIPE, text=True, encoding="ascii",
+        )
+
+    def update(self, direction: int, jump: bool, attack: bool) -> None:
+        keys = set()
+        if direction:
+            keys.add(30 if direction < 0 else 32)  # A / D
+        if jump:
+            keys.add(57)  # Space
+        if attack:
+            keys.add(36)  # J
+        if keys == self.held:
+            return
+        commands = [f"sendevent {self.keyboard} 1 {key} 0" for key in self.held - keys]
+        commands += [f"sendevent {self.keyboard} 1 {key} 1" for key in keys - self.held]
+        commands.append(f"sendevent {self.keyboard} 0 0 0")
+        self.process.stdin.write("; ".join(commands) + "\n")
+        self.process.stdin.flush()
+        self.held = keys
+
+    def close(self) -> None:
+        self.update(0, False, False)
+        self.process.stdin.close()
+        self.process.wait(timeout=5)
+
+
+def read_battle_log(process: subprocess.Popen, messages: queue.Queue) -> None:
+    for line in process.stdout:
+        if line.startswith(("RUN_BATTLE_STATE ", "RUN_BATTLE_FRAMES ")):
+            messages.put(line.strip())
+
+
+def fight(
+    adb: AdbClient, mapping: ViewportMapping, timeout: float,
+    keyboard: BattleInput | None, messages: queue.Queue, floor: int, node: int,
+) -> int:
+    """用 debug APK 的只读战场坐标预测弹道，经 Android 输入设备操作。"""
+    deadline = time.monotonic() + timeout
+    facing = 1
+    attacks = 0
+    attack_at = jump_at = 0.0
+    try:
+        while time.monotonic() < deadline:
+            try:
+                message = messages.get(timeout=0.7)
+            except queue.Empty:
+                if not is_battle_screen(capture_raw(adb), mapping):
+                    return attacks
+                continue
+            if message.startswith("RUN_BATTLE_FRAMES"):
+                if message.startswith(f"RUN_BATTLE_FRAMES floor={floor} node={node} "):
+                    return attacks
+                continue
+            state = json.loads(message.removeprefix("RUN_BATTLE_STATE "))
+            if (state["floor"], state["node"]) != (floor, node):
+                continue
+            now = time.monotonic()
+            player_x = state["x"]
+            direction = 0
+            if state["foes"]:
+                target, velocity, charging = min(state["foes"], key=lambda foe: abs(foe[0] - player_x))
+                distance = target - player_x
+                toward = 1 if distance > 0 else -1
+                attack_range = 48
+                if charging and velocity * toward < 0:
+                    attack_range += 18
+                if abs(distance) > attack_range or facing != toward:
+                    direction = toward
+                    facing = direction
+                elif now - attack_at >= 0.31:
+                    attack_at = now
+                    attacks += 1
+            if state["grounded"] and now - jump_at > 0.45:
+                for x, y, vx in state["shots"]:
+                    closing = vx - (direction * 80 if direction else state["vx"])
+                    if closing and abs(y - state["y"]) < 22 and 0 < (player_x - x) / closing < 0.26:
+                        jump_at = now
+                        break
+            if keyboard:
+                keyboard.update(direction, now - jump_at < 0.18, now - attack_at < 0.10)
+            else:
+                if now == jump_at:
+                    tap_viewport(adb, mapping, 244, 147)
+                if now == attack_at:
+                    tap_viewport(adb, mapping, 291, 127)
+                if direction:
+                    stick_x = 42 + 24 * direction
+                    swipe_viewport(adb, mapping, stick_x, 134, stick_x, 134, 120)
+    finally:
+        if keyboard:
+            keyboard.update(0, False, False)
+    raise RuntimeError(f"Battle still active after {timeout:.0f}s and {attacks} attacks")
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
 
     out_dir = Path(args.out_dir) if args.out_dir else default_out_dir()
     out_dir.mkdir(parents=True, exist_ok=True)
-    log_lines: list[str] = []
+    (out_dir / "run.log").write_text("", encoding="utf-8")
 
     def log(message: str) -> None:
-        print(message)
-        log_lines.append(message)
+        print(message, flush=True)
+        with (out_dir / "run.log").open("a", encoding="utf-8") as stream:
+            stream.write(message + "\n")
 
     adb_path = discover_adb(args.adb)
     serial = args.serial or args.connect
@@ -596,6 +737,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.connect:
         log(f"adb connect {args.connect}: {adb.connect(args.connect)}")
     log(f"adb: {adb_path} (serial={serial or '<default>'})")
+    keyboard = mumu_keyboard(adb)
+    package_paths = adb.shell("pm", "path", args.package)
+    base_apk = re.search(r"(?m)^package:(/[\w./~+=-]+/base\.apk)\s*$", package_paths)
+    if not base_apk:
+        raise RuntimeError(f"Could not locate installed base APK for {args.package}")
+    apk_sha256 = adb.shell("sha256sum", base_apk.group(1)).split()[0]
+    log(f"installed APK sha256: {apk_sha256}")
 
     if args.width and args.height:
         screen_w, screen_h = landscape_resolution(args.width, args.height)
@@ -620,110 +768,138 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     collector = PerfCollector(adb, layer, args.package)
     collector.start()
+    log_process = subprocess.Popen(
+        [*adb.base_command, "logcat", "-v", "raw", "-s", "godot:I"],
+        stdout=subprocess.PIPE, text=True, encoding="utf-8", errors="replace",
+    )
+    messages: queue.Queue = queue.Queue()
+    threading.Thread(target=read_battle_log, args=(log_process, messages), daemon=True).start()
+    battle_input = BattleInput(adb, keyboard) if keyboard else None
     time.sleep(0.6)
 
     run_start_t = time.monotonic()
     total_battle_s = 0.0
     battle_intervals: list[dict] = []
 
-    for entry in ROUTE:
-        floor_index = entry["floor_index"]
-        node_index = entry["node_index"]
-        node_type = entry["type"]
-        if is_restart_screen(capture_raw(adb), mapping):
-            capture_png(adb, out_dir / f"unexpected_defeat_before_{floor_index}_{node_index}.png")
-            raise RuntimeError(f"Defeated before ({floor_index}, {node_index})")
-        vx = NODE_ORIGIN_X + node_index * NODE_STEP_X + NODE_CENTER_DX
-        vy = FLOOR_ROW_Y[floor_index] + NODE_CENTER_DY
-        log(f"Entering ({floor_index}, {node_index}) [{node_type}]...")
-        tap_viewport(adb, mapping, vx, vy)
-        time.sleep(0.45)
+    total_run_s = 0.0
+    failure = None
+    try:
+        event_index = 0
+        for index, entry in enumerate(ROUTE):
+            floor_index = entry["floor_index"]
+            node_index = entry["node_index"]
+            node_type = entry["type"]
+            if not is_map_at(capture_raw(adb), mapping, entry):
+                capture_png(adb, out_dir / f"unexpected_view_{floor_index}_{node_index}.png")
+                raise RuntimeError(f"Map did not unlock ({floor_index}, {node_index})")
+            vx = NODE_ORIGIN_X + node_index * NODE_STEP_X + NODE_CENTER_DX
+            vy = FLOOR_ROW_Y[floor_index] + NODE_CENTER_DY
+            log(f"Entering ({floor_index}, {node_index}) [{node_type}]...")
+            tap_viewport(adb, mapping, vx, vy)
+            time.sleep(0.45)
 
-        if node_type in ("combat", "elite", "boss"):
-            battle_wall_start = time.monotonic()
-            time.sleep(0.2)
-            sf_start = collector.snapshot_latest_ns()
+            if node_type in ("combat", "elite", "boss"):
+                battle_wall_start = time.monotonic()
+                sf_start = collector.snapshot_latest_ns()
+                if not is_battle_screen(capture_raw(adb), mapping):
+                    capture_png(adb, out_dir / f"battle_not_started_{floor_index}_{node_index}.png")
+                    raise RuntimeError(f"Battle did not start at ({floor_index}, {node_index})")
+                try:
+                    attempts = fight(
+                        adb, mapping, 70 if node_type == "boss" else 45,
+                        battle_input, messages, floor_index, node_index,
+                    )
+                except RuntimeError:
+                    capture_png(adb, out_dir / f"stuck_{floor_index}_{node_index}.png")
+                    raise
 
-            # 向右走位到挥砍距离（约 310-350 px，带加速契约也安全）。
-            swipe_viewport(adb, mapping, 42, 134, 68, 134, 1900)
-            time.sleep(0.15)
-
-            attempts = 0
-            while is_battle_screen(capture_raw(adb), mapping) and attempts < 36:
-                tap_viewport(adb, mapping, 291, 127)
-                time.sleep(0.42)
-                attempts += 1
-                if attempts % 2 == 0 and is_battle_screen(capture_raw(adb), mapping):
-                    swipe_viewport(adb, mapping, 42, 134, 68, 134, 200)
-                    time.sleep(0.1)
-
-            if is_battle_screen(capture_raw(adb), mapping):
-                capture_png(adb, out_dir / f"stuck_{floor_index}_{node_index}.png")
-                raise RuntimeError(
-                    f"Still in battle at ({floor_index}, {node_index}) after {attempts} attempts"
+                sf_end = collector.snapshot_latest_ns()
+                battle_wall_end = time.monotonic()
+                total_battle_s += battle_wall_end - battle_wall_start
+                battle_intervals.append(
+                    {
+                        "floor": floor_index,
+                        "node": node_index,
+                        "type": node_type,
+                        "wall_s": round(battle_wall_end - battle_wall_start, 3),
+                        "sf_start_ns": sf_start,
+                        "sf_end_ns": sf_end,
+                        "attacks": attempts,
+                    }
                 )
 
-            sf_end = collector.snapshot_latest_ns()
-            battle_wall_end = time.monotonic()
-            total_battle_s += battle_wall_end - battle_wall_start
-            battle_intervals.append(
-                {
-                    "floor": floor_index,
-                    "node": node_index,
-                    "type": node_type,
-                    "wall_s": round(battle_wall_end - battle_wall_start, 3),
-                    "sf_start_ns": sf_start,
-                    "sf_end_ns": sf_end,
-                    "attacks": attempts,
-                }
-            )
-
-            time.sleep(0.25)
-            if node_type in ("combat", "elite"):
-                tap_viewport(adb, mapping, 56, 96)  # Contract Card 0
-                time.sleep(0.35)
-            elif node_type == "boss" and floor_index < 2:
-                tap_viewport(adb, mapping, 160, 128)  # WeaponReselectView Continue
-                time.sleep(0.35)
-            elif node_type == "boss" and floor_index == 2:
-                time.sleep(1.0)
-                capture_png(adb, out_dir / "victory_summary_android.png")
-                if not is_restart_screen(capture_raw(adb), mapping):
-                    raise RuntimeError("Did not reach victory summary screen after Floor 3 Boss")
-        elif node_type == "shop":
-            tap_viewport(adb, mapping, 160, 96)
-            time.sleep(0.3)
-        elif node_type == "rest":
-            tap_viewport(adb, mapping, 160, 96)  # 满血时该按钮禁用，下面再走离开
-            time.sleep(0.25)
-            raw = capture_raw(adb)
-            still_on_option = False
-            try:
-                r, g, b = sample_raw_rgb(
-                    raw, screen_w, screen_h, *viewport_to_pixel(50, 123, mapping)
-                )
-                still_on_option = 90 <= r <= 140 and 110 <= g <= 160 and 150 <= b <= 200
-            except (ValueError, IndexError):
-                pass
-            if still_on_option:
-                tap_viewport(adb, mapping, 160, 136)
                 time.sleep(0.25)
-        else:
-            tap_viewport(adb, mapping, 160, 136)  # Event: always Leave
-            time.sleep(0.3)
+                raw = capture_raw(adb)
+                if index != len(ROUTE) - 1 and is_restart_screen(raw, mapping):
+                    capture_png(adb, out_dir / f"unexpected_defeat_{floor_index}_{node_index}.png")
+                    raise RuntimeError(f"Defeated at ({floor_index}, {node_index})")
+                if node_type in ("combat", "elite"):
+                    tap_viewport(adb, mapping, 56, 96)  # Contract Card 0
+                    time.sleep(0.35)
+                elif node_type == "boss" and floor_index < 2:
+                    tap_viewport(adb, mapping, 160, 128)  # WeaponReselectView Continue
+                    time.sleep(0.35)
+                elif node_type == "boss" and floor_index == 2:
+                    time.sleep(1.0)
+                    capture_png(adb, out_dir / "victory_summary_android.png")
+                    summary_log = adb.shell("logcat", "-d", "-s", "godot:*")
+                    if not is_restart_screen(raw, mapping) or "RUN_SUMMARY seed=1 completed=true" not in summary_log:
+                        raise RuntimeError("Did not reach victory summary screen after Floor 3 Boss")
+            elif node_type == "shop":
+                raw = capture_raw(adb)
+                if not at_color(raw, mapping, 217, 132, (31, 28, 41)):
+                    raise RuntimeError("ShopView service tiles not visible")
+                tap_viewport(adb, mapping, 257, 140)  # ShopView service 8
+                time.sleep(0.3)
+            elif node_type == "rest":
+                raw = capture_raw(adb)
+                if not at_color(raw, mapping, 7, 170, MENU_BACKGROUND_RGB):
+                    raise RuntimeError("RestView background not visible")
+                tap_viewport(adb, mapping, 160, 82)  # RestView/Main/Heal
+                time.sleep(0.25)
+                if not is_map_at(capture_raw(adb), mapping, ROUTE[index + 1]):
+                    tap_viewport(adb, mapping, 160, 162)  # RestView/Leave
+                    time.sleep(0.25)
+            else:
+                raw = capture_raw(adb)
+                if not at_color(raw, mapping, 5, 175, EVENT_SCREEN_RGB):
+                    raise RuntimeError("EventView screen not visible")
+                if event_index == 0:
+                    tap_viewport(adb, mapping, 160, 96)  # 血秤：付货币恢复生命
+                    time.sleep(0.25)
+                    if at_color(capture_raw(adb), mapping, 12, 57, (33, 46, 59)):
+                        tap_viewport(adb, mapping, 160, 147)  # EventView/Result/Continue
+                    else:
+                        tap_viewport(adb, mapping, 160, EVENT_LEAVE_Y)
+                else:
+                    tap_viewport(adb, mapping, 160, EVENT_LEAVE_Y)
+                event_index += 1
+                time.sleep(0.3)
 
-    run_end_t = time.monotonic()
-    total_run_s = run_end_t - run_start_t
+        run_end_t = time.monotonic()
+        total_run_s = run_end_t - run_start_t
 
-    # 同种子重开验证：点击按钮中心，用边缘填充色判态。
-    time.sleep(1.0)
-    tap_viewport(adb, mapping, 98, 153)
-    time.sleep(0.6)
-    capture_png(adb, out_dir / "after_restart_android.png")
-
-    collector.stop()
+        # 同种子重开验证：点击按钮中心，用边缘填充色判态。
+        time.sleep(1.0)
+        tap_viewport(adb, mapping, 98, 153)
+        time.sleep(0.6)
+        capture_png(adb, out_dir / "after_restart_android.png")
+        if not is_map_at(capture_raw(adb), mapping, ROUTE[0]):
+            raise RuntimeError("Same-seed restart did not unlock Floor 1 Node 1")
+    except (RuntimeError, OSError, subprocess.SubprocessError) as error:
+        total_run_s = time.monotonic() - run_start_t
+        failure = str(error)
+        log(f"Gameplay gate: FAIL — {failure}")
+    finally:
+        collector.stop()
+        if battle_input:
+            battle_input.close()
+        log_process.terminate()
+        log_process.wait(timeout=5)
     final_pss = get_total_pss_kb(adb, args.package)
-    logcat = adb.shell("logcat", "-d", "-s", "godot:*")
+    logcat = adb.shell("logcat", "-d", "-s", "godot:*", "AndroidRuntime:E", "libc:F")
+    log_errors, log_warnings = classify_logcat(logcat)
+    (out_dir / "logcat.txt").write_text(logcat, encoding="utf-8")
 
     with collector.lock:
         all_frames = sorted(collector.frames_ns)
@@ -732,9 +908,24 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     battles_report = []
     all_complete_seconds: list[int] = []
+    rendered_fps = {
+        (int(floor), int(node)): json.loads(counts)
+        for floor, node, counts in re.findall(
+            r"RUN_BATTLE_FRAMES floor=(\d+) node=(\d+) fps=(\[[^\r\n]*?\])", logcat
+        )
+    }
     for battle in battle_intervals:
-        fps_stats = compute_battle_fps(all_frames, battle["sf_start_ns"], battle["sf_end_ns"])
+        counts = rendered_fps.get((battle["floor"], battle["node"]), [])
+        fps_stats = {
+            "source": "Godot RenderingServer.frame_post_draw",
+            "complete_seconds": len(counts),
+            "per_second_fps": counts,
+            "min_complete_second_fps": min(counts, default=None),
+        }
         battle_out = dict(battle)
+        battle_out["surfaceflinger_fps"] = compute_battle_fps(
+            all_frames, battle["sf_start_ns"], battle["sf_end_ns"]
+        )
         battle_out["fps"] = fps_stats
         battles_report.append(battle_out)
         if fps_stats and fps_stats["per_second_fps"]:
@@ -742,7 +933,7 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     pss_values = [sample for _, sample in pss_samples] + ([final_pss] if final_pss else [])
     evidence = {
-        "schema_version": 1,
+        "schema_version": 2,
         "generated_at_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "script": "scripts/tools/run_android_24_nodes.py",
         "device": args.device_label or serial or "default adb device",
@@ -750,6 +941,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         "serial": serial,
         "adb": str(adb_path),
         "component": component,
+        "installed_apk_sha256": apk_sha256,
         "screen": {"width": screen_w, "height": screen_h},
         "viewport": {"width": VIEWPORT_W, "height": VIEWPORT_H, **mapping.as_dict()},
         "layer": layer,
@@ -764,6 +956,10 @@ def main(argv: Sequence[str] | None = None) -> int:
             "final": final_pss,
             "samples": len(pss_values),
         },
+        "pss_samples": [
+            {"seconds_since_route_start": round(t - run_start_t, 3), "pss_kb": pss}
+            for t, pss in pss_samples
+        ],
         "overall_min_complete_second_fps": (
             min(all_complete_seconds) if all_complete_seconds else None
         ),
@@ -773,6 +969,9 @@ def main(argv: Sequence[str] | None = None) -> int:
             else None
         ),
         "battles": battles_report,
+        "gameplay_error": failure,
+        "log_errors": log_errors,
+        "log_warnings": log_warnings,
         "godot_logcat": logcat,
     }
     evidence_path = out_dir / "android_evidence.json"
@@ -794,8 +993,16 @@ def main(argv: Sequence[str] | None = None) -> int:
         f"{evidence['overall_min_complete_second_fps']} "
         f"avg: {evidence['overall_avg_complete_second_fps']}"
     )
-    (out_dir / "run.log").write_text("\n".join(log_lines) + "\n", encoding="utf-8")
-    return 0
+    passed = (
+        failure is None
+        and len(battles_report) == 12
+        and all(battle["fps"]["complete_seconds"] for battle in battles_report)
+        and min(all_complete_seconds, default=0) >= 45
+        and 0 < max(pss_values, default=0) * 1024 <= 250_000_000
+        and not log_errors
+    )
+    log(f"Performance and logcat gate: {'PASS' if passed else 'FAIL'}")
+    return 0 if passed else 1
 
 
 if __name__ == "__main__":

@@ -150,16 +150,18 @@ class RawScreencapTests(unittest.TestCase):
         self.assertEqual(subject.raw_screencap_header_length(raw, 1920, 1080), 12)
         self.assertEqual(subject.sample_raw_rgb(raw, 1920, 1080, 48, 48), (220, 20, 20))
 
-    def test_battle_probe_maps_to_legacy_pixel_on_2400x1080(self):
+    def test_battle_probe_checks_room_floor_on_letterboxed_display(self):
         mapping = subject.compute_viewport_mapping(2400, 1080)
-        px, py = subject.viewport_to_pixel(*subject.BATTLE_PROBE, mapping)
-        self.assertEqual((px, py), (288, 48))
-        raw = make_raw(2400, 1080, {(288, 48): (220, 20, 20)})
+        raw = paint_viewport_points(
+            2400, 1080, mapping, [(x, 173) for x in (115, 160, 205)], subject.ROOM_FLOOR_RGB
+        )
         self.assertTrue(subject.is_battle_screen(raw, mapping))
 
-    def test_battle_probe_rejects_non_red(self):
+    def test_battle_probe_rejects_a_menu_with_a_matching_pixel(self):
         mapping = subject.compute_viewport_mapping(2400, 1080)
-        raw = make_raw(2400, 1080, {(288, 48): (30, 160, 60)})
+        raw = paint_viewport_points(
+            2400, 1080, mapping, [(160, 173)], subject.ROOM_FLOOR_RGB
+        )
         self.assertFalse(subject.is_battle_screen(raw, mapping))
 
     def test_short_buffer_raises(self):
@@ -168,6 +170,14 @@ class RawScreencapTests(unittest.TestCase):
 
 
 class FpsAndMemoryTests(unittest.TestCase):
+    def test_logcat_separates_engine_warning_from_script_error(self):
+        warning = "12-08 06:42:35.882 12041 12090 E godot : USER WARNING: Failed to load cached shader, recompiling."
+        location = "12-08 06:42:35.882 12041 12090 E godot :    at: _load_from_cache"
+        error = "12-08 06:42:36.882 12041 12090 E godot : SCRIPT ERROR: Invalid call"
+        errors, warnings = subject.classify_logcat("\n".join((warning, location, error)))
+        self.assertEqual(errors, [error])
+        self.assertEqual(warnings, [warning])
+
     def test_fps_bins_use_complete_seconds(self):
         start_ns = 1_000_000_000
         end_ns = 3_500_000_000

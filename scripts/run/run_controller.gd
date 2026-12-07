@@ -16,6 +16,8 @@ const DEFEAT_TEXT := "战斗失败"
 const SUMMARY_TITLE := "本轮试玩结束"
 const SUMMARY_MARKS_TITLE := "累计印记："
 const SUMMARY_NO_MARKS := "无"
+const NORMAL_FRAME_COLOR := Color(0.1, 0.09, 0.13, 1)
+const FOCUS_FRAME_COLOR := Color(1.0, 0.95, 0.55, 1)
 
 @export var start_seed: int = 1
 
@@ -47,6 +49,9 @@ func _ready() -> void:
 	_contract_view.contract_chosen.connect(_on_contract_chosen)
 	_restart_same_seed_button.gui_input.connect(_on_restart_same_seed_input)
 	_change_seed_button.gui_input.connect(_on_change_seed_input)
+	for button: ColorRect in [_restart_same_seed_button, _change_seed_button]:
+		button.focus_entered.connect(_update_restart_button_focus_visual.bind(button))
+		button.focus_exited.connect(_update_restart_button_focus_visual.bind(button))
 	start_run(start_seed)
 
 
@@ -260,6 +265,19 @@ func _show_message(text: String, show_restart_buttons: bool = false) -> void:
 func _set_restart_buttons_visible(buttons_visible: bool) -> void:
 	_restart_same_seed_button.visible = buttons_visible
 	_change_seed_button.visible = buttons_visible
+	if buttons_visible:
+		_restart_same_seed_button.grab_focus()
+		_update_restart_button_focus_visual(_restart_same_seed_button)
+		_update_restart_button_focus_visual(_change_seed_button)
+	else:
+		for button: ColorRect in [_restart_same_seed_button, _change_seed_button]:
+			if button.has_focus():
+				button.release_focus()
+			_update_restart_button_focus_visual(button)
+
+
+func _update_restart_button_focus_visual(button: ColorRect) -> void:
+	button.color = FOCUS_FRAME_COLOR if button.has_focus() else NORMAL_FRAME_COLOR
 
 
 func _on_seed_submitted(seed_value: int) -> void:
@@ -267,13 +285,13 @@ func _on_seed_submitted(seed_value: int) -> void:
 
 
 func _on_restart_same_seed_input(event: InputEvent) -> void:
-	if _is_press(event):
+	if _is_button_activate(event):
 		get_viewport().set_input_as_handled()
 		restart_same_seed()
 
 
 func _on_change_seed_input(event: InputEvent) -> void:
-	if _is_press(event):
+	if _is_button_activate(event):
 		get_viewport().set_input_as_handled()
 		return_to_seed_input()
 
@@ -302,6 +320,17 @@ func _clear_room_input() -> void:
 	source.clear_touch_state()
 	# 点菜单的鼠标左键可能仍按着，松开前不算作攻击。
 	source.mouse_attack_requires_release = Input.is_action_pressed("attack_mouse")
+
+
+static func _is_button_activate(event: InputEvent) -> bool:
+	if _is_press(event):
+		return true
+	if event is InputEventKey:
+		return (
+			not event.echo
+			and (event.is_action_pressed("ui_accept") or event.is_action_pressed("ui_select"))
+		)
+	return false
 
 
 static func _is_press(event: InputEvent) -> bool:

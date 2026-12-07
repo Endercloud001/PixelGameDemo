@@ -85,6 +85,13 @@ func _push_touch(point: Vector2, pressed: bool, index: int = 0) -> void:
 	_run.get_viewport().push_input(event, true)
 
 
+func _push_key(keycode: Key, pressed: bool = true) -> void:
+	var event := InputEventKey.new()
+	event.keycode = keycode
+	event.pressed = pressed
+	_run.get_viewport().push_input(event, true)
+
+
 func _click_control(control: Control) -> void:
 	var center := control.get_global_rect().get_center()
 	_push_click(center, true)
@@ -346,17 +353,19 @@ func test_defeat_waits_for_explicit_button_then_restarts_with_the_same_seed() ->
 	assert_bool(change_btn.visible).is_true()
 
 	var key := InputEventKey.new()
-	key.keycode = KEY_SPACE
+	key.keycode = KEY_A
 	key.pressed = true
 	await _ticks(4)
-	# 处于重开输入缓冲期内，按钮点击不得立刻触发重开。
+	# 处于重开输入缓冲期内，按钮点击与激活键均不得立刻触发重开。
 	_click_control(restart_btn)
+	_push_key(KEY_ENTER)
+	_push_key(KEY_SPACE)
 	assert_bool(_run.is_awaiting_restart()).is_true()
 	assert_str(_run.get_message_text()).is_equal(RunController.DEFEAT_TEXT)
 
 	await _ticks(RunController.RESTART_GRACE_TICKS)
 	assert_bool(_run.is_awaiting_restart()).is_true()
-	# 任意键不再抢占重开。
+	# 非激活按键（如 A）不得触发重开。
 	_run.get_viewport().push_input(key)
 	assert_bool(_run.is_awaiting_restart()).is_true()
 
@@ -395,7 +404,7 @@ func test_second_battle_ends_with_summary_merging_same_mark_id_and_restarts() ->
 
 	await _ticks(RunController.RESTART_GRACE_TICKS)
 	var key := InputEventKey.new()
-	key.keycode = KEY_SPACE
+	key.keycode = KEY_A
 	key.pressed = true
 	_run.get_viewport().push_input(key)
 	assert_bool(_run.is_awaiting_restart()).is_true()
@@ -464,6 +473,65 @@ func test_return_to_seed_input_from_defeat_and_summary_allows_changing_seed() ->
 	assert_bool(_run.select_node(0, 0)).is_true()
 
 
+func test_keyboard_focus_navigation_and_activation_on_defeat_and_summary() -> void:
+	await _enter_and_win(0, 0)
+	assert_bool(_run.choose_contract(0)).is_true()
+	assert_bool(_run.select_node(0, 1)).is_true()
+	var room := _run.get_current_room()
+	room.parameters.edit("stop.heavy_ticks", 1)
+	await get_tree().physics_frame
+	var player := room.get_player()
+	assert_bool(player.take_damage(player.get_health(), room.get_enemy().global_position)).is_true()
+	assert_bool(await _wait_until(_run.is_awaiting_restart)).is_true()
+
+	var restart_btn := _run.get_node("Message/RestartSameSeedButton") as ColorRect
+	var change_btn := _run.get_node("Message/ChangeSeedButton") as ColorRect
+	assert_bool(restart_btn.has_focus()).is_true()
+	assert_object(restart_btn.color).is_equal(RunController.FOCUS_FRAME_COLOR)
+	assert_object(change_btn.color).is_equal(RunController.NORMAL_FRAME_COLOR)
+
+	# 宽限期内键盘激活与非激活按键均无效。
+	_push_key(KEY_ENTER)
+	_push_key(KEY_J)
+	assert_bool(_run.is_awaiting_restart()).is_true()
+
+	await _ticks(RunController.RESTART_GRACE_TICKS)
+	# 非激活按键不触发重开。
+	_push_key(KEY_J)
+	assert_bool(_run.is_awaiting_restart()).is_true()
+
+	# 键盘在「同种子重开」上按 Enter 触发同种子重开，货币归 99。
+	_push_key(KEY_ENTER)
+	assert_bool(_run.is_awaiting_restart()).is_false()
+	_assert_initial_state(_run.get_run_state())
+
+	# 再次走到结算页，用 Tab 导航到「返回改种子」并用 Space 激活。
+	_run.start_run(1)
+	await _enter_and_win(0, 0)
+	assert_bool(_run.choose_contract(0)).is_true()
+	await _enter_and_win(0, 1)
+	assert_bool(_run.choose_contract(0)).is_true()
+	assert_bool(_run.is_awaiting_restart()).is_true()
+	assert_bool(restart_btn.has_focus()).is_true()
+
+	_push_key(KEY_TAB)
+	assert_bool(change_btn.has_focus()).is_true()
+	assert_object(change_btn.color).is_equal(RunController.FOCUS_FRAME_COLOR)
+	assert_object(restart_btn.color).is_equal(RunController.NORMAL_FRAME_COLOR)
+
+	await _ticks(RunController.RESTART_GRACE_TICKS)
+	_push_key(KEY_SPACE)
+	assert_bool(_run.is_awaiting_restart()).is_false()
+	assert_str(_run.get_message_text()).is_empty()
+	assert_bool(_route_view().visible).is_true()
+
+	_route_view().set_seed_text("19")
+	_click_control(_route_view().get_node("SeedSubmit") as Control)
+	assert_int(_run.get_run_state().seed_value).is_equal(19)
+	assert_int(_run.get_run_state().currency).is_equal(RunState.INITIAL_CURRENCY)
+	assert_bool(_run.select_node(0, 0)).is_true()
+
+
 func test_restart_clicks_do_not_leak_mouse_or_touch_into_next_battle() -> void:
 	await _enter_and_win(0, 0)
 	assert_bool(_run.choose_contract(0)).is_true()
@@ -477,16 +545,32 @@ func test_restart_clicks_do_not_leak_mouse_or_touch_into_next_battle() -> void:
 
 	await _ticks(RunController.RESTART_GRACE_TICKS)
 	var restart_btn := _run.get_node("Message/RestartSameSeedButton") as Control
+	var btn_center := restart_btn.get_global_rect().get_center()
 	Input.action_press("attack_mouse")
-	_push_click(restart_btn.get_global_rect().get_center(), true)
+	_push_click(btn_center, true)
 	assert_bool(_run.is_awaiting_restart()).is_false()
 	assert_bool(_run.select_node(0, 0)).is_true()
 	var next := _run.get_current_room().get_player()
 	for i in 12:
 		await get_tree().physics_frame
 		assert_bool(next.is_slashing()).is_false()
-	_push_click(restart_btn.get_global_rect().get_center(), false)
+	_push_click(btn_center, false)
 	Input.action_release("attack_mouse")
+
+	# 再验证直接触点按住重开按钮进入下一战，保留并释放旧触点均不误触攻击。
+	assert_bool(next.take_damage(next.get_health(), _run.get_current_room().get_enemy().global_position)).is_true()
+	assert_bool(await _wait_until(_run.is_awaiting_restart)).is_true()
+	await _ticks(RunController.RESTART_GRACE_TICKS)
+	_push_touch(btn_center, true, 0)
+	assert_bool(_run.is_awaiting_restart()).is_false()
+	assert_bool(_run.select_node(0, 0)).is_true()
+	var next_touch := _run.get_current_room().get_player()
+	for i in 12:
+		await get_tree().physics_frame
+		assert_bool(next_touch.is_slashing()).is_false()
+	_push_touch(btn_center, false, 0)
+	await get_tree().physics_frame
+	assert_bool(next_touch.is_slashing()).is_false()
 
 
 func _assert_label_font(label: Label, expected_font: FontFile, expected_size: int) -> void:

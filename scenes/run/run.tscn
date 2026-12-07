@@ -42,6 +42,11 @@ offset_left = 48.0
 offset_top = 142.0
 offset_right = 148.0
 offset_bottom = 164.0
+focus_neighbor_left = NodePath("../ChangeSeedButton")
+focus_neighbor_right = NodePath("../ChangeSeedButton")
+focus_next = NodePath("../ChangeSeedButton")
+focus_previous = NodePath("../ChangeSeedButton")
+focus_mode = 2
 color = Color(0.1, 0.09, 0.13, 1)
 
 [node name="Fill" type="ColorRect" parent="Message/RestartSameSeedButton"]
@@ -66,6 +71,11 @@ offset_left = 172.0
 offset_top = 142.0
 offset_right = 272.0
 offset_bottom = 164.0
+focus_neighbor_left = NodePath("../RestartSameSeedButton")
+focus_neighbor_right = NodePath("../RestartSameSeedButton")
+focus_next = NodePath("../RestartSameSeedButton")
+focus_previous = NodePath("../RestartSameSeedButton")
+focus_mode = 2
 color = Color(0.1, 0.09, 0.13, 1)
 
 [node name="Fill" type="ColorRect" parent="Message/ChangeSeedButton"]

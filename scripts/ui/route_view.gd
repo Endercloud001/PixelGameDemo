@@ -296,6 +296,17 @@ func _on_seed_text_submitted(new_text: String) -> void:
 func _on_seed_input_gui_input(event: InputEvent) -> void:
 	if event is InputEventScreenTouch and event.pressed:
 		_seed_input.grab_focus()
+		_seed_input.select_all()
+		if DisplayServer.has_feature(DisplayServer.FEATURE_VIRTUAL_KEYBOARD):
+			DisplayServer.virtual_keyboard_show(
+				_seed_input.text,
+				_seed_input.get_global_rect(),
+				DisplayServer.KEYBOARD_TYPE_NUMBER,
+				-1,
+				0,
+				_seed_input.text.length()
+			)
+		get_viewport().set_input_as_handled()
 
 
 func _on_seed_submit_input(event: InputEvent) -> void:

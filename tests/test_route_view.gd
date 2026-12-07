@@ -241,3 +241,29 @@ func test_invalid_seed_inputs_show_error_and_do_not_submit() -> void:
 		assert_array(submitted).is_empty()
 		assert_bool(_view.visible).is_true()
 		assert_str(_view.get_hint_text()).is_not_empty()
+
+
+func test_touching_seed_input_repeatedly_after_invalid_submit_reselects_for_editing() -> void:
+	_show(-1, -1)
+	var submitted: Array[int] = []
+	_view.seed_submitted.connect(func(value: int) -> void: submitted.append(value))
+	var seed_input := _view.get_node("SeedInput") as LineEdit
+	assert_object(seed_input).is_not_null()
+
+	_touch(seed_input)
+	assert_bool(seed_input.has_focus()).is_true()
+	assert_str(seed_input.get_selected_text()).is_equal("1")
+
+	seed_input.text = "-1"
+	seed_input.text_submitted.emit("-1")
+	assert_array(submitted).is_empty()
+	assert_str(_view.get_hint_text()).is_not_empty()
+
+	_touch(seed_input)
+	assert_bool(seed_input.has_focus()).is_true()
+	assert_str(seed_input.get_selected_text()).is_equal("-1")
+
+	seed_input.text = "123"
+	seed_input.text_submitted.emit("123")
+	assert_array(submitted).is_equal([123])
+	assert_str(_view.get_hint_text()).is_empty()

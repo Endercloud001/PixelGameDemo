@@ -152,9 +152,9 @@ func _enter_battle() -> void:
 
 
 func _on_battle_won() -> void:
-	_run_state.health = _room.get_player().get_health()
 	if not _run_state.report_battle_result(true):
 		return
+	_run_state.health = _room.get_player().get_health()
 	_freeze_room()
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash("%d:%d" % [_run_state.seed_value, _run_state.reward_index])
@@ -185,8 +185,9 @@ func _on_contract_chosen(contract_id: String) -> void:
 
 
 func _on_battle_lost() -> void:
+	if not _run_state.report_battle_result(false):
+		return
 	_run_state.health = _room.get_player().get_health()
-	_run_state.report_battle_result(false)
 	_freeze_room()
 	_show_message(DEFEAT_TEXT)
 	_awaiting_restart = true

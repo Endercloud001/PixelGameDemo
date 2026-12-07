@@ -19,7 +19,12 @@ func _state_in_battle(floor_index: int, node_index: int, run_seed: int = 7) -> R
 
 
 func _advance_sequentially(state: RunState, target_floor: int, target_node: int) -> void:
-	while state.floor_index < target_floor or state.node_index < target_node:
+	assert_int(target_floor).is_between(0, RouteGenerator.FLOOR_COUNT - 1)
+	assert_int(target_node).is_between(0, RouteGenerator.NODES_PER_FLOOR - 1)
+	var max_steps := RouteGenerator.FLOOR_COUNT * RouteGenerator.NODES_PER_FLOOR
+	for _step in max_steps:
+		if state.floor_index == target_floor and state.node_index == target_node:
+			return
 		var next_floor := state.floor_index
 		var next_node := state.node_index + 1
 		if next_floor < 0:
@@ -28,7 +33,9 @@ func _advance_sequentially(state: RunState, target_floor: int, target_node: int)
 		elif next_node >= RouteGenerator.NODES_PER_FLOOR:
 			next_floor += 1
 			next_node = 0
-		assert_bool(state.advance_to(next_floor, next_node)).is_true()
+		if not state.advance_to(next_floor, next_node):
+			break
+	assert_dict(state.current_position()).is_equal({"floor_index": target_floor, "node_index": target_node})
 
 
 func test_a_new_run_waits_before_the_first_node() -> void:
@@ -175,6 +182,36 @@ func test_report_battle_result_cannot_reopen_reward_after_claim() -> void:
 	assert_dict(state.snapshot()).is_equal(after_claim)
 
 
+func test_begin_battle_is_one_shot_per_node_until_advance_or_reset() -> void:
+	var state := _state_in_battle(0, 0)
+	assert_bool(state.report_battle_result(true)).is_true()
+	assert_bool(state.claim_reward("reward_0", [MARK_SPEED])).is_true()
+	assert_int(state.currency).is_equal(111)
+
+	var changes := [0]
+	state.changed.connect(func() -> void: changes[0] += 1)
+	var after_claim := state.snapshot()
+
+	state.begin_battle()
+	assert_bool(state.is_battle_in_progress()).is_false()
+	assert_bool(state.report_battle_result(true)).is_false()
+	assert_int(state.currency).is_equal(111)
+	assert_str(state.pending_reward_id()).is_equal("")
+	assert_int(changes[0]).is_equal(0)
+	assert_dict(state.snapshot()).is_equal(after_claim)
+
+	assert_bool(state.advance_to(0, 1)).is_true()
+	state.begin_battle()
+	assert_bool(state.is_battle_in_progress()).is_true()
+	assert_bool(state.report_battle_result(true)).is_true()
+	assert_int(state.currency).is_equal(123)
+
+	state.reset(12)
+	assert_bool(state.advance_to(0, 0)).is_true()
+	state.begin_battle()
+	assert_bool(state.is_battle_in_progress()).is_true()
+
+
 func test_pending_reward_requires_a_won_report() -> void:
 	var state := _state_in_battle(0, 0)
 	assert_str(state.pending_reward_id()).is_equal("")
@@ -184,6 +221,7 @@ func test_pending_reward_requires_a_won_report() -> void:
 	assert_bool(state.can_claim_reward("reward_0")).is_false()
 	assert_int(state.reward_index).is_equal(0)
 
+	assert_bool(state.advance_to(0, 1)).is_true()
 	state.begin_battle()
 	state.report_battle_result(true)
 	assert_str(state.pending_reward_id()).is_equal("reward_0")
@@ -288,6 +326,37 @@ func test_snapshot_round_trip_preserves_every_field() -> void:
 	assert_bool(restored.can_claim_reward("reward_1")).is_true()
 	assert_bool(bool(snap.get("battle_in_progress", true))).is_false()
 	assert_bool(bool(snap.get("reward_pending", false))).is_true()
+
+
+func test_snapshot_round_trip_preserves_one_shot_battle_lock_and_legacy_fallback() -> void:
+	var in_battle := _state_in_battle(0, 0, 55)
+	var restored_in_battle := RunState.from_snapshot(in_battle.snapshot())
+	assert_bool(restored_in_battle.is_battle_in_progress()).is_true()
+	assert_bool(restored_in_battle.report_battle_result(true)).is_true()
+	assert_int(restored_in_battle.currency).is_equal(111)
+	assert_bool(restored_in_battle.claim_reward("reward_0", [MARK_SPEED])).is_true()
+	restored_in_battle.begin_battle()
+	assert_bool(restored_in_battle.is_battle_in_progress()).is_false()
+	assert_bool(restored_in_battle.report_battle_result(true)).is_false()
+	assert_int(restored_in_battle.currency).is_equal(111)
+
+	var claimed := _state_in_battle(0, 0, 55)
+	assert_bool(claimed.report_battle_result(true)).is_true()
+	assert_bool(claimed.claim_reward("reward_0", [MARK_SPEED])).is_true()
+	var restored_claimed := RunState.from_snapshot(claimed.snapshot())
+	restored_claimed.begin_battle()
+	assert_bool(restored_claimed.is_battle_in_progress()).is_false()
+	assert_bool(restored_claimed.report_battle_result(true)).is_false()
+	assert_int(restored_claimed.currency).is_equal(111)
+
+	var legacy := RunState.from_snapshot({
+		"seed_value": 55,
+		"floor_index": 0,
+		"node_index": 0,
+	})
+	assert_int(legacy.currency).is_equal(RunState.INITIAL_CURRENCY)
+	legacy.begin_battle()
+	assert_bool(legacy.is_battle_in_progress()).is_true()
 
 
 func test_snapshot_does_not_share_selected_marks() -> void:

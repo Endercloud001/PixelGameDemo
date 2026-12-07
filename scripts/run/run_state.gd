@@ -35,6 +35,7 @@ var pity_offset_permille: int = INITIAL_PITY_OFFSET_PERMILLE
 
 var _battle_in_progress: bool = false
 var _reward_pending: bool = false
+var _battle_consumed: bool = false
 
 
 func _init(run_seed: int = 0) -> void:
@@ -53,6 +54,7 @@ func reset(run_seed: int) -> void:
 	pity_offset_permille = INITIAL_PITY_OFFSET_PERMILLE
 	_battle_in_progress = false
 	_reward_pending = false
+	_battle_consumed = false
 	changed.emit()
 
 
@@ -84,15 +86,17 @@ func advance_to(next_floor: int, next_node: int) -> bool:
 			return false
 	floor_index = next_floor
 	node_index = next_node
+	_battle_consumed = false
 	changed.emit()
 	return true
 
 
-## 标记当前节点的战斗开始。未开始一局、已在战斗或有待领奖励时不做任何事。
+## 标记当前节点的战斗开始。每个节点仅接受一次，直到推进到下一节点或重置一局。
 func begin_battle() -> void:
-	if floor_index < 0 or _battle_in_progress or _reward_pending:
+	if floor_index < 0 or _battle_in_progress or _reward_pending or _battle_consumed:
 		return
 	_battle_in_progress = true
+	_battle_consumed = true
 	changed.emit()
 
 
@@ -167,6 +171,7 @@ func snapshot() -> Dictionary:
 		"pity_offset_permille": pity_offset_permille,
 		"battle_in_progress": _battle_in_progress,
 		"reward_pending": _reward_pending,
+		"battle_consumed": _battle_consumed,
 	}
 
 
@@ -189,4 +194,7 @@ static func from_snapshot(data: Dictionary) -> RunState:
 		state.selected_marks = []
 	state._battle_in_progress = bool(data.get("battle_in_progress", false))
 	state._reward_pending = bool(data.get("reward_pending", false))
+	state._battle_consumed = bool(
+		data.get("battle_consumed", state._battle_in_progress or state._reward_pending)
+	)
 	return state

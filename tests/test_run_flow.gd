@@ -146,6 +146,26 @@ func test_first_combat_grants_currency_after_fade_and_locks_until_contract_chose
 	assert_int(state.currency).is_equal(111)
 
 
+func test_rejected_battle_callbacks_leave_health_and_ui_unchanged() -> void:
+	var room: BattleRoom = await _enter_and_win(0, 0)
+	var state := _run.get_run_state()
+	state.health = 2
+	var offered := _run.get_offered_contracts()
+
+	room.battle_won.emit()
+	assert_int(state.health).is_equal(2)
+	assert_int(state.currency).is_equal(111)
+	assert_bool(_run.is_awaiting_contract()).is_true()
+	assert_array(_run.get_offered_contracts()).is_equal(offered)
+
+	room.battle_lost.emit()
+	assert_int(state.health).is_equal(2)
+	assert_int(state.currency).is_equal(111)
+	assert_bool(_run.is_awaiting_restart()).is_false()
+	assert_str(_run.get_message_text()).is_empty()
+	assert_bool(_contract_view().visible).is_true()
+
+
 func test_win_offers_three_contracts_and_claims_only_once() -> void:
 	var room: BattleRoom = await _enter_and_win(0, 0)
 	var state := _run.get_run_state()

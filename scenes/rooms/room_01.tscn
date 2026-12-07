@@ -100,6 +100,8 @@ process_mode = 4
 
 [node name="Enemies" type="Node2D" parent="."]
 
+[node name="Projectiles" type="Node2D" parent="."]
+
 [node name="Camera" type="Camera2D" parent="."]
 position = Vector2(160, 90)
 process_physics_priority = 1

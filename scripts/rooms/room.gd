@@ -10,6 +10,13 @@ signal battle_lost
 const ENEMY_SCENE := preload("res://scenes/actors/enemy.tscn")
 const ENEMY_INITIAL_CAPACITY := 8
 const ENEMY_POOL_LIMIT := 16
+## 敌方弹道同屏硬上限：初始与上限都固定 8，不允许增长，溢出直接拒绝。
+const PROJECTILE_SCENE := preload("res://scenes/combat/enemy_projectile.tscn")
+const PROJECTILE_POOL_CAPACITY := 8
+## 房间地面顶面；弹道越过后立即归还对象池。
+const PROJECTILE_FLOOR_Y := 164.0
+## 多怪波次错开出生 X，避免两只敌人重叠贴脸。
+const WAVE_SPAWN_GAP := 80.0
 
 
 class PoolParameters extends FeelParameters:
@@ -48,6 +55,7 @@ class PoolParameters extends FeelParameters:
 @onready var _player: Player = $Player
 @onready var _camera: FollowCamera = $Camera
 @onready var _enemies: Node2D = $Enemies
+@onready var _projectiles: Node2D = $Projectiles
 @onready var _combat: RoomCombat = $RoomCombat
 @onready var _feedback: HitFeedback = $HitFeedback
 
@@ -56,7 +64,12 @@ class PoolParameters extends FeelParameters:
 var parameters := PoolParameters.new()
 var panel: FeelPanel
 var _enemy_pool: ObjectPool
-var _enemy: Enemy
+var _projectile_pool: ObjectPool
+## 当前在场敌人；胜利条件以整个数组清空为准。
+var _active_enemies: Array[Enemy] = []
+## 节点模式波次配置；run controller 在入树前写入，_ready 再按配置出生。
+var _wave_kinds: Array[String] = []
+var _wave_spawn_x: Array[float] = []
 var _player_defeated: bool = false
 var _reset_queued: bool = false
 var _debug_paused := false
@@ -209,9 +222,16 @@ func _ready() -> void:
 			parameters.read("pool.enemy.initial_capacity"), ENEMY_POOL_LIMIT,
 			ObjectPool.Overflow.REJECT, parameters.read("pool.enemy.allow_growth") == 1, _discard_enemy)
 	_enemy_pool.prewarm()
+	_projectile_pool = ObjectPool.new(_create_projectile, _reset_projectile, _park_projectile,
+			PROJECTILE_POOL_CAPACITY, PROJECTILE_POOL_CAPACITY,
+			ObjectPool.Overflow.REJECT, false, _discard_projectile)
+	_projectile_pool.prewarm()
 	parameters.changed.connect(_configure_pools)
 	_spawn_point.spawn_requested.connect(_spawn_enemy)
-	_spawn_enemy()
+	if _node_mode and not _wave_kinds.is_empty():
+		_spawn_wave(_wave_kinds, _wave_spawn_x)
+	else:
+		_spawn_enemy()
 	_setup_feel_panel()
 
 
@@ -248,31 +268,91 @@ func _configure_pools(_previous: Dictionary) -> void:
 
 
 func get_enemy() -> Enemy:
-	return _enemy
+	for enemy in _active_enemies:
+		if is_instance_valid(enemy):
+			return enemy
+	return null
+
+
+## 返回当前在场敌人的副本；调用方修改数组不会影响房间状态。
+func get_enemies() -> Array[Enemy]:
+	return _active_enemies.duplicate()
+
+
+func get_enemy_kinds() -> Array[String]:
+	var kinds: Array[String] = []
+	for enemy in _active_enemies:
+		if is_instance_valid(enemy):
+			kinds.append(enemy.get_kind())
+	return kinds
 
 
 func get_player() -> Player:
 	return _player
 
 
+## run controller 在入树前配置本场波次；入树后调用会立即替换当前敌人。
+func configure_wave(kinds: Array, spawn_xs: Array = []) -> void:
+	_wave_kinds.clear()
+	for kind: Variant in kinds:
+		_wave_kinds.append(str(kind))
+	_wave_spawn_x.clear()
+	for x: Variant in spawn_xs:
+		if x is int or x is float:
+			_wave_spawn_x.append(float(x))
+	if not is_node_ready():
+		return
+	if _node_mode:
+		_spawn_wave(_wave_kinds, _wave_spawn_x)
+
+
+## 训练房与未配置波次的节点模式保持旧单怪出生。
 func _spawn_enemy() -> void:
-	if is_instance_valid(_enemy):
+	if not _active_enemies.is_empty():
 		return
-	_enemy = _enemy_pool.acquire() as Enemy
-	if _enemy == null:
+	if _acquire_enemy(Enemy.KIND_CHASER, _spawn_point.global_position.x) == null:
 		_spawn_point.retry_respawn()
+
+
+func _spawn_wave(kinds: Array[String], spawn_xs: Array[float]) -> void:
+	_clear_active_enemies()
+	if kinds.is_empty():
 		return
-	_idle_enemies.remove_child(_enemy)
-	_enemy.disable_mode = CollisionObject2D.DISABLE_MODE_KEEP_ACTIVE
-	_enemies.add_child(_enemy)
-	_combat.setup(_player, _enemy)
+	var base_x := _spawn_point.global_position.x
+	for index in kinds.size():
+		var spawn_x := base_x - float(index) * WAVE_SPAWN_GAP
+		if index < spawn_xs.size():
+			spawn_x = spawn_xs[index]
+		_acquire_enemy(kinds[index], spawn_x)
+
+
+func _acquire_enemy(kind: String, spawn_x: float) -> Enemy:
+	var enemy := _enemy_pool.acquire() as Enemy
+	if enemy == null:
+		return null
+	_active_enemies.append(enemy)
+	if enemy.get_parent() == _idle_enemies:
+		_idle_enemies.remove_child(enemy)
+	elif enemy.get_parent() != null and enemy.get_parent() != _enemies:
+		enemy.get_parent().remove_child(enemy)
+	enemy.disable_mode = CollisionObject2D.DISABLE_MODE_KEEP_ACTIVE
+	if enemy.get_parent() != _enemies:
+		_enemies.add_child(enemy)
+	enemy.position = _enemies.to_local(
+		Vector2(spawn_x, _spawn_point.global_position.y)
+	)
+	enemy.set_kind(kind)
+	_sync_combat_enemies()
+	return enemy
 
 
 func _reset_enemy(enemy: Enemy) -> void:
 	enemy.position = _enemies.to_local(_spawn_point.global_position)
 	enemy.set_target(_player)
-	enemy.on_death_fade_finished = _on_enemy_fade_finished
+	enemy.on_death_fade_finished = _on_enemy_fade_finished.bind(enemy)
 	enemy.reset_for_spawn()
+	if not enemy.projectile_requested.is_connected(_on_enemy_projectile_requested):
+		enemy.projectile_requested.connect(_on_enemy_projectile_requested)
 
 
 func _create_enemy() -> Enemy:
@@ -294,42 +374,107 @@ func _park_enemy(enemy: Enemy) -> void:
 	_idle_enemies.add_child(enemy)
 
 
-func _release_enemy() -> void:
-	var retired := _enemy
-	_enemy = null
-	_combat.setup(_player, null)
-	_player.forget_attack_target(retired)
-	_enemy_pool.release(retired)
+func _release_enemy(enemy: Enemy) -> void:
+	if enemy == null or not is_instance_valid(enemy):
+		return
+	_active_enemies.erase(enemy)
+	if _player != null and is_instance_valid(_player):
+		_player.forget_attack_target(enemy)
+	_sync_combat_enemies()
+	_enemy_pool.release(enemy)
 
 
-func _on_enemy_fade_finished() -> void:
-	if not _node_mode:
-		_release_enemy()
-		_spawn_point.schedule_respawn()
+func _clear_active_enemies() -> void:
+	for enemy in _active_enemies.duplicate():
+		_release_enemy(enemy)
+	_sync_combat_enemies()
+
+
+func _sync_combat_enemies() -> void:
+	if _combat != null and is_instance_valid(_combat):
+		_combat.set_enemies(_active_enemies)
+
+
+func _on_enemy_fade_finished(enemy: Enemy = null) -> void:
+	if enemy == null:
+		# 兼容既有测试直接调用无参回调：先归还所有已不可受击的敌人。
+		for candidate in _active_enemies.duplicate():
+			if not candidate.is_targetable():
+				_release_enemy(candidate)
+	else:
+		_release_enemy(enemy)
+	if _node_mode:
+		if _battle_resolved:
+			return
+		if _active_enemies.is_empty():
+			_battle_resolved = true
+			battle_won.emit()
 		return
-	if is_instance_valid(_enemy):
-		_release_enemy()
-	if _battle_resolved:
-		return
-	_battle_resolved = true
-	battle_won.emit()
+	_spawn_point.schedule_respawn()
 
 
 func respawn_enemy_now() -> void:
 	_spawn_point.cancel_respawn()
-	if is_instance_valid(_enemy):
-		_release_enemy()
+	_clear_active_enemies()
 	_spawn_enemy()
+
+
+func _on_enemy_projectile_requested(
+	origin: Vector2, velocity: Vector2, damage: int, size: Vector2
+) -> void:
+	var projectile := _projectile_pool.acquire() as EnemyProjectile
+	if projectile == null:
+		return
+	projectile.activate(self, origin, velocity, damage, size)
+
+
+## 弹道命中或飞出场地后由 EnemyProjectile 调用，立即归还对象池。
+func release_enemy_projectile(projectile: EnemyProjectile) -> void:
+	_projectile_pool.release(projectile)
+
+
+func get_active_projectile_count() -> int:
+	return _projectile_pool.active_count()
+
+
+func get_active_projectiles() -> Array:
+	return _projectile_pool.active_items()
+
+
+## 敌方弹道的场地边界：左右墙内沿用敌人边界，下沿到地面顶面。
+func get_projectile_bounds() -> Rect2:
+	var min_x := float(parameters.read("enemy.field_min_x"))
+	var max_x := float(parameters.read("enemy.field_max_x"))
+	return Rect2(min_x, 0.0, maxi(max_x - min_x, 0.0), PROJECTILE_FLOOR_Y)
+
+
+func _create_projectile() -> EnemyProjectile:
+	var projectile := PROJECTILE_SCENE.instantiate() as EnemyProjectile
+	_projectiles.add_child(projectile)
+	return projectile
+
+
+func _reset_projectile(projectile: EnemyProjectile) -> void:
+	projectile.deactivate()
+
+
+func _park_projectile(projectile: EnemyProjectile) -> void:
+	projectile.deactivate()
+
+
+func _discard_projectile(projectile: EnemyProjectile) -> void:
+	projectile.free()
 
 
 func get_pool_stats() -> Dictionary:
 	var result: Dictionary = $HitFeedback.pool_stats()
 	result["enemy"] = _enemy_pool.stats()
+	result["enemy_projectile"] = _projectile_pool.stats()
 	return result
 
 
 func clear_pools() -> void:
 	_spawn_point.cancel_respawn()
 	$HitFeedback.clear_active()
-	if _enemy != null:
-		_release_enemy()
+	_clear_active_enemies()
+	_projectile_pool.clear_active()

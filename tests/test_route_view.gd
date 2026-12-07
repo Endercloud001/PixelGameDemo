@@ -205,3 +205,22 @@ func test_hint_disappears_after_a_short_time() -> void:
 	for i in int(RouteView.HINT_SECONDS * 60.0) + 5:
 		await get_tree().physics_frame
 	assert_bool(_view._hint.visible).is_false()
+
+
+func test_only_the_next_playable_node_gets_next_highlight() -> void:
+	var all_types := RouteView.TYPE_COLORS.keys()
+	_show(-1, -1, all_types)
+	for f in RouteGenerator.FLOOR_COUNT:
+		for n in RouteGenerator.NODES_PER_FLOOR:
+			var expected := RouteView.NEXT_NODE_COLOR if (f == 0 and n == 0) else RouteView.FRAME_COLOR
+			assert_object((_view.get_node_rect(f, n) as ColorRect).color).is_equal(expected)
+
+	_show(0, 7, all_types)
+	for f in RouteGenerator.FLOOR_COUNT:
+		for n in RouteGenerator.NODES_PER_FLOOR:
+			var expected := RouteView.FRAME_COLOR
+			if f == 0 and n == 7:
+				expected = RouteView.HIGHLIGHT_COLOR
+			elif f == 1 and n == 0:
+				expected = RouteView.NEXT_NODE_COLOR
+			assert_object((_view.get_node_rect(f, n) as ColorRect).color).is_equal(expected)

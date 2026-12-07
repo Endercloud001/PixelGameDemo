@@ -607,8 +607,28 @@ func test_double_click_leave_at_same_coordinates_does_not_bleed_into_next_map_no
 	assert_bool(_route_view().visible).is_true()
 	assert_dict(_run.get_run_state().current_position()).is_equal({"floor_index": 0, "node_index": 2})
 
-	# 经过短暂输入隔离后，有意点击同一坐标可正常进入 (0, 3)。
+	# 经过短暂输入隔离后，系统双击/双击触屏标记仍应被丢弃，不得穿透到下一节点。
 	await _ticks(RouteView.INPUT_GRACE_TICKS)
+	var dbl_click := InputEventMouseButton.new()
+	dbl_click.button_index = MOUSE_BUTTON_LEFT
+	dbl_click.pressed = true
+	dbl_click.double_click = true
+	dbl_click.position = leave_center
+	dbl_click.global_position = leave_center
+	_run.get_viewport().push_input(dbl_click, true)
+	assert_bool(_run.is_awaiting_node_option()).is_false()
+	assert_dict(_run.get_run_state().current_position()).is_equal({"floor_index": 0, "node_index": 2})
+
+	var dbl_tap := InputEventScreenTouch.new()
+	dbl_tap.index = 0
+	dbl_tap.pressed = true
+	dbl_tap.double_tap = true
+	dbl_tap.position = leave_center
+	_run.get_viewport().push_input(dbl_tap, true)
+	assert_bool(_run.is_awaiting_node_option()).is_false()
+	assert_dict(_run.get_run_state().current_position()).is_equal({"floor_index": 0, "node_index": 2})
+
+	# 正常单击可有意进入 (0, 3)。
 	_push_click(leave_center, true)
 	_push_click(leave_center, false)
 	assert_bool(_run.is_awaiting_node_option()).is_true()
@@ -666,6 +686,7 @@ func test_full_three_floor_24_node_run_verifies_hp_currency_boss_reselect_and_va
 						assert_bool(_run.is_awaiting_weapon_reselect()).is_false()
 						assert_bool(reselect.visible).is_false()
 						assert_bool(_route_view().visible).is_true()
+						assert_object((_route_view().get_node_rect(f + 1, 0) as ColorRect).color).is_equal(RouteView.NEXT_NODE_COLOR)
 					else:
 						assert_bool(await _wait_until(_run.is_awaiting_restart)).is_true()
 						assert_bool(_run.is_awaiting_weapon_reselect()).is_false()

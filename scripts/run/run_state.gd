@@ -64,6 +64,7 @@ var elite_wins: int = 0
 ## 本局已通过的层数（击败对应层 Boss 计 1）。
 var floors_cleared: int = 0
 
+var _route: Array[Dictionary] = []
 var _current_node_type: String = ""
 var _battle_in_progress: bool = false
 var _reward_pending: bool = false
@@ -71,6 +72,7 @@ var _battle_consumed: bool = false
 var _node_option_pending: bool = false
 var _option_consumed: bool = false
 var _weapon_reselect_pending: bool = false
+var _node_settled: bool = false
 var _run_completed: bool = false
 var _run_defeated: bool = false
 
@@ -82,6 +84,7 @@ func _init(run_seed: int = 0) -> void:
 ## 回到一局开始前的初始状态，并记住新的种子。
 func reset(run_seed: int) -> void:
 	seed_value = run_seed
+	_route = RouteGenerator.generate(run_seed)
 	floor_index = -1
 	node_index = -1
 	health = INITIAL_HEALTH
@@ -98,6 +101,7 @@ func reset(run_seed: int) -> void:
 	_node_option_pending = false
 	_option_consumed = false
 	_weapon_reselect_pending = false
+	_node_settled = false
 	_run_completed = false
 	_run_defeated = false
 	changed.emit()
@@ -108,21 +112,25 @@ func current_position() -> Dictionary:
 	return {"floor_index": floor_index, "node_index": node_index}
 
 
-## 把游标推进到下一位置，并记录当前节点类型作为阶段动作边界。
+## 把游标推进到下一位置，并使用权威种子路线的节点类型作为阶段动作边界。
 ##
-## 仅在未开局或当前节点已结算时，允许严格按路线顺序推进到下一节点：
+## 仅在未开局或当前节点已完全结算时，允许严格按路线顺序推进到下一节点：
 ## 未开局只能进入 (0, 0)；同层只能 node_index + 1；跨层只能在当前层第 8 节点后进入下一层第 1 节点。
-## 拒绝时返回 false 且不改任何字段。
-func advance_to(next_floor: int, next_node: int, node_type: String = RouteGenerator.TYPE_COMBAT) -> bool:
+## 若传入 node_type 且与权威路线类型不一致，则拒绝并返回 false。
+func advance_to(next_floor: int, next_node: int, node_type: String = "") -> bool:
 	if _battle_in_progress or _reward_pending or _node_option_pending or _weapon_reselect_pending:
 		return false
 	if _run_completed or _run_defeated:
 		return false
-	if not ALL_NODE_TYPES.has(node_type):
+	if floor_index >= 0 and not _node_settled:
 		return false
-	if next_floor < 0 or next_floor >= RouteGenerator.FLOOR_COUNT:
+	var entry := RouteGenerator.node_at(_route, next_floor, next_node)
+	if entry.is_empty():
 		return false
-	if next_node < 0 or next_node >= RouteGenerator.NODES_PER_FLOOR:
+	var actual_type: String = entry.get("type", "")
+	if not ALL_NODE_TYPES.has(actual_type):
+		return false
+	if not node_type.is_empty() and node_type != actual_type:
 		return false
 	if floor_index < 0:
 		if next_floor != 0 or next_node != 0:
@@ -135,9 +143,10 @@ func advance_to(next_floor: int, next_node: int, node_type: String = RouteGenera
 			return false
 	floor_index = next_floor
 	node_index = next_node
-	_current_node_type = node_type
+	_current_node_type = actual_type
 	_battle_consumed = false
 	_option_consumed = false
+	_node_settled = false
 	changed.emit()
 	return true
 
@@ -195,12 +204,14 @@ func report_battle_result(won: bool, new_health: int = -1) -> bool:
 				_weapon_reselect_pending = true
 			else:
 				_weapon_reselect_pending = false
+				_node_settled = true
 				_run_completed = true
 		else:
 			_reward_pending = true
 	else:
 		_reward_pending = false
 		_weapon_reselect_pending = false
+		_node_settled = false
 		_run_defeated = true
 	changed.emit()
 	return true
@@ -218,6 +229,7 @@ func commit_weapon_reselect() -> bool:
 	if _run_completed or _run_defeated:
 		return false
 	_weapon_reselect_pending = false
+	_node_settled = true
 	changed.emit()
 	return true
 
@@ -230,6 +242,11 @@ func is_run_completed() -> bool:
 ## 是否已在本局战斗中败北。
 func is_run_defeated() -> bool:
 	return _run_defeated
+
+
+## 当前所在节点是否已完成全部结算，可推进到下一节点。
+func is_node_settled() -> bool:
+	return _node_settled
 
 
 ## 当前可领取的奖励 ID；没有待领奖励时为空串。
@@ -256,6 +273,7 @@ func claim_reward(reward_id: String, marks: Array) -> bool:
 	reward_index += 1
 	_reward_pending = false
 	_battle_in_progress = false
+	_node_settled = true
 	changed.emit()
 	return true
 
@@ -302,6 +320,7 @@ func commit_shop_purchase(price: int = SHOP_PLACEHOLDER_PRICE) -> bool:
 		return false
 	currency -= price
 	_node_option_pending = false
+	_node_settled = true
 	changed.emit()
 	return true
 
@@ -316,6 +335,7 @@ func commit_rest_heal() -> bool:
 		return false
 	health = mini(INITIAL_HEALTH, health + rest_heal_amount(INITIAL_HEALTH))
 	_node_option_pending = false
+	_node_settled = true
 	changed.emit()
 	return true
 
@@ -327,6 +347,7 @@ func commit_node_leave() -> bool:
 	if not _node_option_pending or _battle_in_progress or _reward_pending:
 		return false
 	_node_option_pending = false
+	_node_settled = true
 	changed.emit()
 	return true
 
@@ -353,6 +374,7 @@ func snapshot() -> Dictionary:
 		"node_option_pending": _node_option_pending,
 		"option_consumed": _option_consumed,
 		"weapon_reselect_pending": _weapon_reselect_pending,
+		"node_settled": _node_settled,
 		"run_completed": _run_completed,
 		"run_defeated": _run_defeated,
 	}
@@ -364,8 +386,14 @@ static func from_snapshot(data: Dictionary) -> RunState:
 
 	state.floor_index = int(data.get("floor_index", -1))
 	state.node_index = int(data.get("node_index", -1))
-	var default_type := RouteGenerator.TYPE_COMBAT if state.floor_index >= 0 else ""
-	state._current_node_type = str(data.get("current_node_type", default_type))
+	var explicit_type := str(data.get("current_node_type", ""))
+	if not explicit_type.is_empty():
+		state._current_node_type = explicit_type
+	elif state.floor_index >= 0:
+		var entry := RouteGenerator.node_at(state._route, state.floor_index, state.node_index)
+		state._current_node_type = str(entry.get("type", RouteGenerator.TYPE_COMBAT))
+	else:
+		state._current_node_type = ""
 	state.health = int(data.get("health", INITIAL_HEALTH))
 	state.currency = int(data.get("currency", INITIAL_CURRENCY))
 	state.reward_index = int(data.get("reward_index", 0))
@@ -391,4 +419,16 @@ static func from_snapshot(data: Dictionary) -> RunState:
 	state._weapon_reselect_pending = bool(data.get("weapon_reselect_pending", false))
 	state._run_completed = bool(data.get("run_completed", false))
 	state._run_defeated = bool(data.get("run_defeated", false))
+	var any_pending := (
+		state._battle_in_progress
+		or state._reward_pending
+		or state._node_option_pending
+		or state._weapon_reselect_pending
+		or state._run_defeated
+	)
+	var inferred_settled := (
+		not any_pending
+		and (state._battle_consumed or state._option_consumed or state._run_completed)
+	)
+	state._node_settled = bool(data.get("node_settled", inferred_settled))
 	return state

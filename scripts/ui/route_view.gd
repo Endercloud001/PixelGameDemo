@@ -45,6 +45,7 @@ const TYPE_ABBREVIATIONS := {
 const UNKNOWN_COLOR := Color(0.5, 0.5, 0.5)
 const UNPLAYABLE_COLOR := Color(0.36, 0.36, 0.40)
 const HIGHLIGHT_COLOR := Color(1.0, 0.95, 0.55)
+const NEXT_NODE_COLOR := Color(0.35, 0.92, 0.98)
 const FRAME_COLOR := Color(0.10, 0.09, 0.13)
 const VISITED_DARKEN := 0.6
 
@@ -172,6 +173,10 @@ func is_node_playable(floor_index: int, node_index: int) -> bool:
 	return not entry.is_empty() and _playable_types.has(entry.get("type"))
 
 
+func is_node_next(floor_index: int, node_index: int) -> bool:
+	return is_node_selectable(floor_index, node_index) and is_node_playable(floor_index, node_index)
+
+
 func get_node_fill_color(floor_index: int, node_index: int) -> Color:
 	var node := get_node_rect(floor_index, node_index)
 	return (node.get_node("Fill") as ColorRect).color if node != null else Color.TRANSPARENT
@@ -226,12 +231,17 @@ func _render_node(floor_index: int, node_index: int) -> void:
 	fill.color = color
 	(fill.get_node("Type") as Label).text = TYPE_ABBREVIATIONS.get(type, type.left(1).to_upper())
 	(fill.get_node("Placeholder") as Label).visible = not playable
-	frame.color = HIGHLIGHT_COLOR if is_node_current(floor_index, node_index) else FRAME_COLOR
+	if is_node_current(floor_index, node_index):
+		frame.color = HIGHLIGHT_COLOR
+	elif is_node_next(floor_index, node_index):
+		frame.color = NEXT_NODE_COLOR
+	else:
+		frame.color = FRAME_COLOR
 
 
 func _on_node_input(event: InputEvent, floor_index: int, node_index: int) -> void:
 	if _is_press(event):
-		if _input_grace_ticks > 0:
+		if _input_grace_ticks > 0 or _is_double_press(event):
 			get_viewport().set_input_as_handled()
 			return
 		select_node(floor_index, node_index)
@@ -242,3 +252,11 @@ static func _is_press(event: InputEvent) -> bool:
 	if event is InputEventMouseButton:
 		return event.pressed and event.button_index == MOUSE_BUTTON_LEFT
 	return event is InputEventScreenTouch and event.pressed
+
+
+static func _is_double_press(event: InputEvent) -> bool:
+	if event is InputEventMouseButton:
+		return event.double_click
+	if event is InputEventScreenTouch:
+		return event.double_tap
+	return false

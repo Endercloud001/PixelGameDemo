@@ -104,6 +104,41 @@ func start_run(seed_value: int) -> void:
 	_show_map()
 
 
+## 首层普通战斗按 `hash("seed:battle:floor:node")` 确定性生成 1–2 怪组合；
+## 精英/Boss 使用专属原型；第 2、3 层继续沿用阶段 1 单只占位敌人。
+static func battle_wave_kinds(
+	seed_value: int, floor_index: int, node_index: int, node_type: String
+) -> Array[String]:
+	if floor_index > 0:
+		return _kind_list([Enemy.KIND_CHASER])
+	match node_type:
+		RouteGenerator.TYPE_ELITE:
+			return _kind_list([Enemy.KIND_ELITE])
+		RouteGenerator.TYPE_BOSS:
+			return _kind_list([Enemy.KIND_CHIMERA_BOSS])
+	var roll := absi(hash("%d:battle:%d:%d" % [seed_value, floor_index, node_index]))
+	match roll % 3:
+		0:
+			return _kind_list([Enemy.KIND_CHASER])
+		1:
+			return _kind_list([Enemy.KIND_CHASER, Enemy.KIND_PLANT])
+		_:
+			return _kind_list([Enemy.KIND_PLANT, Enemy.KIND_CHASER])
+
+
+static func battle_contact_damage(floor_index: int, node_type: String) -> int:
+	if floor_index == 0 and node_type in [RouteGenerator.TYPE_ELITE, RouteGenerator.TYPE_BOSS]:
+		return 15
+	return 10
+
+
+static func _kind_list(kinds: Array) -> Array[String]:
+	var result: Array[String] = []
+	for kind: Variant in kinds:
+		result.append(str(kind))
+	return result
+
+
 ## 只放行地图相邻规则允许、且本轮可进入的节点。
 func select_node(floor_index: int, node_index: int) -> bool:
 	var entry := RouteGenerator.node_at(_route, floor_index, node_index)
@@ -274,10 +309,22 @@ func _on_node_option_submitted(action: String) -> void:
 
 func _enter_battle(node_type: String = RouteGenerator.TYPE_COMBAT) -> void:
 	_run_state.begin_battle()
+	var floor_index := _run_state.floor_index
+	var node_index := _run_state.node_index
+	var kinds := battle_wave_kinds(
+		_run_state.seed_value, floor_index, node_index, node_type
+	)
 	_room = ROOM_SCENE.instantiate() as BattleRoom
 	_room.set_node_mode(true)
+	# 入树前写入波次，房间 _ready 时一次出生整场敌人。
+	_room.configure_wave(kinds)
 	_room_slot.add_child(_room)
-	_room.parameters.edit("enemy.max_health", int(ENEMY_MAX_HEALTH_BY_TYPE.get(node_type, 30)))
+	_room.parameters.edit(
+		"enemy.max_health", int(ENEMY_MAX_HEALTH_BY_TYPE.get(node_type, 30))
+	)
+	_room.parameters.edit(
+		"enemy.contact_damage", battle_contact_damage(floor_index, node_type)
+	)
 	_room.battle_won.connect(_on_battle_won)
 	_room.battle_lost.connect(_on_battle_lost)
 	_clear_room_input()

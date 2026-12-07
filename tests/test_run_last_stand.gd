@@ -31,9 +31,10 @@ func _wait_until(condition: Callable) -> bool:
 
 
 func _kill_enemy(room: BattleRoom) -> void:
-	var enemy := room.get_enemy()
-	enemy.notify_contact_landed()
-	enemy.take_damage(enemy.get_max_health(), room.get_player().position)
+	# 首层普通战斗可能同场 1–2 只敌人；全部击杀后房间才会判定胜利。
+	for enemy in room.get_enemies():
+		enemy.notify_contact_landed()
+		enemy.take_damage(enemy.get_max_health(), room.get_player().position)
 
 
 func _settle_combat_node(floor_index: int, node_index: int, node_type: String) -> void:

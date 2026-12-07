@@ -7,11 +7,14 @@ shader_type canvas_item;
 uniform float flash : hint_range(0.0, 1.0) = 0.0;
 uniform float grayscale : hint_range(0.0, 1.0) = 0.0;
 uniform float alpha : hint_range(0.0, 1.0) = 1.0;
+// 行为前摇预警：把占位色块压向警示色，tick 由 Enemy 写入。
+uniform float telegraph : hint_range(0.0, 1.0) = 0.0;
 
 void fragment() {
 	vec4 base = COLOR;
 	float luminance = dot(base.rgb, vec3(0.299, 0.587, 0.114));
 	base.rgb = mix(base.rgb, vec3(luminance), grayscale);
+	base.rgb = mix(base.rgb, vec3(1.0, 0.82, 0.18), telegraph);
 	base.rgb = mix(base.rgb, vec3(1.0), flash);
 	base.a *= alpha;
 	COLOR = base;

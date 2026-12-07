@@ -767,3 +767,237 @@ func test_meta_currency_preview_follows_formula_and_caps_at_12() -> void:
 	# 重置后归零
 	win_state.reset(11)
 	assert_int(win_state.meta_currency_preview()).is_equal(0)
+
+
+# --- 「阶段 × 动作」状态机矩阵 ----------------------------------------------
+# 每个阶段样本独立构造；矩阵对每一格新建状态，避免动作之间互相污染。
+# legal 列出该阶段唯一被接受的动作，其余动作一律视为必须被拒绝的非法转移。
+
+const MATRIX_ACTION_NAMES: Array[String] = [
+	"advance_to",
+	"begin_battle",
+	"report_battle_result_win",
+	"report_battle_result_loss",
+	"claim_reward",
+	"begin_node_option",
+	"commit_shop_purchase",
+	"commit_shop_purchase_insufficient",
+	"commit_rest_heal",
+	"commit_node_leave",
+	"commit_weapon_reselect",
+]
+
+const MATRIX_STAGES: Array[Dictionary] = [
+	{"name": "pre_start", "snap": {}, "legal": ["advance_to"]},
+	{
+		"name": "pending_combat",
+		"snap": {"seed_value": 11, "floor_index": 0, "node_index": 0, "current_node_type": RouteGenerator.TYPE_COMBAT},
+		"legal": ["begin_battle"],
+	},
+	{
+		"name": "pending_elite",
+		"snap": {"seed_value": 11, "floor_index": 0, "node_index": 4, "current_node_type": RouteGenerator.TYPE_ELITE},
+		"legal": ["begin_battle"],
+	},
+	{
+		"name": "pending_boss",
+		"snap": {"seed_value": 11, "floor_index": 0, "node_index": 7, "current_node_type": RouteGenerator.TYPE_BOSS},
+		"legal": ["begin_battle"],
+	},
+	{
+		"name": "pending_shop",
+		"snap": {"seed_value": 11, "floor_index": 0, "node_index": 3, "current_node_type": RouteGenerator.TYPE_SHOP},
+		"legal": ["begin_node_option"],
+	},
+	{
+		"name": "pending_rest",
+		"snap": {"seed_value": 11, "floor_index": 0, "node_index": 5, "current_node_type": RouteGenerator.TYPE_REST},
+		"legal": ["begin_node_option"],
+	},
+	{
+		"name": "pending_event",
+		"snap": {"seed_value": 11, "floor_index": 0, "node_index": 2, "current_node_type": RouteGenerator.TYPE_EVENT},
+		"legal": ["begin_node_option"],
+	},
+	{
+		"name": "in_battle_combat",
+		"snap": {"seed_value": 11, "floor_index": 0, "node_index": 0, "current_node_type": RouteGenerator.TYPE_COMBAT, "battle_in_progress": true},
+		"legal": ["report_battle_result_win", "report_battle_result_loss"],
+	},
+	{
+		"name": "in_battle_elite",
+		"snap": {"seed_value": 11, "floor_index": 0, "node_index": 4, "current_node_type": RouteGenerator.TYPE_ELITE, "battle_in_progress": true},
+		"legal": ["report_battle_result_win", "report_battle_result_loss"],
+	},
+	{
+		"name": "in_battle_boss",
+		"snap": {"seed_value": 11, "floor_index": 0, "node_index": 7, "current_node_type": RouteGenerator.TYPE_BOSS, "battle_in_progress": true},
+		"legal": ["report_battle_result_win", "report_battle_result_loss"],
+	},
+	{
+		"name": "reward_pending_combat",
+		"snap": {"seed_value": 11, "floor_index": 0, "node_index": 0, "current_node_type": RouteGenerator.TYPE_COMBAT, "reward_pending": true},
+		"legal": ["claim_reward"],
+	},
+	{
+		"name": "reward_pending_elite",
+		"snap": {"seed_value": 11, "floor_index": 0, "node_index": 4, "current_node_type": RouteGenerator.TYPE_ELITE, "reward_pending": true, "reward_index": 2, "elite_wins": 1},
+		"legal": ["claim_reward"],
+	},
+	{
+		"name": "option_pending_shop",
+		"snap": {"seed_value": 11, "floor_index": 0, "node_index": 3, "current_node_type": RouteGenerator.TYPE_SHOP, "node_option_pending": true, "option_consumed": true},
+		"legal": ["commit_shop_purchase", "commit_node_leave"],
+	},
+	{
+		"name": "option_pending_rest_injured",
+		"snap": {"seed_value": 11, "floor_index": 0, "node_index": 5, "current_node_type": RouteGenerator.TYPE_REST, "health": 1, "node_option_pending": true, "option_consumed": true},
+		"legal": ["commit_rest_heal", "commit_node_leave"],
+	},
+	{
+		"name": "option_pending_rest_full",
+		"snap": {"seed_value": 11, "floor_index": 0, "node_index": 5, "current_node_type": RouteGenerator.TYPE_REST, "node_option_pending": true, "option_consumed": true},
+		"legal": ["commit_node_leave"],
+	},
+	{
+		"name": "option_pending_event",
+		"snap": {"seed_value": 11, "floor_index": 0, "node_index": 2, "current_node_type": RouteGenerator.TYPE_EVENT, "node_option_pending": true, "option_consumed": true},
+		"legal": ["commit_node_leave"],
+	},
+	{
+		"name": "weapon_reselect_pending",
+		"snap": {"seed_value": 11, "floor_index": 0, "node_index": 7, "current_node_type": RouteGenerator.TYPE_BOSS, "battle_consumed": true, "weapon_reselect_pending": true, "floors_cleared": 1},
+		"legal": ["commit_weapon_reselect"],
+	},
+	{
+		"name": "node_settled_combat",
+		"snap": {"seed_value": 11, "floor_index": 0, "node_index": 0, "current_node_type": RouteGenerator.TYPE_COMBAT, "battle_consumed": true, "node_settled": true},
+		"legal": ["advance_to"],
+	},
+	{
+		"name": "node_settled_shop",
+		"snap": {"seed_value": 11, "floor_index": 0, "node_index": 3, "current_node_type": RouteGenerator.TYPE_SHOP, "option_consumed": true, "node_settled": true},
+		"legal": ["advance_to"],
+	},
+	{
+		"name": "node_settled_rest",
+		"snap": {"seed_value": 11, "floor_index": 0, "node_index": 5, "current_node_type": RouteGenerator.TYPE_REST, "option_consumed": true, "node_settled": true},
+		"legal": ["advance_to"],
+	},
+	{
+		"name": "node_settled_event",
+		"snap": {"seed_value": 11, "floor_index": 0, "node_index": 2, "current_node_type": RouteGenerator.TYPE_EVENT, "option_consumed": true, "node_settled": true},
+		"legal": ["advance_to"],
+	},
+	{
+		"name": "node_settled_weapon_reselect",
+		"snap": {"seed_value": 11, "floor_index": 0, "node_index": 7, "current_node_type": RouteGenerator.TYPE_BOSS, "battle_consumed": true, "node_settled": true, "floors_cleared": 1},
+		"legal": ["advance_to"],
+	},
+	{
+		"name": "run_completed",
+		"snap": {"seed_value": 11, "floor_index": 2, "node_index": 7, "current_node_type": RouteGenerator.TYPE_BOSS, "battle_consumed": true, "node_settled": true, "floors_cleared": 3, "run_completed": true},
+		"legal": [],
+	},
+	{
+		"name": "run_defeated",
+		"snap": {"seed_value": 11, "floor_index": 0, "node_index": 1, "current_node_type": RouteGenerator.TYPE_COMBAT, "run_defeated": true},
+		"legal": [],
+	},
+]
+
+
+## 按路线顺序返回当前节点的下一合法坐标；路线终点（通关）回落到当前坐标。
+func _next_matrix_position(state: RunState) -> Vector2i:
+	if state.floor_index < 0:
+		return Vector2i(0, 0)
+	if state.node_index < RouteGenerator.NODES_PER_FLOOR - 1:
+		return Vector2i(state.floor_index, state.node_index + 1)
+	if state.floor_index < RouteGenerator.FLOOR_COUNT - 1:
+		return Vector2i(state.floor_index + 1, 0)
+	return Vector2i(state.floor_index, state.node_index)
+
+
+## 统一的动作分发器：所有阶段都调用同一组动作，由阶段表声明期望。
+func _dispatch_matrix_action(state: RunState, action: String) -> Variant:
+	match action:
+		"advance_to":
+			var next := _next_matrix_position(state)
+			return state.advance_to(next.x, next.y)
+		"begin_battle":
+			state.begin_battle()
+			return null
+		"report_battle_result_win":
+			return state.report_battle_result(true, 1)
+		"report_battle_result_loss":
+			return state.report_battle_result(false, 0)
+		"claim_reward":
+			var reward_id := state.pending_reward_id()
+			if reward_id.is_empty():
+				reward_id = "reward_%d" % state.reward_index
+			return state.claim_reward(reward_id, [])
+		"begin_node_option":
+			return state.begin_node_option()
+		"commit_shop_purchase":
+			return state.commit_shop_purchase()
+		"commit_shop_purchase_insufficient":
+			return state.commit_shop_purchase(state.currency + 1)
+		"commit_rest_heal":
+			return state.commit_rest_heal()
+		"commit_node_leave":
+			return state.commit_node_leave()
+		"commit_weapon_reselect":
+			return state.commit_weapon_reselect()
+	return null
+
+
+func test_phase_action_matrix_rejects_every_illegal_transition() -> void:
+	assert_int(MATRIX_STAGES.size()).override_failure_message("阶段矩阵样本数量不足").is_greater(18)
+	for stage in MATRIX_STAGES:
+		var stage_name: String = stage["name"]
+		var snap: Dictionary = stage["snap"]
+		var legal: Array = stage["legal"]
+		for action in MATRIX_ACTION_NAMES:
+			var state := RunState.from_snapshot(snap)
+			var label := "阶段[%s] × 动作[%s]" % [stage_name, action]
+			var should_accept := legal.has(action)
+			var before := state.snapshot()
+			var in_battle_before := state.is_battle_in_progress()
+			var changes := [0]
+			state.changed.connect(func() -> void: changes[0] += 1)
+
+			var result: Variant = _dispatch_matrix_action(state, action)
+
+			if should_accept:
+				if action == "begin_battle":
+					assert_bool(state.is_battle_in_progress()).override_failure_message(
+						"%s 为合法动作，应进入战斗" % label
+					).is_true()
+				else:
+					assert_bool(result).override_failure_message(
+						"%s 为合法动作，应返回 true" % label
+					).is_true()
+				assert_int(changes[0]).override_failure_message(
+					"%s 为合法动作，应恰好发出 1 次 changed" % label
+				).is_equal(1)
+				continue
+
+			if action == "begin_battle":
+				if in_battle_before:
+					assert_bool(state.is_battle_in_progress()).override_failure_message(
+						"%s 非法：战斗进行中标记不应改变（应仍为 true）" % label
+					).is_true()
+				else:
+					assert_bool(state.is_battle_in_progress()).override_failure_message(
+						"%s 非法：战斗进行中标记不应改变（应仍为 false）" % label
+					).is_false()
+			else:
+				assert_bool(result).override_failure_message(
+					"%s 非法：应返回 false" % label
+				).is_false()
+			assert_dict(state.snapshot()).override_failure_message(
+				"%s 非法：状态快照必须零字段改动" % label
+			).is_equal(before)
+			assert_int(changes[0]).override_failure_message(
+				"%s 非法：不应发出 changed" % label
+			).is_equal(0)

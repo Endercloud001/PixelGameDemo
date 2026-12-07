@@ -200,6 +200,10 @@ $shellPath = Join-Path $PSHOME $shellName
 $maxExportAttempts = 3
 $exportExit = 1
 for ($attempt = 1; $attempt -le $maxExportAttempts; $attempt++) {
+    # 清理前一次失败导出可能遗留的 Pix*.tmp 等临时文件，防止重跑成功后被当作多余文件拦截。
+    if (Test-Path -LiteralPath $exportDir) {
+        Get-ChildItem -LiteralPath $exportDir -Force | Remove-Item -Recurse -Force
+    }
     try {
         $exportRun = Invoke-DotNetProcess $shellPath @(
             "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "scripts/export_windows.ps1",

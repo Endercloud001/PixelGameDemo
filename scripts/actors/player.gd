@@ -45,6 +45,10 @@ const DEFAULT_LAST_STAND_INVULNERABILITY_TICKS := 120
 const DESPERATE_POWER_HEALTH_RATIO := 0.3
 ## 「背水增伤」赐福在低生命条件下额外叠加的攻击伤害倍率。
 const DESPERATE_POWER_DAMAGE_BONUS := 0.3
+## 「开场护盾」赐福把每场战斗第一次受到的伤害乘以此倍率。
+const OPENING_GUARD_DAMAGE_MULTIPLIER := 0.5
+## 补给物减伤最多叠加到 80%，避免出现完全免伤。
+const MAX_SUPPLEMENT_DAMAGE_REDUCTION := 0.8
 
 ## 仅在一次有效伤害把正数生命扣至零时发出。
 signal health_depleted
@@ -217,6 +221,12 @@ var _knockback_velocity_x: float = 0.0
 var _last_stand_charges: int = 0
 ## 本局持有的赐福 ID；只在本局 RoomController 注入的 Player 实例上生效。
 var _benedictions: Array[String] = []
+## 商店购买的临时补给物加成；只在本场战斗实例上生效。
+var _supplement_attack_bonus: float = 0.0
+var _supplement_crit_bonus: float = 0.0
+var _supplement_damage_reduction: float = 0.0
+## 「开场护盾」赐福是否仍可抵挡本场战斗的第一次伤害。
+var _first_damage_guard: bool = true
 
 # 局内印记只在本局的 Player 实例上计算，不写回 FeelParameters。
 var _run_marks: Array = []
@@ -263,6 +273,7 @@ func _ready() -> void:
 	_apply_effective_values_to_slash()
 	_crit_rng.seed = 0
 	_health = get_max_health()
+	_first_damage_guard = true
 	_update_visual_anchor()
 	_update_slash_visual()
 
@@ -306,6 +317,7 @@ func reset_for_room(spawn_position: Vector2) -> void:
 	_knockback_velocity_x = 0.0
 	_crit_rng.seed = 0
 	_health = maxi(get_max_health(), 0)
+	_first_damage_guard = true
 	_update_invulnerability_visual()
 	_update_visual_anchor()
 	_update_slash_visual()
@@ -435,13 +447,14 @@ func _resolve_hit_box(base_box: Rect2, direction: int, per_side_offset: int) -> 
 	)
 
 
-## 本次攻击伤害：印记缓存值，或「背水增伤」在低生命条件下独立叠加后的值。
+## 本次攻击伤害：印记缓存值，可再叠加「背水增伤」与下场攻击补给物加成。
 func get_attack_damage() -> int:
-	if not _is_desperate_power_active():
+	var bonus := _supplement_attack_bonus
+	if _is_desperate_power_active():
+		bonus += DESPERATE_POWER_DAMAGE_BONUS
+	if is_zero_approx(bonus):
 		return _effective_attack_damage
-	return _compute_attack_damage(
-		_multiplier("player.attack_damage") + DESPERATE_POWER_DAMAGE_BONUS
-	)
+	return _compute_attack_damage(_multiplier("player.attack_damage") + bonus)
 
 
 ## 由基础攻击力与总倍率算出单个有效伤害值；为 0 或负数时保底 1 点。
@@ -490,6 +503,43 @@ func has_benediction(benediction_id: String) -> bool:
 	return _benedictions.has(benediction_id)
 
 
+## 注入商店购买的临时补给物；同一场战斗内同类效果按加法叠加。
+##
+## 只认识三种战斗期效果：下场攻击伤害、下场暴击概率、本层减伤。即时回血由
+## RunState 在购买时结算，不会进入本列表。
+func apply_battle_supplements(supplements: Array) -> void:
+	_supplement_attack_bonus = 0.0
+	_supplement_crit_bonus = 0.0
+	_supplement_damage_reduction = 0.0
+	for entry: Variant in supplements:
+		if not entry is Dictionary:
+			continue
+		var effect := str((entry as Dictionary).get("effect", ""))
+		var amount := float((entry as Dictionary).get("amount", 0.0))
+		if amount <= 0.0:
+			continue
+		match effect:
+			"next_attack_damage":
+				_supplement_attack_bonus += amount
+			"next_crit_chance":
+				_supplement_crit_bonus += amount
+			"floor_damage_reduction":
+				_supplement_damage_reduction += amount
+	_supplement_damage_reduction = clampf(
+		_supplement_damage_reduction, 0.0, MAX_SUPPLEMENT_DAMAGE_REDUCTION
+	)
+	_refresh_effective_values()
+
+
+## 当前战斗期补给物加成，供测试与调试读取。
+func get_battle_supplement_bonuses() -> Dictionary:
+	return {
+		"attack_damage": _supplement_attack_bonus,
+		"crit_chance": _supplement_crit_bonus,
+		"damage_reduction": _supplement_damage_reduction,
+	}
+
+
 func get_benedictions() -> Array[String]:
 	var copy: Array[String] = []
 	copy.assign(_benedictions)
@@ -527,13 +577,24 @@ func take_damage(amount: int, source_position: Vector2) -> bool:
 	if amount <= 0 or _health <= 0 or is_invulnerable():
 		return false
 
-	var last_stand := _last_stand_charges > 0 and _health - amount <= 0
+	var effective_amount := amount
+	if _supplement_damage_reduction > 0.0:
+		effective_amount = maxi(
+			1, roundi(float(amount) * (1.0 - _supplement_damage_reduction))
+		)
+	if _first_damage_guard and has_benediction(RunState.BENEDICTION_OPENING_SURGE):
+		effective_amount = maxi(
+			1, roundi(float(effective_amount) * OPENING_GUARD_DAMAGE_MULTIPLIER)
+		)
+		_first_damage_guard = false
+
+	var last_stand := _last_stand_charges > 0 and _health - effective_amount <= 0
 	if last_stand:
 		_last_stand_charges -= 1
 		_health = 1
 		_invulnerable_ticks = maxi(_effective_invulnerability_ticks, last_stand_invulnerability_ticks)
 	else:
-		_health = maxi(_health - amount, 0)
+		_health = maxi(_health - effective_amount, 0)
 		_invulnerable_ticks = _effective_invulnerability_ticks
 	_apply_hit_feedback(source_position)
 	health_changed.emit(_health, get_max_health())
@@ -844,7 +905,9 @@ func _refresh_effective_values() -> void:
 	_effective_attack_box = _scale_attack_box(
 		parameters.rect("player.attack_box"), _multiplier("player.attack_box")
 	)
-	_effective_crit_chance = clampf(_multiplier("player.crit_chance") - 1.0, 0.0, 1.0)
+	_effective_crit_chance = clampf(
+		_multiplier("player.crit_chance") - 1.0 + _supplement_crit_bonus, 0.0, 1.0
+	)
 	_effective_invulnerability_ticks = _scaled_ticks("player.invulnerability_ticks")
 	_effective_max_health = maxi(1, roundi(
 		float(parameters.read("player.max_health")) * _multiplier("player.max_health")

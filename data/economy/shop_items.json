@@ -1,0 +1,17 @@
+{
+	"version": 1,
+	"supplements": [
+		{"id": "supplement_heal_small", "name": "小回复药", "desc": "立即恢复 10 点生命", "price_min": 20, "price_max": 24, "weight": 3, "effect": {"type": "heal", "amount": 10, "scope": "instant"}},
+		{"id": "supplement_heal_large", "name": "大回复药", "desc": "立即恢复 18 点生命", "price_min": 30, "price_max": 35, "weight": 2, "effect": {"type": "heal", "amount": 18, "scope": "instant"}},
+		{"id": "supplement_attack_next", "name": "磨刀石", "desc": "下场战斗攻击伤害 +20%", "price_min": 24, "price_max": 30, "weight": 2, "effect": {"type": "next_attack_damage", "amount": 0.2, "scope": "next_battle"}},
+		{"id": "supplement_crit_next", "name": "鹰眼符", "desc": "下场战斗暴击概率 +15%", "price_min": 26, "price_max": 32, "weight": 1, "effect": {"type": "next_crit_chance", "amount": 0.15, "scope": "next_battle"}},
+		{"id": "supplement_guard_floor", "name": "护身符", "desc": "本层战斗受到伤害 -20%", "price_min": 28, "price_max": 35, "weight": 1, "effect": {"type": "floor_damage_reduction", "amount": 0.2, "scope": "current_floor"}}
+	],
+	"benedictions": [
+		{"id": "benediction_desperate_power", "name": "背水增伤", "desc": "生命低于三成时攻击伤害 +30%", "price_min": 80, "price_max": 88, "weight": 2, "effect": {"type": "desperate_power", "amount": 0.3}},
+		{"id": "benediction_rest_any", "name": "休息处任意选", "desc": "休息处可驻留并各选一次", "price_min": 82, "price_max": 90, "weight": 1, "effect": {"type": "rest_any", "amount": 1}},
+		{"id": "benediction_shop_discount", "name": "商店折扣", "desc": "商店商品价格八折，叠加不低于五折", "price_min": 80, "price_max": 92, "weight": 1, "effect": {"type": "shop_discount", "amount": 0.8}},
+		{"id": "benediction_battle_bounty", "name": "战利品", "desc": "每场战斗胜利额外获得 5 货币", "price_min": 84, "price_max": 94, "weight": 1, "effect": {"type": "battle_bounty", "amount": 5}},
+		{"id": "benediction_opening_surge", "name": "开场护盾", "desc": "每场战斗首次受伤减半", "price_min": 86, "price_max": 96, "weight": 1, "effect": {"type": "opening_guard", "amount": 0.5}}
+	]
+}

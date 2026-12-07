@@ -38,7 +38,8 @@ func _settle_current_node(state: RunState) -> void:
 		else:
 			assert_bool(state.claim_reward(state.pending_reward_id(), [])).is_true()
 	else:
-		assert_bool(state.begin_node_option()).is_true()
+		if not state.is_node_option_pending():
+			assert_bool(state.begin_node_option()).is_true()
 		assert_bool(state.commit_node_leave()).is_true()
 
 
@@ -582,7 +583,7 @@ func test_changed_fires_once_per_accepted_state_change() -> void:
 	assert_int(changes[0]).is_equal(6)
 
 
-func test_shop_purchase_deducts_currency_once_and_unlocks_advance() -> void:
+func test_shop_purchase_stays_resident_until_explicit_leave() -> void:
 	# 种子 11 的 (0, 3) 为商店节点。
 	var state := RunState.new(11)
 	_advance_sequentially(state, 0, 3)
@@ -592,42 +593,49 @@ func test_shop_purchase_deducts_currency_once_and_unlocks_advance() -> void:
 	assert_bool(state.begin_node_option()).is_true()
 	assert_bool(state.is_node_option_pending()).is_true()
 	assert_int(changes[0]).is_equal(1)
+	assert_int(state.shop_slots().size()).is_equal(6)
 
 	assert_bool(state.advance_to(0, 4)).is_false()
 	state.begin_battle()
 	assert_bool(state.is_battle_in_progress()).is_false()
 	assert_int(changes[0]).is_equal(1)
 
-	assert_bool(state.commit_shop_purchase()).is_true()
-	assert_int(state.currency).is_equal(123 - RunState.SHOP_PLACEHOLDER_PRICE)
-	assert_bool(state.is_node_option_pending()).is_false()
+	var price := int(state.shop_slots()[0]["price"])
+	assert_bool(state.commit_shop_purchase(0)).is_true()
+	assert_int(state.currency).is_equal(123 - price)
+	# 购买后仍在店内驻留：节点未结算、不能推进，直到主动离开。
+	assert_bool(state.is_node_option_pending()).is_true()
+	assert_bool(state.is_node_settled()).is_false()
+	assert_bool(bool(state.shop_slots()[0]["sold"])).is_true()
 	assert_int(changes[0]).is_equal(2)
 
-	assert_bool(state.commit_shop_purchase()).is_false()
-	assert_bool(state.commit_node_leave()).is_false()
-	assert_bool(state.begin_node_option()).is_false()
-	assert_int(state.currency).is_equal(123 - RunState.SHOP_PLACEHOLDER_PRICE)
-	assert_int(changes[0]).is_equal(2)
+	assert_bool(state.commit_shop_purchase(0)).is_false()
+	assert_bool(state.commit_node_leave()).is_true()
+	assert_bool(state.is_node_option_pending()).is_false()
+	assert_bool(state.is_node_settled()).is_true()
+	assert_int(state.currency).is_equal(123 - price)
+	assert_int(changes[0]).is_equal(3)
 
 	assert_bool(state.advance_to(0, 4)).is_true()
 
 
-func test_shop_purchase_rejects_when_currency_is_insufficient() -> void:
+func test_shop_purchase_rejects_insufficient_currency_without_any_change() -> void:
 	var state := RunState.new(11)
 	_advance_sequentially(state, 0, 3)
-	state.currency = RunState.SHOP_PLACEHOLDER_PRICE - 1
+	state.currency = 0
 	assert_bool(state.begin_node_option()).is_true()
 	var changes := [0]
 	state.changed.connect(func() -> void: changes[0] += 1)
+	var before := state.snapshot()
 
-	assert_bool(state.commit_shop_purchase()).is_false()
-	assert_int(state.currency).is_equal(RunState.SHOP_PLACEHOLDER_PRICE - 1)
+	assert_bool(state.commit_shop_purchase(0)).is_false()
+	assert_bool(state.commit_shop_purchase(5)).is_false()
+	assert_dict(state.snapshot()).is_equal(before)
 	assert_bool(state.is_node_option_pending()).is_true()
 	assert_int(changes[0]).is_equal(0)
 
 	assert_bool(state.commit_node_leave()).is_true()
 	assert_bool(state.is_node_option_pending()).is_false()
-	assert_int(state.currency).is_equal(RunState.SHOP_PLACEHOLDER_PRICE - 1)
 	assert_int(changes[0]).is_equal(1)
 
 
@@ -702,6 +710,7 @@ func test_node_type_boundaries_enforce_valid_actions_and_prevent_phase_switching
 	assert_bool(state.begin_node_option()).is_true()
 	assert_bool(state.commit_rest_heal()).is_false()
 	assert_bool(state.commit_shop_purchase()).is_true()
+	# 商店购买后仍驻留；不能在此阶段直接开战。
 	state.begin_battle()
 	assert_bool(state.is_battle_in_progress()).is_false()
 
@@ -761,8 +770,11 @@ func test_legacy_pending_option_snapshot_without_current_node_type_restores_rout
 		"option_consumed": true,
 	}
 	var restored_shop := RunState.from_snapshot(shop_snap)
-	assert_bool(restored_shop.commit_shop_purchase()).is_true()
-	assert_int(restored_shop.currency).is_equal(123 - RunState.SHOP_PLACEHOLDER_PRICE)
+	var first_price := int(restored_shop.shop_slots()[0]["price"])
+	assert_bool(restored_shop.commit_shop_purchase(0)).is_true()
+	assert_int(restored_shop.currency).is_equal(123 - first_price)
+	assert_bool(restored_shop.is_node_option_pending()).is_true()
+	assert_bool(restored_shop.commit_node_leave()).is_true()
 	assert_bool(restored_shop.advance_to(0, 4)).is_true()
 
 	var rest_snap := {
@@ -1032,7 +1044,8 @@ const MATRIX_ACTION_NAMES: Array[String] = [
 	"claim_reward",
 	"begin_node_option",
 	"commit_shop_purchase",
-	"commit_shop_purchase_insufficient",
+	"commit_shop_purify",
+	"commit_shop_refresh",
 	"commit_rest_heal",
 	"commit_node_leave",
 	"commit_weapon_reselect",
@@ -1098,8 +1111,22 @@ const MATRIX_STAGES: Array[Dictionary] = [
 	},
 	{
 		"name": "option_pending_shop",
-		"snap": {"seed_value": 11, "floor_index": 0, "node_index": 3, "current_node_type": RouteGenerator.TYPE_SHOP, "node_option_pending": true, "option_consumed": true},
-		"legal": ["commit_shop_purchase", "commit_node_leave", "grant_benediction"],
+		"snap": {
+			"seed_value": 11,
+			"floor_index": 0,
+			"node_index": 3,
+			"current_node_type": RouteGenerator.TYPE_SHOP,
+			"currency": 500,
+			"node_option_pending": true,
+			"option_consumed": true,
+			"negative_marks": [
+				{"id": "jump_velocity_down", "kind": "general", "effect": "player.jump_speed", "amount": -0.04, "source_contract_id": "max_health_common"},
+			],
+		},
+		"legal": [
+			"commit_shop_purchase", "commit_shop_purify", "commit_shop_refresh",
+			"commit_node_leave", "grant_benediction",
+		],
 	},
 	{
 		"name": "option_pending_rest_injured",
@@ -1205,9 +1232,11 @@ func _dispatch_matrix_action(state: RunState, action: String) -> Variant:
 		"begin_node_option":
 			return state.begin_node_option()
 		"commit_shop_purchase":
-			return state.commit_shop_purchase()
-		"commit_shop_purchase_insufficient":
-			return state.commit_shop_purchase(state.currency + 1)
+			return state.commit_shop_purchase(0)
+		"commit_shop_purify":
+			return state.commit_shop_purify(0)
+		"commit_shop_refresh":
+			return state.commit_shop_refresh()
 		"commit_rest_heal":
 			return state.commit_rest_heal()
 		"commit_node_leave":

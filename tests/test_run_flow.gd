@@ -32,6 +32,10 @@ func _node_option_view() -> NodeOptionView:
 	return _run.get_node("NodeOptionView") as NodeOptionView
 
 
+func _shop_view() -> ShopView:
+	return _run.get_node("ShopView") as ShopView
+
+
 func _weapon_reselect_view() -> WeaponReselectView:
 	return _run.get_node("WeaponReselectView") as WeaponReselectView
 
@@ -474,11 +478,8 @@ func test_second_battle_ends_with_summary_merging_same_mark_id_and_restarts() ->
 	assert_float(float(jump_marks[0]["amount"])).is_equal_approx(-0.04, 0.0001)
 
 	assert_bool(_run.select_node(0, 2)).is_true()
-	assert_bool(_run.submit_node_option_primary()).is_true()
-	assert_int(_run.get_run_state().currency).is_equal(123 - RunState.SHOP_PLACEHOLDER_PRICE)
-	if RouteGenerator.node_at(_run.get_route(), 0, 3).get("type") == RouteGenerator.TYPE_EVENT:
-		assert_bool(_run.select_node(0, 3)).is_true()
-		assert_bool(_run.submit_node_option_leave()).is_true()
+	assert_bool(_run.submit_node_option_leave()).is_true()
+	assert_int(_run.get_run_state().currency).is_equal(123)
 
 	# 第 1 层精英与后续节点已开放，走完其余 3 层 24 节点后在通关终点验证合并印记与重开。
 	var start_pos := _run.get_run_state().current_position()
@@ -727,6 +728,16 @@ func test_ui_labels_use_pixel_fonts_at_native_sizes() -> void:
 	_assert_label_font(option_view.get_primary_button().get_node("Fill/Label") as Label, UiFont.FONT_10, UiFont.SIZE_NORMAL)
 	_assert_label_font(option_view.get_leave_button().get_node("Fill/Label") as Label, UiFont.FONT_10, UiFont.SIZE_NORMAL)
 
+	var shop := _shop_view()
+	_assert_label_font(shop.get_node("Title") as Label, UiFont.FONT_10, UiFont.SIZE_NORMAL)
+	_assert_label_font(shop.get_node("Status") as Label, UiFont.FONT_10, UiFont.SIZE_NORMAL)
+	_assert_label_font(shop.get_node("Reason") as Label, UiFont.FONT_10, UiFont.SIZE_NORMAL)
+	_assert_label_font(shop.get_node("PurifyPanel/Title") as Label, UiFont.FONT_10, UiFont.SIZE_NORMAL)
+	_assert_label_font(shop.get_leave_button().get_node("Fill/Label") as Label, UiFont.FONT_10, UiFont.SIZE_NORMAL)
+	_assert_label_font(shop.get_slot_rect(0).get_node("Fill/Name") as Label, UiFont.FONT_8, UiFont.SIZE_SMALL)
+	_assert_label_font(shop.get_slot_rect(0).get_node("Fill/Detail") as Label, UiFont.FONT_8, UiFont.SIZE_SMALL)
+	_assert_label_font(shop.get_slot_rect(0).get_node("Fill/State") as Label, UiFont.FONT_8, UiFont.SIZE_SMALL)
+
 	var reselect_view := _weapon_reselect_view()
 	_assert_label_font(reselect_view.get_node("Title") as Label, UiFont.FONT_10, UiFont.SIZE_NORMAL)
 	_assert_label_font(reselect_view.get_node("Body") as Label, UiFont.FONT_10, UiFont.SIZE_NORMAL)
@@ -738,7 +749,7 @@ func test_ui_labels_use_pixel_fonts_at_native_sizes() -> void:
 	_assert_label_font(_run.get_node("Message/ChangeSeedButton/Fill/Label") as Label, UiFont.FONT_10, UiFont.SIZE_NORMAL)
 
 
-func test_shop_node_buys_once_and_disables_when_currency_is_insufficient() -> void:
+func test_shop_node_buys_refreshes_and_only_leaves_on_explicit_leave() -> void:
 	await _enter_and_win(0, 0)
 	assert_bool(_run.choose_contract(0)).is_true()
 	await _enter_and_win(0, 1)
@@ -747,26 +758,41 @@ func test_shop_node_buys_once_and_disables_when_currency_is_insufficient() -> vo
 	assert_bool(_run.submit_node_option_leave()).is_true()
 
 	assert_bool(_run.select_node(0, 3)).is_true()
-	var option_view := _node_option_view()
+	var shop_view := _shop_view()
 	var state := _run.get_run_state()
-	assert_bool(option_view.visible).is_true()
-	assert_str(option_view.get_status_text()).contains("123")
-	assert_bool(option_view.is_primary_enabled()).is_true()
-	assert_str(option_view.get_reason_text()).is_empty()
+	assert_bool(shop_view.visible).is_true()
+	assert_bool(_run.is_awaiting_shop()).is_true()
+	assert_str(shop_view.get_status_text()).contains("123")
+	assert_int(shop_view.get_slot_rect(0).get_child_count()).is_greater(0)
+	assert_int(state.shop_slots().size()).is_equal(6)
 
-	var buy_center := option_view.get_primary_button().get_global_rect().get_center()
-	_push_click(buy_center, true)
-	_push_click(buy_center, false)
-	# 双击不会重复扣费。
-	_push_click(buy_center, true)
-	_push_click(buy_center, false)
-	assert_int(state.currency).is_equal(123 - RunState.SHOP_PLACEHOLDER_PRICE)
+	var first_price := int(state.shop_slots()[0]["price"])
+	_click_control(shop_view.get_slot_rect(0))
+	# 双击已售槽位不会重复扣费，也不会离开商店。
+	_click_control(shop_view.get_slot_rect(0))
+	assert_int(state.currency).is_equal(123 - first_price)
+	assert_bool(bool(state.shop_slots()[0]["sold"])).is_true()
+	assert_bool(_run.is_awaiting_shop()).is_true()
+	assert_bool(_run.is_awaiting_node_option()).is_true()
+	assert_bool(state.is_node_settled()).is_false()
+	assert_bool(shop_view.visible).is_true()
+	assert_bool(_route_view().visible).is_false()
+
+	_click_control(shop_view.get_refresh_button())
+	assert_int(state.shop_refresh_count()).is_equal(1)
+	assert_int(state.currency).is_equal(123 - first_price - ShopRules.refresh_cost())
+	assert_bool(_run.is_awaiting_shop()).is_true()
+	assert_bool(shop_view.is_refresh_enabled()).is_false()
+
+	_click_control(shop_view.get_leave_button())
+	assert_bool(_run.is_awaiting_shop()).is_false()
 	assert_bool(_run.is_awaiting_node_option()).is_false()
-	assert_bool(_run.is_awaiting_restart()).is_false()
+	assert_bool(shop_view.visible).is_false()
 	assert_bool(_route_view().visible).is_true()
 	assert_bool(_route_view().is_node_selectable(0, 4)).is_true()
 	assert_bool(_route_view().is_node_playable(0, 4)).is_true()
 
+	# 余额不足时购买按钮不可用，点击不扣费也不提前离开商店。
 	_run.start_run(SEED)
 	await _enter_and_win(0, 0)
 	assert_bool(_run.choose_contract(0)).is_true()
@@ -774,20 +800,15 @@ func test_shop_node_buys_once_and_disables_when_currency_is_insufficient() -> vo
 	assert_bool(_run.choose_contract(0)).is_true()
 	assert_bool(_run.select_node(0, 2)).is_true()
 	assert_bool(_run.submit_node_option_leave()).is_true()
-	_run.get_run_state().currency = RunState.SHOP_PLACEHOLDER_PRICE - 1
-
+	_run.get_run_state().currency = 0
 	assert_bool(_run.select_node(0, 3)).is_true()
-	assert_bool(option_view.is_primary_enabled()).is_false()
-	assert_str(option_view.get_reason_text()).contains("货币不足")
-	_push_click(buy_center, true)
-	_push_click(buy_center, false)
-	assert_bool(_run.is_awaiting_node_option()).is_true()
-	assert_int(_run.get_run_state().currency).is_equal(RunState.SHOP_PLACEHOLDER_PRICE - 1)
-	var leave_center := option_view.get_leave_button().get_global_rect().get_center()
-	_push_click(leave_center, true)
-	_push_click(leave_center, false)
-	assert_bool(_run.is_awaiting_node_option()).is_false()
-	assert_int(_run.get_run_state().currency).is_equal(RunState.SHOP_PLACEHOLDER_PRICE - 1)
+	var broke_view := _shop_view()
+	_click_control(broke_view.get_slot_rect(0))
+	assert_bool(_run.is_awaiting_shop()).is_true()
+	assert_int(_run.get_run_state().currency).is_zero()
+	_click_control(broke_view.get_leave_button())
+	assert_bool(_run.is_awaiting_shop()).is_false()
+	assert_int(_run.get_run_state().currency).is_zero()
 
 
 func test_rest_node_single_screen_heals_damaged_and_disables_at_full_health() -> void:
@@ -968,11 +989,7 @@ func test_full_three_floor_24_node_run_verifies_hp_currency_boss_reselect_and_va
 					assert_bool(_run.choose_contract(0)).is_true()
 			else:
 				assert_bool(_run.select_node(f, n)).is_true()
-				if node_type == RouteGenerator.TYPE_SHOP and state.currency >= RunState.SHOP_PLACEHOLDER_PRICE:
-					assert_bool(_run.submit_node_option_primary()).is_true()
-					expected_currency -= RunState.SHOP_PLACEHOLDER_PRICE
-				else:
-					assert_bool(_run.submit_node_option_leave()).is_true()
+				assert_bool(_run.submit_node_option_leave()).is_true()
 
 	assert_bool(state.is_run_completed()).is_true()
 	assert_int(state.elite_wins).is_equal(3)
@@ -1028,15 +1045,15 @@ func test_rejected_node_option_unlocks_view_for_leave() -> void:
 	assert_bool(_run.submit_node_option_leave()).is_true()
 
 	assert_bool(_run.select_node(0, 3)).is_true()
-	var option_view := _node_option_view()
-	assert_bool(option_view.is_primary_enabled()).is_true()
-	# 模拟界面显示后余额被外部扣减导致 RunState 拒绝购买，选项页不得永久锁死。
+	var shop_view := _shop_view()
+	assert_bool(shop_view.visible).is_true()
+	# 模拟界面显示后余额被外部扣减导致 RunState 拒绝购买，商店不得永久锁死。
 	_run.get_run_state().currency = 0
-	assert_bool(_run.submit_node_option_primary()).is_false()
-	assert_bool(option_view.is_locked()).is_false()
-	assert_bool(_run.is_awaiting_node_option()).is_true()
-	assert_bool(_run.submit_node_option_leave()).is_true()
-	assert_bool(_run.is_awaiting_node_option()).is_false()
+	assert_bool(_run.submit_shop_purchase(0)).is_false()
+	assert_bool(shop_view.is_locked()).is_false()
+	assert_bool(_run.is_awaiting_shop()).is_true()
+	assert_bool(_run.submit_shop_leave()).is_true()
+	assert_bool(_run.is_awaiting_shop()).is_false()
 
 
 func test_unified_victory_summary_shows_m_preview_and_frozen_split_timings() -> void:
@@ -1077,8 +1094,8 @@ func test_defeat_after_shop_spend_shows_unified_summary_and_resets_timings_on_bo
 	assert_bool(_run.select_node(0, 2)).is_true()
 	assert_bool(_run.submit_node_option_leave()).is_true()
 	assert_bool(_run.select_node(0, 3)).is_true()
-	assert_bool(_run.submit_node_option_primary()).is_true()
-	var expected_balance := RunState.INITIAL_CURRENCY + 2 * RunState.COMBAT_CURRENCY_REWARD - RunState.SHOP_PLACEHOLDER_PRICE
+	assert_bool(_run.submit_shop_leave()).is_true()
+	var expected_balance := RunState.INITIAL_CURRENCY + 2 * RunState.COMBAT_CURRENCY_REWARD
 
 	assert_bool(_run.select_node(0, 4)).is_true()
 	var room := _run.get_current_room()
@@ -1166,10 +1183,7 @@ func _walk_deterministic_24_node_run(damage_first_combat: bool) -> Dictionary:
 					offers.append(_offered_ids())
 					assert_bool(_run.choose_contract((f + n) % 3)).is_true()
 			elif node_type == RouteGenerator.TYPE_SHOP:
-				if _run.get_run_state().currency >= RunState.SHOP_PLACEHOLDER_PRICE:
-					assert_bool(_run.submit_node_option_primary()).is_true()
-				else:
-					assert_bool(_run.submit_node_option_leave()).is_true()
+				assert_bool(_run.submit_shop_leave()).is_true()
 			elif node_type == RouteGenerator.TYPE_REST:
 				var max_health := _run.get_run_state().effective_max_health()
 				if _run.get_run_state().health < max_health:

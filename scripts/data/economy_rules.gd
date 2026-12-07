@@ -89,6 +89,11 @@ static func last_stand_per_floor() -> int:
 	return maxi(0, int(_value("last_stand_per_floor")))
 
 
+## 商店折扣叠加后的最低价格乘数，阶段 2 为 0.5。
+static func discount_floor() -> float:
+	return clampf(float(_value("discount_floor")), 0.0, 1.0)
+
+
 ## 按节点净收入 key（combat/elite/boss）读取绝对货币奖励。
 static func node_income(key: String) -> int:
 	var income: Variant = rules().get("node_income", DEFAULTS["node_income"])

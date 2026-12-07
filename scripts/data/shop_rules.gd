@@ -168,7 +168,15 @@ static func validate(data: Dictionary) -> Array[String]:
 	if data.has("refresh_max_per_shop") and _is_number(data["refresh_max_per_shop"]) \
 			and float(data["refresh_max_per_shop"]) < 1.0:
 		errors.append("shop_rules.refresh_max_per_shop 必须 >= 1")
+	# 限购次数是整数语义；JSON 的 1 会解析为 1.0，需接受 1.0、拒绝 1.5。
+	for field in ["purify_max_per_shop", "refresh_max_per_shop"]:
+		if data.has(field) and _is_number(data[field]) and not _is_integer_number(data[field]):
+			errors.append("shop_rules.%s 必须是整数" % field)
 	return errors
+
+
+static func _is_integer_number(value: Variant) -> bool:
+	return _is_number(value) and is_equal_approx(float(value), float(roundi(float(value))))
 
 
 static func _is_number(value: Variant) -> bool:

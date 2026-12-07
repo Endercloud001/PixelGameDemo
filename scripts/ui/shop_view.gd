@@ -208,25 +208,59 @@ func _build_slot(index: int) -> ColorRect:
 
 
 func _build_service(service: int) -> ColorRect:
-	var button := ColorRect.new()
-	button.name = "Service%d" % service
-	button.position = Vector2(
-		4.0 + (service - SERVICE_PURIFY) * SERVICE_STEP_X, SERVICE_Y
+	return _build_button(
+		"Service%d" % service,
+		Vector2(4.0 + (service - SERVICE_PURIFY) * SERVICE_STEP_X, SERVICE_Y),
+		SERVICE_SIZE,
+		"",
+		_on_service_input.bind(service),
+		_services_root
 	)
-	button.size = SERVICE_SIZE
+
+
+func _build_cancel_button() -> ColorRect:
+	return _build_button(
+		"CancelButton", Vector2(120, 136), Vector2(80, 20), CANCEL_TEXT,
+		_on_cancel_input, _panel
+	)
+
+
+func _build_page_button() -> ColorRect:
+	var button := _build_button(
+		"PageButton", Vector2(16, 136), Vector2(100, 20), "翻页",
+		_on_page_input, _panel
+	)
+	button.visible = false
+	return button
+
+
+## 服务、取消、翻页按钮共用同一套边框、填充与像素字体。
+func _build_button(
+	button_name: String,
+	position: Vector2,
+	size: Vector2,
+	text: String,
+	handler: Callable,
+	parent: Node
+) -> ColorRect:
+	var button := ColorRect.new()
+	button.name = button_name
+	button.position = position
+	button.size = size
 	button.color = SERVICE_COLOR
 	button.mouse_filter = Control.MOUSE_FILTER_STOP
-	button.gui_input.connect(_on_service_input.bind(service))
+	button.gui_input.connect(handler)
 	var fill := ColorRect.new()
 	fill.name = "Fill"
 	fill.position = Vector2(BORDER, BORDER)
-	fill.size = SERVICE_SIZE - Vector2(BORDER, BORDER) * 2.0
+	fill.size = size - Vector2(BORDER, BORDER) * 2.0
 	fill.color = FILL_COLOR
 	fill.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	button.add_child(fill)
 	var label := Label.new()
 	label.name = "Label"
 	UiFont.apply(label)
+	label.text = text
 	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -234,66 +268,7 @@ func _build_service(service: int) -> ColorRect:
 	label.size = Vector2(fill.size.x - 4.0, fill.size.y - 4.0)
 	label.clip_text = true
 	fill.add_child(label)
-	_services_root.add_child(button)
-	return button
-
-
-func _build_cancel_button() -> ColorRect:
-	var button := ColorRect.new()
-	button.name = "CancelButton"
-	button.position = Vector2(120, 136)
-	button.size = Vector2(80, 20)
-	button.color = SERVICE_COLOR
-	button.mouse_filter = Control.MOUSE_FILTER_STOP
-	button.gui_input.connect(_on_cancel_input)
-	var fill := ColorRect.new()
-	fill.name = "Fill"
-	fill.position = Vector2(BORDER, BORDER)
-	fill.size = button.size - Vector2(BORDER, BORDER) * 2.0
-	fill.color = FILL_COLOR
-	fill.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	button.add_child(fill)
-	var label := Label.new()
-	label.name = "Label"
-	UiFont.apply(label)
-	label.text = CANCEL_TEXT
-	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	label.position = Vector2(2, 2)
-	label.size = Vector2(fill.size.x - 4.0, fill.size.y - 4.0)
-	fill.add_child(label)
-	_panel.add_child(button)
-	return button
-
-
-func _build_page_button() -> ColorRect:
-	var button := ColorRect.new()
-	button.name = "PageButton"
-	button.position = Vector2(16, 136)
-	button.size = Vector2(100, 20)
-	button.color = SERVICE_COLOR
-	button.mouse_filter = Control.MOUSE_FILTER_STOP
-	button.gui_input.connect(_on_page_input)
-	var fill := ColorRect.new()
-	fill.name = "Fill"
-	fill.position = Vector2(BORDER, BORDER)
-	fill.size = button.size - Vector2(BORDER, BORDER) * 2.0
-	fill.color = FILL_COLOR
-	fill.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	button.add_child(fill)
-	var label := Label.new()
-	label.name = "Label"
-	UiFont.apply(label)
-	label.text = "翻页"
-	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	label.position = Vector2(2, 2)
-	label.size = Vector2(fill.size.x - 4.0, fill.size.y - 4.0)
-	fill.add_child(label)
-	button.visible = false
-	_panel.add_child(button)
+	parent.add_child(button)
 	return button
 
 
@@ -322,7 +297,7 @@ func _render_slot(index: int) -> void:
 	if not slot is Dictionary:
 		_slot_base_colors[index] = BENEDICTION_COLOR
 		name_label.text = "赐福"
-		detail_label.text = "已集齐"
+		detail_label.text = "已集齐" if _state.all_benedictions_owned() else "暂缺"
 		state_label.text = ""
 		return
 	var entry: Dictionary = slot
@@ -343,7 +318,7 @@ func _render_slot(index: int) -> void:
 					state_parts.append("数值不变")
 		ShopInventory.CATEGORY_SUPPLEMENT:
 			_slot_base_colors[index] = SUPPLEMENT_COLOR
-			name_label.text = "补给"
+			name_label.text = "补给物"
 			var item: Variant = entry.get("item")
 			if item is Dictionary:
 				detail_label.text = "%s\n%s" % [
@@ -399,7 +374,7 @@ func _reason_text() -> String:
 	var reasons: Array[String] = []
 	var slots := _state.shop_slots()
 	if slots.size() > ShopInventory.BENEDICTION_SLOT and not slots[ShopInventory.BENEDICTION_SLOT] is Dictionary:
-		reasons.append("赐福已集齐")
+		reasons.append("赐福已集齐" if _state.all_benedictions_owned() else "本期暂缺")
 	if _state.negative_marks.is_empty():
 		reasons.append("无负面印记，净化不可用")
 	elif _state.shop_purified_here():
@@ -412,28 +387,7 @@ func _reason_text() -> String:
 
 
 func _slot_buyable(index: int) -> bool:
-	if _state == null:
-		return false
-	var slots := _state.shop_slots()
-	if index < 0 or index >= slots.size() or not slots[index] is Dictionary:
-		return false
-	var entry: Dictionary = slots[index]
-	if bool(entry.get("sold", false)):
-		return false
-	if _state.currency < int(entry.get("price", 0)):
-		return false
-	if str(entry.get("category", "")) == ShopInventory.CATEGORY_SUPPLEMENT:
-		var item: Variant = entry.get("item")
-		if item is Dictionary:
-			var effect: Variant = (item as Dictionary).get("effect")
-			if effect is Dictionary and str((effect as Dictionary).get("type", "")) == "heal":
-				if _state.health >= _state.effective_max_health():
-					return false
-	if str(entry.get("category", "")) == ShopInventory.CATEGORY_BENEDICTION:
-		var item_id := str(entry.get("item_id", ""))
-		if _state.owned_benedictions.has(item_id):
-			return false
-	return true
+	return _state != null and _state.can_buy_shop_slot(index)
 
 
 func _request_purchase(index: int) -> void:
@@ -531,9 +485,20 @@ func _clear_purify_rows() -> void:
 func _update_purify_focus() -> void:
 	for index in _purify_rows.size():
 		_purify_rows[index].color = FOCUS_COLOR if index == _panel_focus else SUPPLEMENT_COLOR
-	_cancel_button.color = SERVICE_COLOR
-	if _panel_focus == _purify_rows.size():
-		_cancel_button.color = FOCUS_COLOR
+	_page_button.color = FOCUS_COLOR if _panel_focus == _panel_page_focus_index() else SERVICE_COLOR
+	_cancel_button.color = FOCUS_COLOR if _panel_focus == _panel_cancel_focus_index() else SERVICE_COLOR
+
+
+func _panel_page_focus_index() -> int:
+	return _purify_rows.size() if _page_button.visible else -1
+
+
+func _panel_cancel_focus_index() -> int:
+	return _purify_rows.size() + (1 if _page_button.visible else 0)
+
+
+func _panel_focus_count() -> int:
+	return _panel_cancel_focus_index() + 1
 
 
 func _update_focus_visual() -> void:
@@ -581,10 +546,17 @@ func _on_purify_row_input(event: InputEvent, negative_index: int) -> void:
 func _on_page_input(event: InputEvent) -> void:
 	if not _is_press(event) or not _panel_open:
 		return
-	_panel_page += 1
+	_advance_panel_page()
+	get_viewport().set_input_as_handled()
+
+
+func _advance_panel_page() -> void:
+	var page_count := maxi(
+		1, ceili(float(_state.negative_marks.size()) / float(MAX_PANEL_ROWS))
+	)
+	_panel_page = (_panel_page + 1) % page_count
 	_panel_focus = 0
 	_render_purify_page()
-	get_viewport().set_input_as_handled()
 
 
 func _on_cancel_input(event: InputEvent) -> void:
@@ -636,15 +608,17 @@ func _handle_panel_key(event: InputEvent) -> void:
 			close_purify_panel()
 			_locked = true
 			purify_requested.emit(negative_index)
+		elif _panel_focus == _panel_page_focus_index():
+			_advance_panel_page()
 		else:
 			close_purify_panel()
 		get_viewport().set_input_as_handled()
 	elif event.is_action_pressed("ui_left") or event.is_action_pressed("ui_up"):
-		_panel_focus = wrapi(_panel_focus - 1, 0, _purify_rows.size() + 1)
+		_panel_focus = wrapi(_panel_focus - 1, 0, _panel_focus_count())
 		_update_purify_focus()
 		get_viewport().set_input_as_handled()
 	elif event.is_action_pressed("ui_right") or event.is_action_pressed("ui_down"):
-		_panel_focus = wrapi(_panel_focus + 1, 0, _purify_rows.size() + 1)
+		_panel_focus = wrapi(_panel_focus + 1, 0, _panel_focus_count())
 		_update_purify_focus()
 		get_viewport().set_input_as_handled()
 
@@ -669,12 +643,7 @@ func _move_focus(dx: int, dy: int) -> void:
 		var service := _focus_index - SERVICE_PURIFY
 		if dx != 0:
 			service = wrapi(service + dx, 0, 3)
-		if dy < 0:
-			_focus_index = SLOT_COLUMNS + service
-		elif dy > 0:
-			_focus_index = SERVICE_PURIFY + service
-		else:
-			_focus_index = SERVICE_PURIFY + service
+		_focus_index = SLOT_COLUMNS + service if dy < 0 else SERVICE_PURIFY + service
 	_update_focus_visual()
 
 

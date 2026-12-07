@@ -178,6 +178,7 @@ static func _validate_item(
 			errors.append("%s.%s 必须是非空字符串" % [where, field])
 	errors.append_array(DataValidator.validate_range(item, "price_min", "price_max", where))
 	errors.append_array(DataValidator.validate_weight(item, where))
+	errors.append_array(_validate_price_bounds(item, where, is_supplement))
 	var effect: Variant = item.get("effect")
 	if not effect is Dictionary:
 		errors.append("%s.effect 必须是对象" % where)
@@ -193,6 +194,28 @@ static func _validate_item(
 			errors.append("%s 赐福不得标记为负面" % where)
 		if item.has("negative_marks"):
 			errors.append("%s 赐福不得包含负面印记 negative_marks" % where)
+	return errors
+
+
+## 单品价格必须是正整数，且落在 ShopRules 对应类别的全局绝对区间内。
+static func _validate_price_bounds(
+	item: Dictionary, where: String, is_supplement: bool
+) -> Array[String]:
+	var errors: Array[String] = []
+	var price_min: Variant = item.get("price_min")
+	var price_max: Variant = item.get("price_max")
+	if _is_number(price_min) and float(price_min) < 1.0:
+		errors.append("%s.price_min 必须 >= 1" % where)
+	var global_min := (
+		ShopRules.supplement_price_min() if is_supplement else ShopRules.benediction_price_min()
+	)
+	var global_max := (
+		ShopRules.supplement_price_max() if is_supplement else ShopRules.benediction_price_max()
+	)
+	if _is_number(price_min) and float(price_min) < float(global_min):
+		errors.append("%s.price_min 不能低于全局下限 %d" % [where, global_min])
+	if _is_number(price_max) and float(price_max) > float(global_max):
+		errors.append("%s.price_max 不能高于全局上限 %d" % [where, global_max])
 	return errors
 
 

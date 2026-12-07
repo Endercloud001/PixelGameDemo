@@ -48,6 +48,8 @@ func test_floor_damage_reduction_supplement_reduces_incoming_damage() -> void:
 
 func test_opening_guard_benediction_halves_only_the_first_hit() -> void:
 	_player.apply_run_benedictions([RunState.BENEDICTION_OPENING_SURGE])
+	_player.set_opening_guard_damage_multiplier(0.5)
+	assert_float(_player.get_opening_guard_damage_multiplier()).is_equal_approx(0.5, 0.0001)
 	var max_health := _player.get_max_health()
 	_player.set_health(max_health)
 	_player._invulnerable_ticks = 0

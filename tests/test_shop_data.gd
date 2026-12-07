@@ -87,6 +87,19 @@ func test_shop_rules_reject_missing_ranges_floor_multipliers_and_unknown_fields(
 	bad_cap["purify_cap"] = 100
 	assert_bool(_has_error(ShopRules.validate(bad_cap), "purify_cap 不能小于")).is_true()
 
+	var fractional_purify := _rules()
+	fractional_purify["purify_max_per_shop"] = 1.5
+	assert_bool(_has_error(ShopRules.validate(fractional_purify), "purify_max_per_shop 必须是整数"))\
+		.is_true()
+	var fractional_refresh := _rules()
+	fractional_refresh["refresh_max_per_shop"] = 1.5
+	assert_bool(_has_error(ShopRules.validate(fractional_refresh), "refresh_max_per_shop 必须是整数"))\
+		.is_true()
+	var whole_float := _rules()
+	whole_float["purify_max_per_shop"] = 1.0
+	whole_float["refresh_max_per_shop"] = 1.0
+	assert_bool(_has_error(ShopRules.validate(whole_float), "必须是整数")).is_false()
+
 
 func test_real_shop_items_load_with_required_pools_and_positive_benedictions() -> void:
 	var items := _items()
@@ -109,6 +122,9 @@ func test_real_shop_items_load_with_required_pools_and_positive_benedictions() -
 		assert_bool(entry.has("negative_mark")).is_false()
 		var effect: Dictionary = entry["effect"]
 		assert_str(str(effect.get("type", ""))).is_not_empty()
+	var rest_any := ShopItems.find_benediction(RunState.BENEDICTION_REST_ANY)
+	assert_bool(rest_any.is_empty()).is_false()
+	assert_bool((rest_any["effect"] as Dictionary).has("amount")).is_false()
 	assert_float(ShopInventory.discount_multiplier([RunState.BENEDICTION_SHOP_DISCOUNT]))\
 		.is_equal_approx(0.8, 0.0001)
 
@@ -152,6 +168,32 @@ func test_shop_items_reject_duplicate_ids_bad_ranges_weights_and_negative_benedi
 	var wrong_scope := _items()
 	((wrong_scope["supplements"][2] as Dictionary)["effect"] as Dictionary)["scope"] = "instant"
 	assert_bool(_has_error(ShopItems.validate(wrong_scope), "非回血补给不能使用 instant")).is_true()
+
+	var zero_price := _items()
+	(zero_price["supplements"][0] as Dictionary)["price_min"] = 0
+	assert_bool(_has_error(ShopItems.validate(zero_price), "price_min 必须 >= 1")).is_true()
+
+	var negative_price := _items()
+	(negative_price["supplements"][0] as Dictionary)["price_min"] = -3
+	assert_bool(_has_error(ShopItems.validate(negative_price), "price_min 必须 >= 1")).is_true()
+
+	var supplement_below_global := _items()
+	(supplement_below_global["supplements"][0] as Dictionary)["price_min"] = 19
+	assert_bool(_has_error(ShopItems.validate(supplement_below_global), "不能低于全局下限 20"))\
+		.is_true()
+	var supplement_above_global := _items()
+	(supplement_above_global["supplements"][0] as Dictionary)["price_max"] = 36
+	assert_bool(_has_error(ShopItems.validate(supplement_above_global), "不能高于全局上限 35"))\
+		.is_true()
+
+	var benediction_below_global := _items()
+	(benediction_below_global["benedictions"][0] as Dictionary)["price_min"] = 79
+	assert_bool(_has_error(ShopItems.validate(benediction_below_global), "不能低于全局下限 80"))\
+		.is_true()
+	var benediction_above_global := _items()
+	(benediction_above_global["benedictions"][0] as Dictionary)["price_max"] = 100
+	assert_bool(_has_error(ShopItems.validate(benediction_above_global), "不能高于全局上限 99"))\
+		.is_true()
 
 
 func test_load_returns_empty_for_missing_or_malformed_shop_data() -> void:

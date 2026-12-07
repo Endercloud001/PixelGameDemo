@@ -45,8 +45,6 @@ const DEFAULT_LAST_STAND_INVULNERABILITY_TICKS := 120
 const DESPERATE_POWER_HEALTH_RATIO := 0.3
 ## 「背水增伤」赐福在低生命条件下额外叠加的攻击伤害倍率。
 const DESPERATE_POWER_DAMAGE_BONUS := 0.3
-## 「开场护盾」赐福把每场战斗第一次受到的伤害乘以此倍率。
-const OPENING_GUARD_DAMAGE_MULTIPLIER := 0.5
 ## 补给物减伤最多叠加到 80%，避免出现完全免伤。
 const MAX_SUPPLEMENT_DAMAGE_REDUCTION := 0.8
 
@@ -227,6 +225,8 @@ var _supplement_crit_bonus: float = 0.0
 var _supplement_damage_reduction: float = 0.0
 ## 「开场护盾」赐福是否仍可抵挡本场战斗的第一次伤害。
 var _first_damage_guard: bool = true
+## 由 RunController 按 shop_items.json 的 opening_guard 效果注入；1.0 表示不减免。
+var _opening_guard_damage_multiplier: float = 1.0
 
 # 局内印记只在本局的 Player 实例上计算，不写回 FeelParameters。
 var _run_marks: Array = []
@@ -503,6 +503,15 @@ func has_benediction(benediction_id: String) -> bool:
 	return _benedictions.has(benediction_id)
 
 
+## 注入「开场护盾」的减伤乘数；数值来自 ShopItems 的 opening_guard 效果，避免硬编码。
+func set_opening_guard_damage_multiplier(value: float) -> void:
+	_opening_guard_damage_multiplier = clampf(value, 0.0, 1.0)
+
+
+func get_opening_guard_damage_multiplier() -> float:
+	return _opening_guard_damage_multiplier
+
+
 ## 注入商店购买的临时补给物；同一场战斗内同类效果按加法叠加。
 ##
 ## 只认识三种战斗期效果：下场攻击伤害、下场暴击概率、本层减伤。即时回血由
@@ -584,7 +593,7 @@ func take_damage(amount: int, source_position: Vector2) -> bool:
 		)
 	if _first_damage_guard and has_benediction(RunState.BENEDICTION_OPENING_SURGE):
 		effective_amount = maxi(
-			1, roundi(float(effective_amount) * OPENING_GUARD_DAMAGE_MULTIPLIER)
+			1, roundi(float(effective_amount) * _opening_guard_damage_multiplier)
 		)
 		_first_damage_guard = false
 

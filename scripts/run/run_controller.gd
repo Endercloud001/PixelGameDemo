@@ -187,31 +187,26 @@ func submit_node_option_leave() -> bool:
 
 ## 购买商店槽位（下标或 item_id）；成功后界面保持驻留等待下一次操作。
 func submit_shop_purchase(slot: Variant = 0) -> bool:
-	if not _awaiting_shop:
-		return false
-	if not _run_state.commit_shop_purchase(slot):
-		_shop_view.unlock()
-		return false
-	_shop_view.refresh_view()
-	return true
+	return _submit_shop_action(func() -> bool: return _run_state.commit_shop_purchase(slot))
 
 
 ## 自选净化第 negative_index 个负面印记；成功后界面保持驻留。
 func submit_shop_purify(negative_index: int = 0) -> bool:
-	if not _awaiting_shop:
-		return false
-	if not _run_state.commit_shop_purify(negative_index):
-		_shop_view.unlock()
-		return false
-	_shop_view.refresh_view()
-	return true
+	return _submit_shop_action(
+		func() -> bool: return _run_state.commit_shop_purify(negative_index)
+	)
 
 
 ## 花 15 G 重抽整架 6 个槽位；成功后界面保持驻留。
 func submit_shop_refresh() -> bool:
+	return _submit_shop_action(func() -> bool: return _run_state.commit_shop_refresh())
+
+
+## 商店操作共用前置校验、失败解锁与成功回灌；离开需要额外收尾，单独处理。
+func _submit_shop_action(action: Callable) -> bool:
 	if not _awaiting_shop:
 		return false
-	if not _run_state.commit_shop_refresh():
+	if not action.call():
 		_shop_view.unlock()
 		return false
 	_shop_view.refresh_view()
@@ -394,6 +389,11 @@ func _enter_battle(node_type: String = RouteGenerator.TYPE_COMBAT) -> void:
 	# 每层锁血次数与赐福随本场战斗注入，同层下一场由败/胜写回剩余次数。
 	player.set_last_stand_charges(_run_state.last_stand_charges)
 	player.apply_run_benedictions(_run_state.owned_benedictions)
+	var opening_guard_multiplier := 1.0
+	if _run_state.has_benediction(RunState.BENEDICTION_OPENING_SURGE):
+		var opening_effect := ShopItems.benediction_effect(RunState.BENEDICTION_OPENING_SURGE)
+		opening_guard_multiplier = float(opening_effect.get("amount", 1.0))
+	player.set_opening_guard_damage_multiplier(opening_guard_multiplier)
 	player.apply_battle_supplements(_run_state.active_supplements)
 
 

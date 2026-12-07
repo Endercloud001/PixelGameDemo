@@ -211,15 +211,10 @@ static func _item_slot(
 ) -> Variant:
 	if not item is Dictionary:
 		return null
-	var base_price: int
-	if category == CATEGORY_SUPPLEMENT:
-		base_price = rng.randi_range(
-			ShopRules.supplement_price_min(), ShopRules.supplement_price_max()
-		)
-	else:
-		base_price = rng.randi_range(
-			ShopRules.benediction_price_min(), ShopRules.benediction_price_max()
-		)
+	# 单品自己的价格区间；加载期已校验其必填且落在 ShopRules 全局区间内。
+	var min_price := int((item as Dictionary).get("price_min", 0))
+	var max_price := int((item as Dictionary).get("price_max", min_price))
+	var base_price := rng.randi_range(min_price, maxi(min_price, max_price))
 	return {
 		"category": category,
 		"item_id": str((item as Dictionary).get("id", "")),

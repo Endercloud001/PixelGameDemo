@@ -156,6 +156,17 @@ func has_benediction(benediction_id: String) -> bool:
 	return owned_benedictions.has(benediction_id)
 
 
+## 是否已持有赐福池中的全部赐福；空池按未集齐处理，避免 UI 误报。
+func all_benedictions_owned() -> bool:
+	var ids := ShopItems.benediction_ids()
+	if ids.is_empty():
+		return false
+	for benediction_id in ids:
+		if not owned_benedictions.has(benediction_id):
+			return false
+	return true
+
+
 ## 授予一个赐福：开局前、空 ID、重复授予或本局已结束时拒绝；
 ## 接受时恰好发出一次 changed。
 func grant_benediction(benediction_id: String) -> bool:
@@ -474,28 +485,6 @@ func current_shop_purify_price() -> int:
 	return purify_price(purify_count)
 
 
-## 当前净化价格的语义别名，供 UI/调用方按服务名读取。
-func shop_purify_price() -> int:
-	return current_shop_purify_price()
-
-
-## 本店刷新服务价格；刷新属于服务槽位，不受商品折扣影响。
-func shop_refresh_cost() -> int:
-	return ShopRules.refresh_cost()
-
-
-func has_negative_marks() -> bool:
-	return not negative_marks.is_empty()
-
-
-func can_shop_purify() -> bool:
-	return shop_can_purify()
-
-
-func can_shop_refresh() -> bool:
-	return shop_can_refresh()
-
-
 ## 商店折扣叠加后的最终价格乘数，钳制在 EconomyRules.discount_floor()..1。
 func shop_discount_multiplier() -> float:
 	return ShopInventory.discount_multiplier(owned_benedictions)
@@ -525,6 +514,37 @@ func shop_can_refresh() -> bool:
 	)
 
 
+## 货架槽位是否可购买。UI 与结算共用同一准入规则，且本方法不改动货架。
+##
+## slot 可以是槽位下标或 item_id；已售、余额不足、即时回血满血、赐福重复持有或
+## 条目结构损坏时返回 false。
+func can_buy_shop_slot(slot: Variant = 0) -> bool:
+	if not _shop_action_allowed():
+		return false
+	var slots := shop_slots()
+	var slot_index := _resolve_shop_slot_index(slots, slot)
+	if slot_index < 0 or slot_index >= slots.size():
+		return false
+	var entry: Variant = slots[slot_index]
+	if not entry is Dictionary or bool((entry as Dictionary).get("sold", false)):
+		return false
+	var price := int((entry as Dictionary).get("price", 0))
+	if price <= 0 or currency < price:
+		return false
+	match str((entry as Dictionary).get("category", "")):
+		ShopInventory.CATEGORY_CONTRACT:
+			var contract: Variant = (entry as Dictionary).get("contract")
+			return contract is Dictionary \
+					and (contract as Dictionary).get("mark") is Dictionary
+		ShopInventory.CATEGORY_SUPPLEMENT:
+			var item: Variant = (entry as Dictionary).get("item")
+			return item is Dictionary and _supplement_applicable(item as Dictionary)
+		ShopInventory.CATEGORY_BENEDICTION:
+			var item_id := str((entry as Dictionary).get("item_id", ""))
+			return not item_id.is_empty() and not owned_benedictions.has(item_id)
+	return false
+
+
 ## 购买货架槽位：slot 可以是槽位下标，也可以是条目的 item_id。
 ##
 ## 扣费、应用效果、标记已售，但保持店内驻留；只有 commit_node_leave() 才结算。
@@ -537,34 +557,21 @@ func commit_shop_purchase(slot: Variant = 0) -> bool:
 	var slot_index := _resolve_shop_slot_index(slots, slot)
 	if slot_index < 0 or slot_index >= slots.size():
 		return false
-	var entry: Variant = slots[slot_index]
-	if not entry is Dictionary or bool((entry as Dictionary).get("sold", false)):
+	if not can_buy_shop_slot(slot_index):
 		return false
-	var price := int((entry as Dictionary).get("price", 0))
-	if price <= 0 or currency < price:
-		return false
-	var category := str((entry as Dictionary).get("category", ""))
+	var entry: Dictionary = slots[slot_index]
+	var price := int(entry.get("price", 0))
+	var category := str(entry.get("category", ""))
 	var old_max := effective_max_health()
 	match category:
 		ShopInventory.CATEGORY_CONTRACT:
-			var contract: Variant = (entry as Dictionary).get("contract")
-			if not contract is Dictionary \
-					or not (contract as Dictionary).get("mark") is Dictionary:
-				return false
-			_apply_contract_marks(contract)
+			_apply_contract_marks(entry.get("contract"))
 		ShopInventory.CATEGORY_SUPPLEMENT:
-			var item: Variant = (entry as Dictionary).get("item")
-			if not item is Dictionary or not _apply_supplement(item as Dictionary):
-				return false
+			_apply_supplement(entry.get("item"))
 		ShopInventory.CATEGORY_BENEDICTION:
-			var item_id := str((entry as Dictionary).get("item_id", ""))
-			if item_id.is_empty() or owned_benedictions.has(item_id):
-				return false
-			owned_benedictions.append(item_id)
-		_:
-			return false
+			owned_benedictions.append(str(entry.get("item_id", "")))
 	currency -= price
-	(entry as Dictionary)["sold"] = true
+	entry["sold"] = true
 	_apply_max_health_delta(old_max)
 	if category == ShopInventory.CATEGORY_BENEDICTION:
 		_reprice_shop_slots()
@@ -715,32 +722,34 @@ func _apply_contract_marks(contract: Dictionary) -> void:
 
 ## 购买补给物：即时回血直接结算；临时增益写入 active_supplements 并带生命周期。
 func _apply_supplement(item: Dictionary) -> bool:
+	if not _supplement_applicable(item):
+		return false
+	var effect: Dictionary = item.get("effect")
+	var effect_type := str(effect.get("type", ""))
+	if effect_type == "heal":
+		health = mini(effective_max_health(), health + int(round(float(effect.get("amount", 0.0)))))
+		return true
+	active_supplements.append({
+		"id": str(item.get("id", "")),
+		"effect": effect_type,
+		"amount": float(effect.get("amount", 0.0)),
+		"scope": str(effect.get("scope", "")),
+	})
+	return true
+
+
+## 补给物是否可在当前状态购买/应用；与购买准入共用，避免 UI 与结算规则漂移。
+func _supplement_applicable(item: Dictionary) -> bool:
 	var effect: Variant = item.get("effect")
-	if not effect is Dictionary:
+	if not effect is Dictionary or str(item.get("id", "")).is_empty():
 		return false
 	var effect_type := str((effect as Dictionary).get("type", ""))
 	var amount := float((effect as Dictionary).get("amount", 0.0))
-	var item_id := str(item.get("id", ""))
-	if item_id.is_empty():
-		return false
-	match effect_type:
-		"heal":
-			var max_health := effective_max_health()
-			if health >= max_health or amount <= 0.0:
-				return false
-			health = mini(max_health, health + int(round(amount)))
-			return true
-		"next_attack_damage", "next_crit_chance", "floor_damage_reduction":
-			var scope := str((effect as Dictionary).get("scope", ""))
-			if not ["next_battle", "current_floor"].has(scope) or amount <= 0.0:
-				return false
-			active_supplements.append({
-				"id": item_id,
-				"effect": effect_type,
-				"amount": amount,
-				"scope": scope,
-			})
-			return true
+	if effect_type == "heal":
+		return amount > 0.0 and health < effective_max_health()
+	if ["next_attack_damage", "next_crit_chance", "floor_damage_reduction"].has(effect_type):
+		var scope := str((effect as Dictionary).get("scope", ""))
+		return amount > 0.0 and ["next_battle", "current_floor"].has(scope)
 	return false
 
 

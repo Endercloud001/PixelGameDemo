@@ -60,6 +60,21 @@ func _negative(id: String = "jump_velocity_down", amount: float = -0.04) -> Dict
 	}
 
 
+func test_can_buy_shop_slot_shares_the_purchase_admission_rules() -> void:
+	var state := _state_at_shop()
+	assert_bool(state.can_buy_shop_slot(0)).is_true()
+	assert_bool(state.commit_shop_purchase(0)).is_true()
+	assert_bool(state.can_buy_shop_slot(0)).is_false()
+	assert_bool(state.can_buy_shop_slot("missing_item")).is_false()
+
+	var broke := _state_at_shop(0)
+	assert_bool(broke.can_buy_shop_slot(0)).is_false()
+
+	var full := _shop_with_supplement("heal")
+	var heal_index := _find_slot(full, "supplement", "heal")
+	assert_bool(full.can_buy_shop_slot(heal_index)).is_false()
+
+
 func test_shop_generation_is_deterministic_and_has_three_plus_two_plus_one_slots() -> void:
 	var first := _state_at_shop()
 	var second := _state_at_shop()
@@ -306,6 +321,29 @@ func test_refresh_never_offers_owned_benedictions() -> void:
 	var slot: Variant = state.shop_slots()[5]
 	assert_bool(slot is Dictionary).is_true()
 	assert_bool(owned.has(str((slot as Dictionary).get("item_id", "")))).is_false()
+
+
+func test_item_prices_are_drawn_from_each_items_own_range() -> void:
+	for run_seed in range(0, 20):
+		var state := _state_at_shop(500, run_seed)
+		for index in [3, 4, 5]:
+			var slot: Dictionary = state.shop_slots()[index]
+			var item: Dictionary = slot["item"]
+			var base_price := int(slot["base_price"])
+			assert_int(base_price).is_between(
+				int(item["price_min"]), int(item["price_max"])
+			)
+			assert_int(int(slot["price"])).is_equal(base_price)
+
+
+func test_all_benedictions_owned_only_when_the_whole_pool_is_held() -> void:
+	var state := _state_at_shop()
+	var ids := ShopItems.benediction_ids()
+	assert_bool(state.all_benedictions_owned()).is_false()
+	state.owned_benedictions.assign(ids.slice(0, ids.size() - 1))
+	assert_bool(state.all_benedictions_owned()).is_false()
+	state.owned_benedictions.assign(ids)
+	assert_bool(state.all_benedictions_owned()).is_true()
 
 
 func test_contract_sampling_prefers_contracts_that_still_progress() -> void:

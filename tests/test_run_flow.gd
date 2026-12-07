@@ -77,6 +77,26 @@ func _push_click(point: Vector2, pressed: bool) -> void:
 	_run.get_viewport().push_input(event, true)
 
 
+func _push_touch(point: Vector2, pressed: bool, index: int = 0) -> void:
+	var event := InputEventScreenTouch.new()
+	event.index = index
+	event.pressed = pressed
+	event.position = point
+	_run.get_viewport().push_input(event, true)
+
+
+func _click_control(control: Control) -> void:
+	var center := control.get_global_rect().get_center()
+	_push_click(center, true)
+	_push_click(center, false)
+
+
+func _touch_control(control: Control) -> void:
+	var center := control.get_global_rect().get_center()
+	_push_touch(center, true)
+	_push_touch(center, false)
+
+
 func _assert_initial_state(state: RunState) -> void:
 	assert_int(state.seed_value).is_equal(SEED)
 	assert_int(state.floor_index).is_equal(-1)
@@ -306,9 +326,10 @@ func test_event_node_shows_placeholder_and_returns_to_map() -> void:
 	assert_dict(_run.get_run_state().current_position()).is_equal({"floor_index": 0, "node_index": 2})
 
 
-func test_defeat_waits_for_input_then_restarts_with_the_same_seed() -> void:
+func test_defeat_waits_for_explicit_button_then_restarts_with_the_same_seed() -> void:
 	await _enter_and_win(0, 0)
 	assert_bool(_run.choose_contract(0)).is_true()
+	assert_int(_run.get_run_state().currency).is_equal(111)
 	assert_bool(_run.select_node(0, 1)).is_true()
 	var room := _run.get_current_room()
 	room.parameters.edit("stop.heavy_ticks", 1)
@@ -319,18 +340,27 @@ func test_defeat_waits_for_input_then_restarts_with_the_same_seed() -> void:
 	assert_str(_run.get_message_text()).is_equal(RunController.DEFEAT_TEXT)
 	assert_bool(_run.is_awaiting_contract()).is_false()
 
+	var restart_btn := _run.get_node("Message/RestartSameSeedButton") as Control
+	var change_btn := _run.get_node("Message/ChangeSeedButton") as Control
+	assert_bool(restart_btn.visible).is_true()
+	assert_bool(change_btn.visible).is_true()
+
 	var key := InputEventKey.new()
 	key.keycode = KEY_SPACE
 	key.pressed = true
 	await _ticks(4)
-	# 处于重开输入缓冲期内，按键不得立刻触发重开。
-	_run.get_viewport().push_input(key)
+	# 处于重开输入缓冲期内，按钮点击不得立刻触发重开。
+	_click_control(restart_btn)
 	assert_bool(_run.is_awaiting_restart()).is_true()
 	assert_str(_run.get_message_text()).is_equal(RunController.DEFEAT_TEXT)
 
 	await _ticks(RunController.RESTART_GRACE_TICKS)
 	assert_bool(_run.is_awaiting_restart()).is_true()
+	# 任意键不再抢占重开。
 	_run.get_viewport().push_input(key)
+	assert_bool(_run.is_awaiting_restart()).is_true()
+
+	_click_control(restart_btn)
 	assert_bool(_run.is_awaiting_restart()).is_false()
 	assert_that(_run.get_current_room()).is_null()
 	assert_str(_run.get_message_text()).is_empty()
@@ -362,13 +392,16 @@ func test_second_battle_ends_with_summary_merging_same_mark_id_and_restarts() ->
 	assert_str(summary).not_contains("下落重力 -8%")
 	assert_str(summary).contains("移动速度 -5%")
 	assert_str(summary).not_contains("移动速度 -4%")
-	assert_str(summary).contains("按任意键重开")
 
 	await _ticks(RunController.RESTART_GRACE_TICKS)
 	var key := InputEventKey.new()
 	key.keycode = KEY_SPACE
 	key.pressed = true
 	_run.get_viewport().push_input(key)
+	assert_bool(_run.is_awaiting_restart()).is_true()
+
+	var restart_btn := _run.get_node("Message/RestartSameSeedButton") as Control
+	_touch_control(restart_btn)
 	assert_bool(_run.is_awaiting_restart()).is_false()
 	assert_str(_run.get_message_text()).is_empty()
 	assert_bool(_route_view().visible).is_true()
@@ -377,8 +410,83 @@ func test_second_battle_ends_with_summary_merging_same_mark_id_and_restarts() ->
 	assert_int(reset_state.floor_index).is_equal(-1)
 	assert_int(reset_state.node_index).is_equal(-1)
 	assert_int(reset_state.health).is_equal(RunState.INITIAL_HEALTH)
+	assert_int(reset_state.currency).is_equal(RunState.INITIAL_CURRENCY)
 	assert_array(reset_state.selected_marks).is_empty()
 	assert_int(reset_state.reward_index).is_zero()
+	assert_int(reset_state.pity_offset_permille).is_equal(RunState.INITIAL_PITY_OFFSET_PERMILLE)
+
+
+func test_invalid_seed_submission_keeps_current_run_state_and_route_intact() -> void:
+	await _enter_and_win(0, 0)
+	assert_bool(_run.choose_contract(0)).is_true()
+	var state := _run.get_run_state()
+	var expected_snapshot := state.snapshot()
+	var expected_route := _run.get_route().duplicate(true)
+	var submit_btn := _route_view().get_node("SeedSubmit") as Control
+
+	for bad in ["", "-5", "2147483648"]:
+		_route_view().set_seed_text(bad)
+		_click_control(submit_btn)
+		assert_bool(_route_view().visible).is_true()
+		assert_str(_route_view().get_hint_text()).is_not_empty()
+		assert_dict(_run.get_run_state().snapshot()).is_equal(expected_snapshot)
+		assert_array(_run.get_route()).is_equal(expected_route)
+
+	_route_view().set_seed_text("42")
+	_click_control(submit_btn)
+	assert_int(_run.get_run_state().seed_value).is_equal(42)
+	assert_int(_run.get_run_state().currency).is_equal(RunState.INITIAL_CURRENCY)
+	assert_int(_run.get_run_state().floor_index).is_equal(-1)
+	assert_int(_run.get_run_state().node_index).is_equal(-1)
+	assert_array(_run.get_route()).is_equal(RouteGenerator.generate(42))
+
+
+func test_return_to_seed_input_from_defeat_and_summary_allows_changing_seed() -> void:
+	_run.start_run(1)
+	await _enter_and_win(0, 0)
+	assert_bool(_run.choose_contract(0)).is_true()
+	await _enter_and_win(0, 1)
+	assert_bool(_run.choose_contract(0)).is_true()
+	assert_bool(_run.is_awaiting_restart()).is_true()
+
+	await _ticks(RunController.RESTART_GRACE_TICKS)
+	var change_btn := _run.get_node("Message/ChangeSeedButton") as Control
+	_touch_control(change_btn)
+	assert_bool(_run.is_awaiting_restart()).is_false()
+	assert_str(_run.get_message_text()).is_empty()
+	assert_bool(_route_view().visible).is_true()
+	assert_str(_route_view().get_seed_text()).is_equal("1")
+
+	_route_view().set_seed_text("7")
+	_click_control(_route_view().get_node("SeedSubmit") as Control)
+	assert_int(_run.get_run_state().seed_value).is_equal(7)
+	assert_int(_run.get_run_state().currency).is_equal(RunState.INITIAL_CURRENCY)
+	assert_bool(_run.select_node(0, 0)).is_true()
+
+
+func test_restart_clicks_do_not_leak_mouse_or_touch_into_next_battle() -> void:
+	await _enter_and_win(0, 0)
+	assert_bool(_run.choose_contract(0)).is_true()
+	assert_bool(_run.select_node(0, 1)).is_true()
+	var room := _run.get_current_room()
+	room.parameters.edit("stop.heavy_ticks", 1)
+	await get_tree().physics_frame
+	var player := room.get_player()
+	assert_bool(player.take_damage(player.get_health(), room.get_enemy().global_position)).is_true()
+	assert_bool(await _wait_until(_run.is_awaiting_restart)).is_true()
+
+	await _ticks(RunController.RESTART_GRACE_TICKS)
+	var restart_btn := _run.get_node("Message/RestartSameSeedButton") as Control
+	Input.action_press("attack_mouse")
+	_push_click(restart_btn.get_global_rect().get_center(), true)
+	assert_bool(_run.is_awaiting_restart()).is_false()
+	assert_bool(_run.select_node(0, 0)).is_true()
+	var next := _run.get_current_room().get_player()
+	for i in 12:
+		await get_tree().physics_frame
+		assert_bool(next.is_slashing()).is_false()
+	_push_click(restart_btn.get_global_rect().get_center(), false)
+	Input.action_release("attack_mouse")
 
 
 func _assert_label_font(label: Label, expected_font: FontFile, expected_size: int) -> void:
@@ -390,6 +498,8 @@ func _assert_label_font(label: Label, expected_font: FontFile, expected_size: in
 func test_ui_labels_use_pixel_fonts_at_native_sizes() -> void:
 	var route := _route_view()
 	_assert_label_font(route.get_node("Title") as Label, UiFont.FONT_10, UiFont.SIZE_NORMAL)
+	_assert_label_font(route.get_node("SeedLabel") as Label, UiFont.FONT_10, UiFont.SIZE_NORMAL)
+	_assert_label_font(route.get_node("SeedSubmit/Fill/Label") as Label, UiFont.FONT_10, UiFont.SIZE_NORMAL)
 	_assert_label_font(route.get_node("Hint") as Label, UiFont.FONT_10, UiFont.SIZE_NORMAL)
 	_assert_label_font(route.get_node("Nodes/Floor0") as Label, UiFont.FONT_10, UiFont.SIZE_NORMAL)
 	var node_rect := route.get_node_rect(0, 0)
@@ -403,3 +513,5 @@ func test_ui_labels_use_pixel_fonts_at_native_sizes() -> void:
 		_assert_label_font(card.get_node("Fill/" + part) as Label, UiFont.FONT_10, UiFont.SIZE_NORMAL)
 
 	_assert_label_font(_run.get_node("Message/Label") as Label, UiFont.FONT_10, UiFont.SIZE_NORMAL)
+	_assert_label_font(_run.get_node("Message/RestartSameSeedButton/Fill/Label") as Label, UiFont.FONT_10, UiFont.SIZE_NORMAL)
+	_assert_label_font(_run.get_node("Message/ChangeSeedButton/Fill/Label") as Label, UiFont.FONT_10, UiFont.SIZE_NORMAL)

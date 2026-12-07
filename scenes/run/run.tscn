@@ -31,7 +31,55 @@ color = Color(0.07, 0.06, 0.09, 1)
 
 [node name="Label" type="Label" parent="Message"]
 offset_right = 320.0
-offset_bottom = 180.0
+offset_bottom = 136.0
 mouse_filter = 2
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="RestartSameSeedButton" type="ColorRect" parent="Message"]
+visible = false
+offset_left = 48.0
+offset_top = 142.0
+offset_right = 148.0
+offset_bottom = 164.0
+color = Color(0.1, 0.09, 0.13, 1)
+
+[node name="Fill" type="ColorRect" parent="Message/RestartSameSeedButton"]
+offset_left = 1.0
+offset_top = 1.0
+offset_right = 99.0
+offset_bottom = 21.0
+mouse_filter = 2
+color = Color(0.24, 0.48, 0.34, 1)
+
+[node name="Label" type="Label" parent="Message/RestartSameSeedButton/Fill"]
+offset_right = 98.0
+offset_bottom = 20.0
+mouse_filter = 2
+text = "同种子重开"
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="ChangeSeedButton" type="ColorRect" parent="Message"]
+visible = false
+offset_left = 172.0
+offset_top = 142.0
+offset_right = 272.0
+offset_bottom = 164.0
+color = Color(0.1, 0.09, 0.13, 1)
+
+[node name="Fill" type="ColorRect" parent="Message/ChangeSeedButton"]
+offset_left = 1.0
+offset_top = 1.0
+offset_right = 99.0
+offset_bottom = 21.0
+mouse_filter = 2
+color = Color(0.3, 0.42, 0.62, 1)
+
+[node name="Label" type="Label" parent="Message/ChangeSeedButton/Fill"]
+offset_right = 98.0
+offset_bottom = 20.0
+mouse_filter = 2
+text = "返回改种子"
 horizontal_alignment = 1
 vertical_alignment = 1

@@ -9,6 +9,13 @@ extends CanvasLayer
 signal node_selected(floor_index: int, node_index: int)
 ## 点击了不能进入的节点时发出，reason 为 REASON_* 之一，同时在画面底部显示提示。
 signal node_rejected(floor_index: int, node_index: int, reason: String)
+## 提交合法十进制种子（0–2147483647）时发出。
+signal seed_submitted(seed_value: int)
+
+const DEFAULT_SEED := 1
+const MIN_SEED := 0
+const MAX_SEED := 2147483647
+const SEED_ERROR_TEXT := "请输入 0-2147483647 的整数种子"
 
 const REASON_PLACEHOLDER := "placeholder"
 const REASON_UNREACHABLE := "unreachable"
@@ -56,10 +63,18 @@ var _hint_ticks_left := 0
 
 @onready var _container: Control = $Nodes
 @onready var _hint: Label = $Hint
+@onready var _seed_input: LineEdit = $SeedInput
+@onready var _seed_submit: ColorRect = $SeedSubmit
 
 
 func _ready() -> void:
 	UiFont.apply_tree(self)
+	_seed_input.add_theme_font_override("font", UiFont.FONT_10)
+	_seed_input.add_theme_font_size_override("font_size", UiFont.SIZE_NORMAL)
+	_seed_input.text = str(DEFAULT_SEED)
+	_seed_input.text_submitted.connect(_on_seed_text_submitted)
+	_seed_input.gui_input.connect(_on_seed_input_gui_input)
+	_seed_submit.gui_input.connect(_on_seed_submit_input)
 	_hint.visible = false
 	for floor_index in RouteGenerator.FLOOR_COUNT:
 		var floor_label := Label.new()
@@ -73,19 +88,57 @@ func _ready() -> void:
 			_build_node(floor_index, node_index)
 
 
-func show_route(route: Array, current: Dictionary, playable_types: Array) -> void:
+func show_route(
+	route: Array,
+	current: Dictionary,
+	playable_types: Array,
+	allow_selection: bool = true
+) -> void:
 	_route = route
 	_current = {
 		"floor_index": int(current.get("floor_index", -1)),
 		"node_index": int(current.get("node_index", -1)),
 	}
 	_playable_types = playable_types
-	_locked = false
-	_hint.visible = false
-	_hint_ticks_left = 0
+	_locked = not allow_selection
+	_clear_hint()
 	visible = true
 	for key: Vector2i in _nodes:
 		_render_node(key.x, key.y)
+
+
+func set_seed_text(text: String) -> void:
+	_seed_input.text = text
+
+
+func get_seed_text() -> String:
+	return _seed_input.text
+
+
+func submit_seed(raw_text: String) -> bool:
+	var parsed := parse_seed(raw_text)
+	if parsed < 0:
+		_show_hint(SEED_ERROR_TEXT)
+		return false
+	_clear_hint()
+	seed_submitted.emit(parsed)
+	return true
+
+
+static func parse_seed(raw_text: String) -> int:
+	var trimmed := raw_text.strip_edges()
+	if trimmed.is_empty():
+		return -1
+	var value := 0
+	for index in trimmed.length():
+		var code := trimmed.unicode_at(index)
+		if code < 48 or code > 57:
+			return -1
+		var digit := code - 48
+		if value > (MAX_SEED - digit) / 10:
+			return -1
+		value = value * 10 + digit
+	return value
 
 
 func get_node_rect(floor_index: int, node_index: int) -> Control:
@@ -116,10 +169,19 @@ func _reject(floor_index: int, node_index: int, reason := "") -> void:
 		return
 	if reason.is_empty():
 		reason = REASON_PLACEHOLDER if not is_node_playable(floor_index, node_index) else REASON_UNREACHABLE
-	_hint.text = HINT_TEXTS[reason]
+	_show_hint(HINT_TEXTS[reason])
+	node_rejected.emit(floor_index, node_index, reason)
+
+
+func _show_hint(text: String) -> void:
+	_hint.text = text
 	_hint.visible = true
 	_hint_ticks_left = int(HINT_SECONDS * 60.0)
-	node_rejected.emit(floor_index, node_index, reason)
+
+
+func _clear_hint() -> void:
+	_hint.visible = false
+	_hint_ticks_left = 0
 
 
 func _physics_process(_delta: float) -> void:
@@ -222,6 +284,25 @@ func _render_node(floor_index: int, node_index: int) -> void:
 func _on_node_input(event: InputEvent, floor_index: int, node_index: int) -> void:
 	if _is_press(event):
 		select_node(floor_index, node_index)
+		get_viewport().set_input_as_handled()
+
+
+func _on_seed_text_submitted(new_text: String) -> void:
+	if not visible:
+		return
+	submit_seed(new_text)
+
+
+func _on_seed_input_gui_input(event: InputEvent) -> void:
+	if event is InputEventScreenTouch and event.pressed:
+		_seed_input.grab_focus()
+
+
+func _on_seed_submit_input(event: InputEvent) -> void:
+	if not visible:
+		return
+	if _is_press(event):
+		submit_seed(_seed_input.text)
 		get_viewport().set_input_as_handled()
 
 

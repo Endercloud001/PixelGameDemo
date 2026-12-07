@@ -205,3 +205,39 @@ func test_hint_disappears_after_a_short_time() -> void:
 	for i in int(RouteView.HINT_SECONDS * 60.0) + 5:
 		await get_tree().physics_frame
 	assert_bool(_view._hint.visible).is_false()
+
+
+func test_default_seed_is_one_and_valid_decimal_seeds_submit_via_click_and_touch() -> void:
+	_show(-1, -1)
+	var submitted: Array[int] = []
+	_view.seed_submitted.connect(func(value: int) -> void: submitted.append(value))
+	assert_str(_view.get_seed_text()).is_equal("1")
+
+	var submit_btn := _view.get_node("SeedSubmit") as Control
+	assert_object(submit_btn).is_not_null()
+	_click(submit_btn)
+	assert_array(submitted).is_equal([1])
+
+	_view.set_seed_text("0")
+	_touch(submit_btn)
+	assert_array(submitted).is_equal([1, 0])
+
+	_view.set_seed_text("2147483647")
+	_click(submit_btn)
+	assert_array(submitted).is_equal([1, 0, 2147483647])
+	assert_str(_view.get_hint_text()).is_empty()
+
+
+func test_invalid_seed_inputs_show_error_and_do_not_submit() -> void:
+	_show(-1, -1)
+	var submitted: Array[int] = []
+	_view.seed_submitted.connect(func(value: int) -> void: submitted.append(value))
+	var submit_btn := _view.get_node("SeedSubmit") as Control
+	assert_object(submit_btn).is_not_null()
+
+	for bad in ["", "   ", "abc", "-1", "1.5", "2147483648", "999999999999"]:
+		_view.set_seed_text(bad)
+		_click(submit_btn)
+		assert_array(submitted).is_empty()
+		assert_bool(_view.visible).is_true()
+		assert_str(_view.get_hint_text()).is_not_empty()

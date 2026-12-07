@@ -52,7 +52,6 @@ const ENEMY_KINDS: Array[String] = [
 
 const BEHAVIOR_CHASE := "chase"
 const BEHAVIOR_WINDUP := "windup"
-const BEHAVIOR_VOLLEY := "volley"
 const BEHAVIOR_CHARGE := "charge"
 const BEHAVIOR_STUN := "stun"
 
@@ -523,7 +522,11 @@ func _update_chase() -> void:
 
 
 ## 按原型分派行为。追踪虫仍走原有追击，其余原型只替换水平意图与计时。
+##
+## 入口先撤销追击约束：只有真正执行追击移动的分支才重新置位
+## `_moving_toward_target`，否则预警/冲撞/暴露会被停止距离卡在 24 px 外。
 func _update_behavior() -> void:
+	_moving_toward_target = false
 	match _kind:
 		KIND_PLANT:
 			_update_plant_behavior()
@@ -604,65 +607,32 @@ func _fire_projectile_at_target(speed: float, damage: int, size: Vector2) -> voi
 func _update_elite_behavior() -> void:
 	match _behavior_state:
 		BEHAVIOR_WINDUP:
-			velocity.x = 0.0
-			_face_target()
-			_state_ticks -= 1
-			if _state_ticks <= 0:
-				_behavior_state = BEHAVIOR_CHARGE
-				_charge_direction = _facing
-				_state_ticks = ELITE_CHARGE_MAX_TICKS
-				velocity.x = float(_charge_direction) * ELITE_CHARGE_SPEED
+			_advance_charge_windup(ELITE_CHARGE_MAX_TICKS, ELITE_CHARGE_SPEED)
 		BEHAVIOR_CHARGE:
-			velocity.x = float(_charge_direction) * ELITE_CHARGE_SPEED
-			_state_ticks -= 1
-			if _state_ticks <= 0:
-				_enter_stun(ELITE_STUN_TICKS)
+			_advance_charge(ELITE_CHARGE_SPEED, ELITE_STUN_TICKS)
 		BEHAVIOR_STUN:
-			velocity.x = 0.0
-			_state_ticks -= 1
-			if _state_ticks <= 0:
-				_behavior_state = BEHAVIOR_CHASE
-				_action_cooldown = ELITE_CHARGE_COOLDOWN_TICKS
+			_advance_stun(ELITE_CHARGE_COOLDOWN_TICKS)
 		_:
 			_behavior_state = BEHAVIOR_CHASE
 			_update_chase()
 			if _action_cooldown > 0:
 				_action_cooldown -= 1
 			elif _has_target():
-				_behavior_state = BEHAVIOR_WINDUP
-				_state_ticks = ELITE_WINDUP_TICKS
-				velocity.x = 0.0
-				_face_target()
+				_enter_charge_windup(ELITE_WINDUP_TICKS)
 
 
 func _update_boss_behavior() -> void:
 	_update_boss_phase()
 	match _behavior_state:
 		BEHAVIOR_WINDUP:
-			velocity.x = 0.0
-			_face_target()
-			_state_ticks -= 1
-			if _state_ticks <= 0:
-				_behavior_state = BEHAVIOR_CHARGE
-				_charge_direction = _facing
-				_state_ticks = BOSS_CHARGE_MAX_TICKS
-				velocity.x = float(_charge_direction) * BOSS_CHARGE_SPEED
+			_advance_charge_windup(BOSS_CHARGE_MAX_TICKS, BOSS_CHARGE_SPEED)
 		BEHAVIOR_CHARGE:
-			velocity.x = float(_charge_direction) * BOSS_CHARGE_SPEED
-			_state_ticks -= 1
-			if _state_ticks <= 0:
-				_enter_stun(BOSS_STUN_TICKS)
+			_advance_charge(BOSS_CHARGE_SPEED, BOSS_STUN_TICKS)
 		BEHAVIOR_STUN:
-			velocity.x = 0.0
-			_state_ticks -= 1
-			if _state_ticks <= 0:
-				_behavior_state = BEHAVIOR_CHASE
-				_action_cooldown = (
-					BOSS_PHASE2_CHARGE_COOLDOWN_TICKS if _phase_two else BOSS_CHARGE_COOLDOWN_TICKS
-				)
-				_volley_cooldown = (
-					BOSS_PHASE2_VOLLEY_COOLDOWN_TICKS if _phase_two else BOSS_VOLLEY_COOLDOWN_TICKS
-				)
+			_advance_stun(
+				BOSS_PHASE2_CHARGE_COOLDOWN_TICKS if _phase_two else BOSS_CHARGE_COOLDOWN_TICKS,
+				BOSS_PHASE2_VOLLEY_COOLDOWN_TICKS if _phase_two else BOSS_VOLLEY_COOLDOWN_TICKS
+			)
 		_:
 			_update_boss_chase()
 
@@ -671,6 +641,7 @@ func _update_boss_chase() -> void:
 	_behavior_state = BEHAVIOR_CHASE
 	_update_chase()
 	if _volley_windup_ticks > 0:
+		_moving_toward_target = false
 		velocity.x = 0.0
 		_volley_windup_ticks -= 1
 		if _volley_windup_ticks <= 0:
@@ -685,15 +656,60 @@ func _update_boss_chase() -> void:
 		_volley_windup_ticks = (
 			BOSS_PHASE2_VOLLEY_WINDUP_TICKS if _phase_two else BOSS_VOLLEY_WINDUP_TICKS
 		)
+		_moving_toward_target = false
 		velocity.x = 0.0
 		return
 	if _action_cooldown > 0:
 		_action_cooldown -= 1
 	elif _has_target():
-		_behavior_state = BEHAVIOR_WINDUP
-		_state_ticks = BOSS_PHASE2_WINDUP_TICKS if _phase_two else BOSS_WINDUP_TICKS
-		velocity.x = 0.0
-		_face_target()
+		_enter_charge_windup(
+			BOSS_PHASE2_WINDUP_TICKS if _phase_two else BOSS_WINDUP_TICKS
+		)
+
+
+## 精英与 Boss 共用的原地预警入口：清零追击约束并朝向目标。
+func _enter_charge_windup(ticks: int) -> void:
+	_behavior_state = BEHAVIOR_WINDUP
+	_state_ticks = ticks
+	_moving_toward_target = false
+	velocity.x = 0.0
+	_face_target()
+
+
+## 共享的蓄力状态推进；结束后转入冲撞，速度当帧生效。
+func _advance_charge_windup(charge_ticks: int, charge_speed: float) -> void:
+	_moving_toward_target = false
+	velocity.x = 0.0
+	_face_target()
+	_state_ticks -= 1
+	if _state_ticks > 0:
+		return
+	_behavior_state = BEHAVIOR_CHARGE
+	_charge_direction = _facing
+	_state_ticks = charge_ticks
+	velocity.x = float(_charge_direction) * charge_speed
+
+
+## 共享的冲撞状态推进；撞墙由 `_post_behavior_move()` 立即转入暴露窗口。
+func _advance_charge(charge_speed: float, stun_ticks: int) -> void:
+	_moving_toward_target = false
+	velocity.x = float(_charge_direction) * charge_speed
+	_state_ticks -= 1
+	if _state_ticks <= 0:
+		_enter_stun(stun_ticks)
+
+
+## 共享的暴露窗口推进；结束时回到追击并按原型恢复冷却。
+func _advance_stun(charge_cooldown: int, volley_cooldown: int = -1) -> void:
+	_moving_toward_target = false
+	velocity.x = 0.0
+	_state_ticks -= 1
+	if _state_ticks > 0:
+		return
+	_behavior_state = BEHAVIOR_CHASE
+	_action_cooldown = charge_cooldown
+	if volley_cooldown >= 0:
+		_volley_cooldown = volley_cooldown
 
 
 ## 半血阈值只在跨过时发一次信号，并立即收紧下一轮预警与冷却。
@@ -742,6 +758,7 @@ func _enter_stun(ticks: int) -> void:
 	_behavior_state = BEHAVIOR_STUN
 	_state_ticks = ticks
 	_charge_direction = 0
+	_moving_toward_target = false
 	velocity.x = 0.0
 
 

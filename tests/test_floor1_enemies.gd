@@ -372,6 +372,72 @@ func test_chimera_boss_phase_two_shortens_the_next_charge_windup() -> void:
 	assert_int(boss.get_health()).is_equal(45)
 
 
+func test_elite_charge_crosses_stop_distance_and_hits_a_stationary_player() -> void:
+	_arm_wave([Enemy.KIND_ELITE], [560.0], 50, 15)
+	var elite := _room.get_enemy()
+	_player.position = Vector2(300.0, GROUND_Y)
+	_player.velocity = Vector2.ZERO
+	_drive([])
+
+	var saw_chase_before_windup := false
+	var saw_windup := false
+	var saw_charge := false
+	var first_damage := 0
+	var hit_distance := INF
+	for i in 240:
+		await _advance(1)
+		var state := elite.get_behavior_state()
+		if state == Enemy.BEHAVIOR_CHASE and not saw_windup:
+			saw_chase_before_windup = true
+		elif state == Enemy.BEHAVIOR_WINDUP:
+			saw_windup = true
+		elif state == Enemy.BEHAVIOR_CHARGE:
+			saw_charge = true
+		if _player.get_health() < _player.get_max_health():
+			first_damage = _player.get_max_health() - _player.get_health()
+			hit_distance = absf(elite.global_position.x - _player.global_position.x)
+			break
+
+	assert_bool(saw_chase_before_windup).is_true()
+	assert_bool(saw_windup).is_true()
+	assert_bool(saw_charge).is_true()
+	assert_int(first_damage).is_equal(15)
+	assert_float(hit_distance).is_less(Enemy.DEFAULT_STOP_DISTANCE)
+
+
+func test_chimera_boss_charge_crosses_stop_distance_and_hits_a_stationary_player() -> void:
+	_arm_wave([Enemy.KIND_CHIMERA_BOSS], [560.0], 90, 15)
+	var boss := _room.get_enemy()
+	_player.position = Vector2(60.0, GROUND_Y)
+	_player.velocity = Vector2.ZERO
+	_drive([])
+
+	var saw_chase_before_windup := false
+	var saw_windup := false
+	var saw_charge := false
+	var first_damage := 0
+	var hit_distance := INF
+	for i in 360:
+		await _advance(1)
+		var state := boss.get_behavior_state()
+		if state == Enemy.BEHAVIOR_CHASE and not saw_windup:
+			saw_chase_before_windup = true
+		elif state == Enemy.BEHAVIOR_WINDUP:
+			saw_windup = true
+		elif state == Enemy.BEHAVIOR_CHARGE:
+			saw_charge = true
+		if _player.get_health() < _player.get_max_health():
+			first_damage = _player.get_max_health() - _player.get_health()
+			hit_distance = absf(boss.global_position.x - _player.global_position.x)
+			break
+
+	assert_bool(saw_chase_before_windup).is_true()
+	assert_bool(saw_windup).is_true()
+	assert_bool(saw_charge).is_true()
+	assert_int(first_damage).is_equal(15)
+	assert_float(hit_distance).is_less(Enemy.DEFAULT_STOP_DISTANCE)
+
+
 func test_chimera_boss_contact_deals_fifteen_and_stays_targetable() -> void:
 	_arm_wave([Enemy.KIND_CHIMERA_BOSS], [300.0], 90, 15)
 	var boss := _room.get_enemy()

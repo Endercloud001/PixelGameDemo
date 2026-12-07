@@ -84,6 +84,9 @@ static func validate(data: Variant) -> Array[String]:
 		return errors
 	errors.append_array(DataValidator.validate_unique_ids(entries, "events"))
 	var rates := _shop_rates()
+	if not is_finite(float(rates["hp"])):
+		errors.append("cannot value HP: shop has no heal supplement")
+		return errors
 	for index in entries.size():
 		if entries[index] is Dictionary:
 			errors.append_array(_validate_event(
@@ -171,8 +174,8 @@ static func _validate_outcome(
 		return errors
 	if is_free and (result.has("remove_negative") or result.has("upgrade_positive")):
 		errors.append("%s requires a held mark and cannot guarantee free access" % where)
-	var gold := int(result.get("currency", 0))
-	var reward := float(gold) + int(result.get("heal", 0)) * float(rates["hp"])
+	var currency := int(result.get("currency", 0))
+	var reward := float(currency) + int(result.get("heal", 0)) * float(rates["hp"])
 	if result.has("add_positive"):
 		reward += float(rates["positive"])
 	if result.has("upgrade_positive"):
@@ -181,31 +184,31 @@ static func _validate_outcome(
 		reward += float(rates["negative"])
 	if reward > MAX_REWARD:
 		errors.append("%s reward exceeds 40 G" % where)
-	if gold > 0:
-		errors.append_array(_validate_exchange(gold, cost, result, where, rates))
+	if currency > 0:
+		errors.append_array(_validate_exchange(currency, cost, result, where, rates))
 	return errors
 
 
 static func _validate_exchange(
-	gold: int, cost: Dictionary, result: Dictionary, where: String, rates: Dictionary
+	currency: int, cost: Dictionary, result: Dictionary, where: String, rates: Dictionary
 ) -> Array[String]:
 	var errors: Array[String] = []
 	# 有效最大生命最低为 1。按最少实际扣血校验比例交易，不能靠满血估算防套利。
 	var min_hp := int(cost.get("hp", 0)) + ceili(float(cost.get("hp_ratio", 0.0)))
 	# 只把实际留在玩家身上的净代价用于校验。
 	var net_hp := min_hp - int(result.get("heal", 0))
-	if min_hp > 0 and gold >= net_hp * float(rates["hp"]):
+	if min_hp > 0 and currency >= net_hp * float(rates["hp"]):
 		errors.append("%s HP exchange must pay less than shop rate" % where)
 	if cost.has("remove_positive"):
 		var restored := false
 		for field: String in ["add_positive", "upgrade_positive"]:
 			if result.has(field):
 				restored = restored or contract(result[field])["mark"]["id"] == cost["remove_positive"]
-		if restored or gold >= rates["positive"]:
+		if restored or currency >= rates["positive"]:
 			errors.append("%s positive mark exchange must pay less than shop rate" % where)
 	if cost.has("add_negative"):
 		var negative_id: String = contract(cost["add_negative"])["negative_mark"]["id"]
-		if result.get("remove_negative") == negative_id or gold >= rates["negative"]:
+		if result.get("remove_negative") == negative_id or currency >= rates["negative"]:
 			errors.append("%s negative mark exchange must pay less than shop rate" % where)
 	return errors
 
@@ -219,7 +222,7 @@ static func _shop_rates() -> Dictionary:
 			var price := maxi(ShopRules.supplement_price_min(), int(item["price_min"]))
 			hp = minf(hp, ShopInventory.discounted_price(price, discount) / float(effect["amount"]))
 	return {
-		"hp": hp if is_finite(hp) else 0.0,
+		"hp": hp,
 		"positive": ShopInventory.discounted_price(ShopRules.contract_price_min(), discount),
 		"negative": ShopRules.purify_base(),
 	}

@@ -1,5 +1,13 @@
 extends GdUnitTestSuite
 
+const SHOP_ITEMS_WITHOUT_HEAL := "user://test_event_shop_items_without_heal.json"
+
+
+func after_test() -> void:
+	if FileAccess.file_exists(SHOP_ITEMS_WITHOUT_HEAL):
+		ShopItems.reload_items()
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(SHOP_ITEMS_WITHOUT_HEAL))
+
 
 func _data() -> Dictionary:
 	return JSON.parse_string(FileAccess.get_file_as_string(EventCatalog.PATH))
@@ -24,6 +32,22 @@ func test_catalog_loads_twelve_distinct_events_spanning_three_floors() -> void:
 		assert_int(int(event["floor_max"])).is_equal(3)
 		assert_bool(event["once_per_run"]).is_true()
 	assert_str(_errors(_data())).is_empty()
+
+
+func test_rejects_event_catalog_when_shop_has_no_healing_supplement() -> void:
+	var shop := ShopItems.load_items()
+	var supplements: Array = shop["supplements"]
+	shop["supplements"] = supplements.filter(
+		func(item: Dictionary) -> bool: return item["effect"]["type"] != "heal"
+	)
+	var file := FileAccess.open(SHOP_ITEMS_WITHOUT_HEAL, FileAccess.WRITE)
+	assert_that(file).is_not_null()
+	file.store_string(JSON.stringify(shop))
+	file.close()
+	assert_dict(ShopItems.reload_items(SHOP_ITEMS_WITHOUT_HEAL)).is_not_empty()
+
+	assert_str(_errors(_data())).contains("no heal supplement")
+	assert_array(EventCatalog.load_catalog()).is_empty()
 
 
 func test_rejects_short_pool_duplicate_id_blank_text_and_invalid_floor_metadata() -> void:

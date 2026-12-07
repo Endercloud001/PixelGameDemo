@@ -66,7 +66,7 @@ func show_event(state: RunState) -> void:
 	var pending_index := state.event_lethal_choice_index()
 	if pending_index >= 0:
 		show_lethal_confirmation(pending_index)
-	elif state.current_event_state.has("result"):
+	elif state.has_event_result():
 		show_result()
 
 
@@ -88,12 +88,12 @@ func show_choices() -> void:
 
 
 func show_result() -> void:
-	var receipt: Dictionary = _state.current_event_state["result"]
+	var receipt := _state.event_receipt()
 	var gains: Dictionary = receipt["result"]
 	var costs: Dictionary = receipt["cost"]
 	var lines := PackedStringArray()
 	if receipt["currency_spent"] > 0 or gains.has("currency"):
-		lines.append("支出 %d G，获得 %d G" % [receipt["currency_spent"], receipt["currency_granted"]])
+		lines.append("货币支出 %d，获得 %d" % [receipt["currency_spent"], receipt["currency_granted"]])
 	if receipt["income_capped"]:
 		lines.append("已达事件收入上限")
 	if receipt["health_delta"] != 0:

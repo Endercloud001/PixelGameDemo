@@ -219,7 +219,7 @@ func submit_event_choice(index: int) -> bool:
 			_event_view.show_lethal_confirmation(index)
 		RunState.EventChoiceStatus.SETTLED:
 			var choice: Dictionary = _run_state.event_choices()[index]
-			if choice["is_free"] and _run_state.current_event_state["result"]["result"].is_empty():
+			if choice["is_free"] and not _run_state.event_result_has_effects():
 				_finish_event()
 			else:
 				_event_view.show_result()
@@ -243,7 +243,7 @@ func confirm_event_lethal() -> bool:
 
 
 func leave_event_result() -> bool:
-	if not _awaiting_event or not _run_state.current_event_state.has("result"):
+	if not _awaiting_event or not _run_state.has_event_result():
 		return false
 	_finish_event()
 	return true

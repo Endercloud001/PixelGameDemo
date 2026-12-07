@@ -482,6 +482,21 @@ func event_choices() -> Array:
 	return current_event().get("choices", [])
 
 
+func has_event_result() -> bool:
+	return current_event_state.has("result")
+
+
+func event_receipt() -> Dictionary:
+	var receipt: Dictionary = current_event_state.get("result", {})
+	return receipt.duplicate(true)
+
+
+func event_result_has_effects() -> bool:
+	var receipt: Dictionary = current_event_state.get("result", {})
+	var effects: Dictionary = receipt.get("result", {})
+	return not effects.is_empty()
+
+
 func event_free_choice_index() -> int:
 	var choices := event_choices()
 	for index in choices.size():
@@ -617,16 +632,16 @@ func _settle_event_choice(index: int, choice: Dictionary) -> void:
 	if cost.has("remove_positive"):
 		_remove_event_positive(cost["remove_positive"])
 	if cost.has("add_negative"):
-		_append_event_mark(EventCatalog.contract(cost["add_negative"]), "negative_mark", negative_marks)
+		_append_contract_mark(EventCatalog.contract(cost["add_negative"]), "negative_mark", negative_marks)
 	if result.has("remove_negative"):
 		var negative_index := _event_mark_index(negative_marks, result["remove_negative"])
 		_remove_negative_mark(negative_index)
 	if result.has("add_positive"):
-		_append_event_mark(EventCatalog.contract(result["add_positive"]), "mark", positive_marks)
+		_append_contract_mark(EventCatalog.contract(result["add_positive"]), "mark", positive_marks)
 	if result.has("upgrade_positive"):
 		var contract := EventCatalog.contract(result["upgrade_positive"])
 		_remove_event_positive(contract["mark"]["id"])
-		_append_event_mark(contract, "mark", positive_marks)
+		_append_contract_mark(contract, "mark", positive_marks)
 	_apply_max_health_delta(old_max)
 	health = mini(effective_max_health(), health + int(result.get("heal", 0)))
 
@@ -660,14 +675,6 @@ func _event_mark_index(marks: Array, mark_id: String) -> int:
 		if entry is Dictionary and entry.get("id") == mark_id and (best < 0 or absf(entry["amount"]) > absf(marks[best]["amount"])):
 			best = index
 	return best
-
-
-func _append_event_mark(contract: Dictionary, key: String, marks: Array) -> void:
-	var mark: Dictionary = contract[key]
-	selected_marks.append(mark.duplicate(true))
-	mark["rarity"] = contract["rarity"]
-	mark["source_contract_id"] = contract["id"]
-	marks.append(mark)
 
 
 func _remove_event_positive(mark_id: String) -> void:
@@ -934,26 +941,23 @@ func _reprice_shop_slots() -> void:
 	shop_state["slots"] = slots
 
 
-## 应用契约的正负印记；购买与战斗奖励共用，保证正负追踪一致。
+## 购买和战斗奖励应用整份契约，事件可单独应用其中一枚印记。
 func _apply_contract_marks(contract: Dictionary) -> void:
-	var positive: Variant = contract.get("mark")
-	if not positive is Dictionary:
+	if not contract.get("mark") is Dictionary:
 		return
-	var rarity := str(contract.get("rarity", ""))
-	var source_id := str(contract.get("id", ""))
-	selected_marks.append((positive as Dictionary).duplicate(true))
-	var tracked_positive: Dictionary = (positive as Dictionary).duplicate(true)
-	tracked_positive["rarity"] = rarity
-	tracked_positive["source_contract_id"] = source_id
-	positive_marks.append(tracked_positive)
+	_append_contract_mark(contract, "mark", positive_marks)
+	_append_contract_mark(contract, "negative_mark", negative_marks)
 
-	var negative: Variant = contract.get("negative_mark")
-	if negative is Dictionary:
-		selected_marks.append((negative as Dictionary).duplicate(true))
-		var tracked_negative: Dictionary = (negative as Dictionary).duplicate(true)
-		tracked_negative["rarity"] = rarity
-		tracked_negative["source_contract_id"] = source_id
-		negative_marks.append(tracked_negative)
+
+func _append_contract_mark(contract: Dictionary, key: String, marks: Array) -> void:
+	var mark: Variant = contract.get(key)
+	if not mark is Dictionary:
+		return
+	selected_marks.append(mark.duplicate(true))
+	var tracked: Dictionary = mark.duplicate(true)
+	tracked["rarity"] = str(contract.get("rarity", ""))
+	tracked["source_contract_id"] = str(contract.get("id", ""))
+	marks.append(tracked)
 
 
 ## 购买补给物：即时回血直接结算；临时增益写入 active_supplements 并带生命周期。

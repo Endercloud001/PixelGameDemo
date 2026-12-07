@@ -134,11 +134,11 @@ func _run_smoke() -> void:
 						_fail("choose_contract failed at (%d, %d)" % [f, n])
 						return
 			elif node_type == RouteGenerator.TYPE_SHOP:
-				if _run.get_run_state().currency >= RunState.SHOP_PLACEHOLDER_PRICE:
-					if not _run.submit_node_option_primary():
-						_fail("shop primary purchase failed at (%d, %d)" % [f, n])
+				if _run.get_run_state().can_buy_shop_slot(0):
+					if not _run.submit_shop_purchase(0):
+						_fail("shop slot 0 purchase failed at (%d, %d)" % [f, n])
 						return
-				elif not _run.submit_node_option_leave():
+				if not _run.submit_shop_leave():
 					_fail("shop leave failed at (%d, %d)" % [f, n])
 					return
 			elif node_type == RouteGenerator.TYPE_REST:

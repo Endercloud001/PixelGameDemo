@@ -19,7 +19,7 @@ const COMBAT_CURRENCY_REWARD := 12
 const ELITE_CURRENCY_REWARD := 28
 ## Boss 战斗胜利后一次性发放的局内货币。
 const BOSS_CURRENCY_REWARD := 20
-## 商店占位购买项价格。
+## 阶段 1 商店占位价格；阶段 2 起仅保留常量兼容旧调用，真实价格读取 ShopInventory。
 const SHOP_PLACEHOLDER_PRICE := 25
 ## 休息处恢复最大生命的比例（向上取整）。
 const REST_HEAL_RATIO := 0.3
@@ -32,6 +32,8 @@ const META_CURRENCY_CAP := 12
 const BENEDICTION_DESPERATE_POWER := "benediction_desperate_power"
 const BENEDICTION_REST_ANY := "benediction_rest_any"
 const BENEDICTION_SHOP_DISCOUNT := "benediction_shop_discount"
+const BENEDICTION_BATTLE_BOUNTY := "benediction_battle_bounty"
+const BENEDICTION_OPENING_SURGE := "benediction_opening_surge"
 
 const COMBAT_NODE_TYPES: Array[String] = [
 	RouteGenerator.TYPE_COMBAT,
@@ -64,6 +66,13 @@ var currency: int = INITIAL_CURRENCY
 var last_stand_charges: int = 0
 ## 本局已持有的赐福 ID，按获得顺序追加，单局唯一。
 var owned_benedictions: Array[String] = []
+## 整局累计使用净化的次数；价格 = min(25 + 25 × 次数, 100)。
+var purify_count: int = 0
+## 当前商店货架状态；进店首次生成后持久化，离开后清空。
+var shop_state: Dictionary = {}
+## 已购买、尚未到期的补给物临时效果：
+## {id, effect, amount, scope: "next_battle" | "current_floor"}。
+var active_supplements: Array = []
 ## 已领取的印记字典数组，按领取顺序追加（兼容旧接口；正负印记另见下两列）。
 var selected_marks: Array = []
 ## 显式追踪的正面印记：id、kind、effect、amount、rarity、source_contract_id。
@@ -106,6 +115,9 @@ func reset(run_seed: int) -> void:
 	currency = EconomyRules.start_currency()
 	last_stand_charges = EconomyRules.last_stand_per_floor()
 	owned_benedictions.clear()
+	purify_count = 0
+	shop_state = {}
+	active_supplements = []
 	selected_marks = []
 	positive_marks = []
 	negative_marks = []
@@ -142,6 +154,17 @@ func all_marks() -> Array:
 ## 本局是否已持有指定赐福。
 func has_benediction(benediction_id: String) -> bool:
 	return owned_benedictions.has(benediction_id)
+
+
+## 是否已持有赐福池中的全部赐福；空池按未集齐处理，避免 UI 误报。
+func all_benedictions_owned() -> bool:
+	var ids := ShopItems.benediction_ids()
+	if ids.is_empty():
+		return false
+	for benediction_id in ids:
+		if not owned_benedictions.has(benediction_id):
+			return false
+	return true
 
 
 ## 授予一个赐福：开局前、空 ID、重复授予或本局已结束时拒绝；
@@ -199,10 +222,13 @@ func advance_to(next_floor: int, next_node: int, node_type: String = "") -> bool
 	node_index = next_node
 	if next_floor > previous_floor:
 		last_stand_charges = EconomyRules.last_stand_per_floor()
+		_clear_supplements_with_scope("current_floor")
 	_current_node_type = actual_type
 	_battle_consumed = false
 	_option_consumed = false
 	_node_settled = false
+	if actual_type != RouteGenerator.TYPE_SHOP:
+		shop_state = {}
 	changed.emit()
 	return true
 
@@ -255,8 +281,11 @@ func report_battle_result(
 		last_stand_charges = clampi(
 			remaining_last_stand_charges, 0, EconomyRules.last_stand_per_floor()
 		)
+	# 下场战斗补给物在战斗结算时到期；本层补给物等到跨层才清理。
+	_clear_supplements_with_scope("next_battle")
 	if won:
 		currency += currency_reward_for_node_type(_current_node_type)
+		currency += _benediction_battle_bounty()
 		if _current_node_type == RouteGenerator.TYPE_ELITE:
 			elite_wins += 1
 			_reward_pending = true
@@ -358,24 +387,8 @@ func claim_contract_reward(reward_id: String, contract: Dictionary) -> bool:
 	var positive: Variant = contract.get("mark")
 	if not positive is Dictionary:
 		return false
-	var rarity := str(contract.get("rarity", ""))
-	var source_id := str(contract.get("id", ""))
 	var old_max := effective_max_health()
-
-	selected_marks.append(positive.duplicate(true))
-	var tracked_positive: Dictionary = positive.duplicate(true)
-	tracked_positive["rarity"] = rarity
-	tracked_positive["source_contract_id"] = source_id
-	positive_marks.append(tracked_positive)
-
-	var negative: Variant = contract.get("negative_mark")
-	if negative is Dictionary:
-		selected_marks.append(negative.duplicate(true))
-		var tracked_negative: Dictionary = negative.duplicate(true)
-		tracked_negative["rarity"] = rarity
-		tracked_negative["source_contract_id"] = source_id
-		negative_marks.append(tracked_negative)
-
+	_apply_contract_marks(contract)
 	_apply_max_health_delta(old_max)
 	_finish_reward()
 	return true
@@ -422,6 +435,8 @@ func begin_node_option() -> bool:
 		return false
 	if _run_completed or _run_defeated:
 		return false
+	if _current_node_type == RouteGenerator.TYPE_SHOP and not _ensure_shop_state():
+		return false
 	_node_option_pending = true
 	_option_consumed = true
 	changed.emit()
@@ -439,19 +454,331 @@ static func rest_heal_amount(max_health: int = -1) -> int:
 	return maxi(0, ceili(float(effective_max) * EconomyRules.rest_heal_ratio()))
 
 
-## 提交商店占位购买：仅限商店节点，余额足够时扣费并解除选项阶段锁；余额不足或非选项阶段返回 false。
-func commit_shop_purchase(price: int = SHOP_PLACEHOLDER_PRICE) -> bool:
-	if _current_node_type != RouteGenerator.TYPE_SHOP:
+## 净化价格公式：`min(25 + 25 × 本局已用次数, 100)`，数值全部来自 ShopRules。
+static func purify_price(used_count: int) -> int:
+	return mini(
+		ShopRules.purify_base() + ShopRules.purify_step() * maxi(used_count, 0),
+		ShopRules.purify_cap()
+	)
+
+
+## 当前商店货架槽位；未进店时为空数组。
+func shop_slots() -> Array:
+	var slots: Variant = shop_state.get("slots", [])
+	return slots if slots is Array else []
+
+
+func get_shop_state() -> Dictionary:
+	return shop_state.duplicate(true)
+
+
+func shop_refresh_count() -> int:
+	return int(shop_state.get("shop_refresh_count", 0))
+
+
+func shop_purified_here() -> bool:
+	return bool(shop_state.get("shop_purified_here", false))
+
+
+## 当前本店净化价格（按整局已用次数递增，封顶读取 ShopRules）。
+func current_shop_purify_price() -> int:
+	return purify_price(purify_count)
+
+
+## 商店折扣叠加后的最终价格乘数，钳制在 EconomyRules.discount_floor()..1。
+func shop_discount_multiplier() -> float:
+	return ShopInventory.discount_multiplier(owned_benedictions)
+
+
+## 该契约的正面印记是否已被当前正面印记同级或更高幅度覆盖（UI 显示「数值不变」）。
+func is_contract_value_unchanged(contract: Dictionary) -> bool:
+	return ShopInventory.contract_is_value_unchanged(contract, positive_marks)
+
+
+## 净化按钮是否可用；0 个负面印记、本店已净化或货币不足时为 false。
+func shop_can_purify() -> bool:
+	return (
+		_shop_action_allowed()
+		and not shop_purified_here()
+		and not negative_marks.is_empty()
+		and currency >= current_shop_purify_price()
+	)
+
+
+## 刷新按钮是否可用；本店已刷新、数据表禁用或货币不足时为 false。
+func shop_can_refresh() -> bool:
+	return (
+		_shop_action_allowed()
+		and shop_refresh_count() < ShopRules.refresh_max_per_shop()
+		and currency >= ShopRules.refresh_cost()
+	)
+
+
+## 货架槽位是否可购买。UI 与结算共用同一准入规则，且本方法不改动货架。
+##
+## slot 可以是槽位下标或 item_id；已售、余额不足、即时回血满血、赐福重复持有或
+## 条目结构损坏时返回 false。
+func can_buy_shop_slot(slot: Variant = 0) -> bool:
+	if not _shop_action_allowed():
 		return false
-	if not _node_option_pending or _battle_in_progress or _reward_pending:
+	var slots := shop_slots()
+	var slot_index := _resolve_shop_slot_index(slots, slot)
+	if slot_index < 0 or slot_index >= slots.size():
 		return false
+	var entry: Variant = slots[slot_index]
+	if not entry is Dictionary or bool((entry as Dictionary).get("sold", false)):
+		return false
+	var price := int((entry as Dictionary).get("price", 0))
 	if price <= 0 or currency < price:
 		return false
+	match str((entry as Dictionary).get("category", "")):
+		ShopInventory.CATEGORY_CONTRACT:
+			var contract: Variant = (entry as Dictionary).get("contract")
+			return contract is Dictionary \
+					and (contract as Dictionary).get("mark") is Dictionary
+		ShopInventory.CATEGORY_SUPPLEMENT:
+			var item: Variant = (entry as Dictionary).get("item")
+			return item is Dictionary and _supplement_applicable(item as Dictionary)
+		ShopInventory.CATEGORY_BENEDICTION:
+			var item_id := str((entry as Dictionary).get("item_id", ""))
+			return not item_id.is_empty() and not owned_benedictions.has(item_id)
+	return false
+
+
+## 购买货架槽位：slot 可以是槽位下标，也可以是条目的 item_id。
+##
+## 扣费、应用效果、标记已售，但保持店内驻留；只有 commit_node_leave() 才结算。
+## 重复购买同一槽位、余额不足、满血时购买即时回血或赐福重复持有都会返回 false
+## 且不改动任何字段。
+func commit_shop_purchase(slot: Variant = 0) -> bool:
+	if not _shop_action_allowed() or not _ensure_shop_state():
+		return false
+	var slots := shop_slots()
+	var slot_index := _resolve_shop_slot_index(slots, slot)
+	if slot_index < 0 or slot_index >= slots.size():
+		return false
+	if not can_buy_shop_slot(slot_index):
+		return false
+	var entry: Dictionary = slots[slot_index]
+	var price := int(entry.get("price", 0))
+	var category := str(entry.get("category", ""))
+	var old_max := effective_max_health()
+	match category:
+		ShopInventory.CATEGORY_CONTRACT:
+			_apply_contract_marks(entry.get("contract"))
+		ShopInventory.CATEGORY_SUPPLEMENT:
+			_apply_supplement(entry.get("item"))
+		ShopInventory.CATEGORY_BENEDICTION:
+			owned_benedictions.append(str(entry.get("item_id", "")))
 	currency -= price
-	_node_option_pending = false
-	_node_settled = true
+	entry["sold"] = true
+	_apply_max_health_delta(old_max)
+	if category == ShopInventory.CATEGORY_BENEDICTION:
+		_reprice_shop_slots()
 	changed.emit()
 	return true
+
+
+## 净化第 negative_index 个负面印记：只移除该负面印记，保留原契约正面印记。
+##
+## 价格按整局已用次数递增，每店限 1 次；0 个负面印记时拒绝。
+func commit_shop_purify(negative_index: int = 0) -> bool:
+	if not _shop_action_allowed() or not _ensure_shop_state():
+		return false
+	if shop_purified_here() or ShopRules.purify_max_per_shop() <= 0:
+		return false
+	if negative_index < 0 or negative_index >= negative_marks.size():
+		return false
+	var removed: Variant = negative_marks[negative_index]
+	if not removed is Dictionary:
+		return false
+	var price := current_shop_purify_price()
+	if price <= 0 or currency < price:
+		return false
+	var old_max := effective_max_health()
+	negative_marks.remove_at(negative_index)
+	_remove_selected_mark(removed)
+	currency -= price
+	purify_count += 1
+	shop_state["shop_purified_here"] = true
+	_apply_max_health_delta(old_max)
+	changed.emit()
+	return true
+
+
+## 花 refresh_cost 重抽全部 6 个槽位，排除刷新前本店在售条目 id 与已持有赐福。
+## 刷新后已售状态归零；每店限 1 次，货币不足或重复刷新返回 false 且零改动。
+func commit_shop_refresh() -> bool:
+	if not _shop_action_allowed() or not _ensure_shop_state():
+		return false
+	if shop_refresh_count() >= ShopRules.refresh_max_per_shop():
+		return false
+	var cost := ShopRules.refresh_cost()
+	if cost < 0 or currency < cost:
+		return false
+	var excluded: Array = []
+	for entry: Variant in shop_slots():
+		if entry is Dictionary:
+			var item_id := str((entry as Dictionary).get("item_id", ""))
+			if not item_id.is_empty():
+				excluded.append(item_id)
+	var next_count := shop_refresh_count() + 1
+	var slots := ShopInventory.build_slots(
+		seed_value, floor_index, node_index, next_count,
+		owned_benedictions, positive_marks, excluded
+	)
+	if slots.size() != ShopInventory.SLOT_COUNT:
+		return false
+	currency -= cost
+	shop_state["slots"] = slots
+	shop_state["shop_refresh_count"] = next_count
+	changed.emit()
+	return true
+
+
+func _resolve_shop_slot_index(slots: Array, slot: Variant) -> int:
+	if slot is int or slot is float:
+		return int(slot)
+	if slot is String:
+		for index in slots.size():
+			if slots[index] is Dictionary \
+					and str((slots[index] as Dictionary).get("item_id", "")) == str(slot):
+				return index
+	return -1
+
+
+func _shop_action_allowed() -> bool:
+	if _current_node_type != RouteGenerator.TYPE_SHOP:
+		return false
+	if not _node_option_pending or _battle_in_progress or _reward_pending \
+			or _weapon_reselect_pending:
+		return false
+	return not (_run_completed or _run_defeated)
+
+
+## 首次进店或进入新商店时生成并持久化货架；已有本节点货架时直接复用。
+func _ensure_shop_state() -> bool:
+	if _current_node_type != RouteGenerator.TYPE_SHOP:
+		return false
+	var node_key := "%d:%d" % [floor_index, node_index]
+	var slots: Variant = shop_state.get("slots")
+	var existing_key := str(shop_state.get("node_key", ""))
+	if slots is Array and (slots as Array).size() == ShopInventory.SLOT_COUNT \
+			and (existing_key.is_empty() or existing_key == node_key):
+		shop_state["node_key"] = node_key
+		return true
+	if ShopRules.rules().is_empty() or ShopItems.items().is_empty():
+		push_error("商店数据表未通过校验，无法生成货架")
+		return false
+	var generated := ShopInventory.build_slots(
+		seed_value, floor_index, node_index, 0, owned_benedictions, positive_marks, []
+	)
+	if generated.size() != ShopInventory.SLOT_COUNT:
+		push_error("商店货架生成失败：槽位不足")
+		return false
+	shop_state = {
+		"node_key": node_key,
+		"slots": generated,
+		"shop_refresh_count": 0,
+		"shop_purified_here": false,
+	}
+	return true
+
+
+## 购买折扣赐福后，本店未售商品立即按新折扣重新标价。
+func _reprice_shop_slots() -> void:
+	var discount := shop_discount_multiplier()
+	var slots := shop_slots()
+	for entry: Variant in slots:
+		if entry is Dictionary:
+			var base_price := int((entry as Dictionary).get(
+				"base_price", (entry as Dictionary).get("price", 0)
+			))
+			(entry as Dictionary)["price"] = ShopInventory.discounted_price(base_price, discount)
+	shop_state["slots"] = slots
+
+
+## 应用契约的正负印记；购买与战斗奖励共用，保证正负追踪一致。
+func _apply_contract_marks(contract: Dictionary) -> void:
+	var positive: Variant = contract.get("mark")
+	if not positive is Dictionary:
+		return
+	var rarity := str(contract.get("rarity", ""))
+	var source_id := str(contract.get("id", ""))
+	selected_marks.append((positive as Dictionary).duplicate(true))
+	var tracked_positive: Dictionary = (positive as Dictionary).duplicate(true)
+	tracked_positive["rarity"] = rarity
+	tracked_positive["source_contract_id"] = source_id
+	positive_marks.append(tracked_positive)
+
+	var negative: Variant = contract.get("negative_mark")
+	if negative is Dictionary:
+		selected_marks.append((negative as Dictionary).duplicate(true))
+		var tracked_negative: Dictionary = (negative as Dictionary).duplicate(true)
+		tracked_negative["rarity"] = rarity
+		tracked_negative["source_contract_id"] = source_id
+		negative_marks.append(tracked_negative)
+
+
+## 购买补给物：即时回血直接结算；临时增益写入 active_supplements 并带生命周期。
+func _apply_supplement(item: Dictionary) -> bool:
+	if not _supplement_applicable(item):
+		return false
+	var effect: Dictionary = item.get("effect")
+	var effect_type := str(effect.get("type", ""))
+	if effect_type == "heal":
+		health = mini(effective_max_health(), health + int(round(float(effect.get("amount", 0.0)))))
+		return true
+	active_supplements.append({
+		"id": str(item.get("id", "")),
+		"effect": effect_type,
+		"amount": float(effect.get("amount", 0.0)),
+		"scope": str(effect.get("scope", "")),
+	})
+	return true
+
+
+## 补给物是否可在当前状态购买/应用；与购买准入共用，避免 UI 与结算规则漂移。
+func _supplement_applicable(item: Dictionary) -> bool:
+	var effect: Variant = item.get("effect")
+	if not effect is Dictionary or str(item.get("id", "")).is_empty():
+		return false
+	var effect_type := str((effect as Dictionary).get("type", ""))
+	var amount := float((effect as Dictionary).get("amount", 0.0))
+	if effect_type == "heal":
+		return amount > 0.0 and health < effective_max_health()
+	if ["next_attack_damage", "next_crit_chance", "floor_damage_reduction"].has(effect_type):
+		var scope := str((effect as Dictionary).get("scope", ""))
+		return amount > 0.0 and ["next_battle", "current_floor"].has(scope)
+	return false
+
+
+## 移除 selected_marks 中与已净化负面印记对应的原始条目（按 id + amount 匹配）。
+func _remove_selected_mark(removed: Dictionary) -> void:
+	var target_id := str(removed.get("id", ""))
+	var target_amount := float(removed.get("amount", 0.0))
+	for index in selected_marks.size():
+		var entry: Variant = selected_marks[index]
+		if not entry is Dictionary:
+			continue
+		if str((entry as Dictionary).get("id", "")) != target_id:
+			continue
+		if is_equal_approx(float((entry as Dictionary).get("amount", 0.0)), target_amount):
+			selected_marks.remove_at(index)
+			return
+
+
+func _clear_supplements_with_scope(scope: String) -> void:
+	var kept: Array = []
+	for entry: Variant in active_supplements:
+		if entry is Dictionary and str((entry as Dictionary).get("scope", "")) == scope:
+			continue
+		kept.append(entry)
+	active_supplements = kept
+
+
+func _benediction_battle_bounty() -> int:
+	return maxi(0, roundi(ShopInventory.benediction_total(owned_benedictions, "battle_bounty")))
 
 
 ## 提交休息处恢复：仅限休息处节点，缺血时恢复有效最大生命 30%（向上取整并截断）并解除锁；满血返回 false。
@@ -478,6 +805,9 @@ func commit_node_leave() -> bool:
 		return false
 	_node_option_pending = false
 	_node_settled = true
+	if _current_node_type == RouteGenerator.TYPE_SHOP:
+		# 离开后货架作废；下次进店按新节点与种子重新抽样。
+		shop_state = {}
 	changed.emit()
 	return true
 
@@ -495,6 +825,9 @@ func snapshot() -> Dictionary:
 		"currency": currency,
 		"last_stand_charges": last_stand_charges,
 		"owned_benedictions": owned_benedictions.duplicate(),
+		"purify_count": purify_count,
+		"shop_state": shop_state.duplicate(true),
+		"active_supplements": active_supplements.duplicate(true),
 		"selected_marks": selected_marks.duplicate(true),
 		"positive_marks": positive_marks.duplicate(true),
 		"negative_marks": negative_marks.duplicate(true),
@@ -518,9 +851,9 @@ func snapshot() -> Dictionary:
 func _restore_marks(data: Dictionary) -> void:
 	var positive: Variant = data.get("positive_marks")
 	var negative: Variant = data.get("negative_marks")
-	if positive is Array and negative is Array:
-		positive_marks = positive.duplicate(true)
-		negative_marks = negative.duplicate(true)
+	if positive is Array or negative is Array:
+		positive_marks = (positive as Array).duplicate(true) if positive is Array else []
+		negative_marks = (negative as Array).duplicate(true) if negative is Array else []
 		return
 	positive_marks = []
 	negative_marks = []
@@ -559,6 +892,28 @@ static func from_snapshot(data: Dictionary) -> RunState:
 				continue
 			state.owned_benedictions.append(benediction_id)
 	state.reward_index = int(data.get("reward_index", 0))
+	state.purify_count = maxi(0, int(data.get("purify_count", 0)))
+	var shop: Variant = data.get("shop_state", {})
+	state.shop_state = shop.duplicate(true) if shop is Dictionary else {}
+	var supplements: Variant = data.get("active_supplements", [])
+	state.active_supplements = []
+	if supplements is Array:
+		for entry: Variant in supplements:
+			if not entry is Dictionary:
+				continue
+			var supplement_id := str((entry as Dictionary).get("id", ""))
+			var supplement_effect := str((entry as Dictionary).get("effect", ""))
+			var supplement_scope := str((entry as Dictionary).get("scope", ""))
+			if supplement_id.is_empty() or supplement_effect.is_empty():
+				continue
+			if not ["next_battle", "current_floor"].has(supplement_scope):
+				continue
+			state.active_supplements.append({
+				"id": supplement_id,
+				"effect": supplement_effect,
+				"amount": float((entry as Dictionary).get("amount", 0.0)),
+				"scope": supplement_scope,
+			})
 	state.pity_offset_permille = int(
 		data.get("pity_offset_permille", INITIAL_PITY_OFFSET_PERMILLE)
 	)
@@ -582,6 +937,9 @@ static func from_snapshot(data: Dictionary) -> RunState:
 	state._weapon_reselect_pending = bool(data.get("weapon_reselect_pending", false))
 	state._run_completed = bool(data.get("run_completed", false))
 	state._run_defeated = bool(data.get("run_defeated", false))
+	# 旧快照可能没有 shop_state；进入店内待选阶段时补齐货架，保证重入不会刷货。
+	if state._node_option_pending and state._current_node_type == RouteGenerator.TYPE_SHOP:
+		state._ensure_shop_state()
 	var any_pending := (
 		state._battle_in_progress
 		or state._reward_pending

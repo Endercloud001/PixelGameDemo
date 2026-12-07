@@ -56,16 +56,13 @@ func show_option(node_type: String, state: RunState) -> void:
 
 	match node_type:
 		RouteGenerator.TYPE_SHOP:
-			_title.text = "商店（占位）"
-			_primary_action = ACTION_BUY
-			_primary_enabled = state.currency >= RunState.SHOP_PLACEHOLDER_PRICE
-			_primary_button.visible = true
-			_primary_button.color = ENABLED_BORDER if _primary_enabled else DISABLED_BORDER
-			if not _primary_enabled:
-				_primary_button.modulate = DISABLED_MODULATE
-				_reason.text = "货币不足（需要 %d）" % RunState.SHOP_PLACEHOLDER_PRICE
-				_reason.visible = true
-			_set_button_text(_primary_button, "购买占位补给（%d 货币）" % RunState.SHOP_PLACEHOLDER_PRICE)
+			# 阶段 2 的商店由 ShopView 承载；这里只保留旧接口的安全兜底。
+			_title.text = "商店"
+			_primary_action = ""
+			_primary_enabled = false
+			_primary_button.visible = false
+			_reason.text = "请使用商店货架界面"
+			_reason.visible = true
 			_set_button_text(_leave_button, "离开")
 		RouteGenerator.TYPE_REST:
 			var max_health := state.effective_max_health()

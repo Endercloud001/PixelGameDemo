@@ -1,0 +1,15 @@
+{
+	"version": 1,
+	"contract_price_min": 45,
+	"contract_price_max": 65,
+	"supplement_price_min": 20,
+	"supplement_price_max": 35,
+	"benediction_price_min": 80,
+	"benediction_price_max": 99,
+	"purify_base": 25,
+	"purify_step": 25,
+	"purify_cap": 100,
+	"purify_max_per_shop": 1,
+	"refresh_cost": 15,
+	"refresh_max_per_shop": 1
+}

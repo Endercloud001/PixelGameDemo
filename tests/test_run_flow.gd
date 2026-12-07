@@ -1076,3 +1076,88 @@ func test_defeat_after_shop_spend_shows_unified_summary_and_resets_timings_on_bo
 	assert_float(float(new_seed_timings["non_battle_seconds"])).is_equal(0.0)
 	assert_int(_run.get_run_state().seed_value).is_equal(29)
 	assert_int(_run.get_run_state().currency).is_equal(RunState.INITIAL_CURRENCY)
+
+
+func _walk_deterministic_24_node_run(damage_first_combat: bool) -> Dictionary:
+	var route := _run.get_route().duplicate(true)
+	var offers: Array = []
+	var healed_at_rest := false
+	var took_first_combat_damage := false
+
+	for f in RouteGenerator.FLOOR_COUNT:
+		for n in RouteGenerator.NODES_PER_FLOOR:
+			var node_type: String = RouteGenerator.node_at(route, f, n)["type"]
+			assert_bool(_run.select_node(f, n)).is_true()
+			if node_type in RunController.COMBAT_TYPES:
+				var room := _run.get_current_room()
+				room.parameters.edit("enemy.death_fade_ticks", 2)
+				await get_tree().physics_frame
+				if damage_first_combat and not took_first_combat_damage:
+					var player := room.get_player()
+					assert_bool(player.take_damage(1, room.get_enemy().global_position)).is_true()
+					took_first_combat_damage = true
+					await _ticks(2)
+				_kill_enemy(room)
+				if node_type == RouteGenerator.TYPE_BOSS:
+					if f < RouteGenerator.FLOOR_COUNT - 1:
+						assert_bool(await _wait_until(_run.is_awaiting_weapon_reselect)).is_true()
+						assert_bool(_run.continue_weapon_reselect()).is_true()
+					else:
+						assert_bool(await _wait_until(_run.is_awaiting_restart)).is_true()
+				else:
+					assert_bool(await _wait_until(_run.is_awaiting_contract)).is_true()
+					offers.append(_offered_ids())
+					assert_bool(_run.choose_contract((f + n) % 3)).is_true()
+			elif node_type == RouteGenerator.TYPE_SHOP:
+				if _run.get_run_state().currency >= RunState.SHOP_PLACEHOLDER_PRICE:
+					assert_bool(_run.submit_node_option_primary()).is_true()
+				else:
+					assert_bool(_run.submit_node_option_leave()).is_true()
+			elif node_type == RouteGenerator.TYPE_REST:
+				if _run.get_run_state().health < RunState.INITIAL_HEALTH:
+					var hp_before := _run.get_run_state().health
+					assert_bool(_run.submit_node_option_primary()).is_true()
+					assert_int(_run.get_run_state().health).is_equal(mini(RunState.INITIAL_HEALTH, hp_before + 1))
+					healed_at_rest = true
+				else:
+					assert_bool(_run.submit_node_option_leave()).is_true()
+			else:
+				assert_bool(_run.submit_node_option_leave()).is_true()
+
+	return {
+		"route": route,
+		"offers": offers,
+		"healed_at_rest": healed_at_rest,
+		"currency": _run.get_run_state().currency,
+		"health": _run.get_run_state().health,
+		"m": _run.get_run_state().meta_currency_preview(),
+	}
+
+
+func test_same_seed_full_run_replays_route_variant_and_contracts_and_rest_heals_damaged() -> void:
+	_route_view().set_seed_text("42")
+	_click_control(_route_view().get_node("SeedSubmit") as Control)
+	assert_int(_run.get_run_state().seed_value).is_equal(42)
+
+	var first := await _walk_deterministic_24_node_run(true)
+	assert_bool(first["healed_at_rest"]).is_true()
+	assert_int(first["offers"].size()).is_equal(9)
+	assert_bool(_run.is_awaiting_restart()).is_true()
+	await _ticks(RunController.RESTART_GRACE_TICKS)
+
+	_click_control(_run.get_node("Message/RestartSameSeedButton") as Control)
+	var reset_state := _run.get_run_state()
+	assert_int(reset_state.seed_value).is_equal(42)
+	assert_int(reset_state.currency).is_equal(RunState.INITIAL_CURRENCY)
+	assert_int(reset_state.health).is_equal(RunState.INITIAL_HEALTH)
+	assert_array(reset_state.selected_marks).is_empty()
+	assert_int(reset_state.pity_offset_permille).is_equal(RunState.INITIAL_PITY_OFFSET_PERMILLE)
+	assert_int(reset_state.elite_wins).is_zero()
+	assert_int(reset_state.floors_cleared).is_zero()
+
+	var second := await _walk_deterministic_24_node_run(true)
+	assert_array(second["route"]).is_equal(first["route"])
+	assert_array(second["offers"]).is_equal(first["offers"])
+	assert_int(second["currency"]).is_equal(first["currency"])
+	assert_int(second["health"]).is_equal(first["health"])
+	assert_int(second["m"]).is_equal(first["m"])

@@ -190,7 +190,8 @@ $shellPath = Join-Path $PSHOME $shellName
     "godot_version=$godotVersion",
     "export: '$shellPath' -NoProfile -ExecutionPolicy Bypass -File scripts/export_windows.ps1 -Godot '$godotSource' -OutputRelative '$exportRelative' (cwd=$projectRoot)",
     "normal: '$exePath' --headless --quit-after 60 (cwd=$exportDir)",
-    "smoke:  '$exePath' --headless --fixed-fps 60 res://scenes/demo/attack_hit_demo.tscn (cwd=$exportDir)"
+    "smoke:  '$exePath' --headless --fixed-fps 60 res://scenes/demo/attack_hit_demo.tscn (cwd=$exportDir)",
+    "run_smoke: '$exePath' --headless --fixed-fps 60 res://scenes/demo/run_flow_smoke.tscn (cwd=$exportDir)"
 ) | Set-Content -LiteralPath $commandsLog -Encoding UTF8
 
 # 1) 隔离导出。相对输出路径统一用 /，避免 Godot 在含空格路径下把 \ 当成转义。
@@ -234,6 +235,9 @@ if (-not (Test-Path -LiteralPath $exePath -PathType Leaf)) {
 $exeItem = Get-Item -LiteralPath $exePath
 if ($exeItem.Length -lt 1MB) {
     Fail "导出产物过小：$($exeItem.Length) 字节"
+}
+if ($exeItem.Length -gt 90000000) {
+    Fail "导出产物超出 90 MB 门禁（10^6 字节口径）：$($exeItem.Length) 字节"
 }
 if (-not (Test-Path -LiteralPath $buildInfoPath -PathType Leaf)) {
     Fail "缺少 BUILD_INFO.txt"
@@ -327,6 +331,27 @@ if ($text -notmatch '(?m)^DEMO PASS\s*$') {
     Fail "缺少 DEMO PASS（三次独立命中未全部发生）"
 }
 
+$runSmoke = Invoke-DotNetProcess $exePath @(
+    "--headless", "--fixed-fps", "60", "res://scenes/demo/run_flow_smoke.tscn"
+) $exportDir (Join-Path $evidenceDir "run_flow_smoke.stdout.log") `
+    (Join-Path $evidenceDir "run_flow_smoke.stderr.log") $TimeoutSeconds
+if ($runSmoke.TimedOut) {
+    Fail "真实入口 24 节点烟测超时（> $TimeoutSeconds 秒）"
+}
+if ($runSmoke.ExitCode -ne 0) {
+    Fail "真实入口 24 节点烟测进程退出码 $($runSmoke.ExitCode)（应为 0）"
+}
+$runSmokeText = $runSmoke.StdOut
+if ($runSmokeText -match '(?m)^SMOKE_RUN FAIL') {
+    Fail "真实入口 24 节点烟测失败（见 run_flow_smoke.stdout.log）"
+}
+if ($runSmokeText -notmatch '(?m)^SMOKE_RUN runtime exported=true' -or
+    $runSmokeText -notmatch '(?m)^SMOKE_RUN route_nodes=24\b' -or
+    $runSmokeText -notmatch '(?m)^SMOKE_RUN restart currency=99 health=3\s*$' -or
+    $runSmokeText -notmatch '(?m)^SMOKE_RUN PASS\s*$') {
+    Fail "真实入口 24 节点烟测缺少关键通关/重开证据（见 run_flow_smoke.stdout.log）"
+}
+
 $exeHash = (Get-FileHash -Algorithm SHA256 -LiteralPath $exePath).Hash
 @(
     "P0 Windows export gameplay smoke",
@@ -341,6 +366,7 @@ $exeHash = (Get-FileHash -Algorithm SHA256 -LiteralPath $exePath).Hash
     "export_exit=$exportExit",
     "normal_launch_exit=$($normal.ExitCode)",
     "gameplay_smoke_exit=$($smoke.ExitCode)",
+    "run_flow_smoke_exit=$($runSmoke.ExitCode)",
     "move_delta_x=$moveDelta",
     "melee_hits=$meleeHits",
     "enemy_health=$healthBefore->$healthAfter",
@@ -353,6 +379,6 @@ Write-Host ""
 Write-Host "SMOKE RUN PASS" -ForegroundColor Green
 Write-Host "  exe:      $exePath ($($exeItem.Length) bytes)"
 Write-Host "  evidence: $evidenceDir"
-Write-Host "  exit:     export=$exportExit normal=$($normal.ExitCode) smoke=$($smoke.ExitCode)"
+Write-Host "  exit:     export=$exportExit normal=$($normal.ExitCode) smoke=$($smoke.ExitCode) run_flow_smoke=$($runSmoke.ExitCode)"
 Write-Host "  gameplay: move_delta_x=$moveDelta melee_hits=$meleeHits enemy_health=$healthBefore->$healthAfter"
 exit 0

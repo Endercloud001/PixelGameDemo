@@ -1,8 +1,10 @@
-[gd_scene load_steps=4 format=3]
+[gd_scene load_steps=6 format=3]
 
 [ext_resource type="Script" path="res://scripts/run/run_controller.gd" id="1_run_controller"]
 [ext_resource type="PackedScene" path="res://scenes/ui/route_view.tscn" id="2_route_view"]
 [ext_resource type="PackedScene" path="res://scenes/ui/contract_view.tscn" id="3_contract_view"]
+[ext_resource type="PackedScene" path="res://scenes/ui/node_option_view.tscn" id="4_node_option_view"]
+[ext_resource type="PackedScene" path="res://scenes/ui/weapon_reselect_view.tscn" id="5_weapon_reselect_view"]
 
 [node name="Run" type="Control"]
 layout_mode = 3
@@ -15,6 +17,12 @@ script = ExtResource("1_run_controller")
 [node name="RouteView" parent="." instance=ExtResource("2_route_view")]
 
 [node name="ContractView" parent="." instance=ExtResource("3_contract_view")]
+visible = false
+
+[node name="NodeOptionView" parent="." instance=ExtResource("4_node_option_view")]
+visible = false
+
+[node name="WeaponReselectView" parent="." instance=ExtResource("5_weapon_reselect_view")]
 visible = false
 
 [node name="RoomSlot" type="Node2D" parent="."]
@@ -30,8 +38,70 @@ mouse_filter = 2
 color = Color(0.07, 0.06, 0.09, 1)
 
 [node name="Label" type="Label" parent="Message"]
-offset_right = 320.0
-offset_bottom = 180.0
+offset_left = 8.0
+offset_top = 4.0
+offset_right = 312.0
+offset_bottom = 138.0
 mouse_filter = 2
+horizontal_alignment = 1
+vertical_alignment = 1
+autowrap_mode = 3
+clip_text = true
+
+[node name="RestartSameSeedButton" type="ColorRect" parent="Message"]
+visible = false
+offset_left = 48.0
+offset_top = 142.0
+offset_right = 148.0
+offset_bottom = 164.0
+focus_neighbor_left = NodePath("../ChangeSeedButton")
+focus_neighbor_right = NodePath("../ChangeSeedButton")
+focus_next = NodePath("../ChangeSeedButton")
+focus_previous = NodePath("../ChangeSeedButton")
+focus_mode = 2
+color = Color(0.1, 0.09, 0.13, 1)
+
+[node name="Fill" type="ColorRect" parent="Message/RestartSameSeedButton"]
+offset_left = 1.0
+offset_top = 1.0
+offset_right = 99.0
+offset_bottom = 21.0
+mouse_filter = 2
+color = Color(0.24, 0.48, 0.34, 1)
+
+[node name="Label" type="Label" parent="Message/RestartSameSeedButton/Fill"]
+offset_right = 98.0
+offset_bottom = 20.0
+mouse_filter = 2
+text = "同种子重开"
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="ChangeSeedButton" type="ColorRect" parent="Message"]
+visible = false
+offset_left = 172.0
+offset_top = 142.0
+offset_right = 272.0
+offset_bottom = 164.0
+focus_neighbor_left = NodePath("../RestartSameSeedButton")
+focus_neighbor_right = NodePath("../RestartSameSeedButton")
+focus_next = NodePath("../RestartSameSeedButton")
+focus_previous = NodePath("../RestartSameSeedButton")
+focus_mode = 2
+color = Color(0.1, 0.09, 0.13, 1)
+
+[node name="Fill" type="ColorRect" parent="Message/ChangeSeedButton"]
+offset_left = 1.0
+offset_top = 1.0
+offset_right = 99.0
+offset_bottom = 21.0
+mouse_filter = 2
+color = Color(0.3, 0.42, 0.62, 1)
+
+[node name="Label" type="Label" parent="Message/ChangeSeedButton/Fill"]
+offset_right = 98.0
+offset_bottom = 20.0
+mouse_filter = 2
+text = "返回改种子"
 horizontal_alignment = 1
 vertical_alignment = 1

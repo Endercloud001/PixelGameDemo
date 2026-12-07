@@ -191,3 +191,28 @@ func test_turning_node_mode_off_restores_respawn() -> void:
 	assert_int(_wins).is_zero()
 	assert_int(_births).is_equal(1)
 	assert_that(_room.get_enemy()).is_not_null()
+
+
+func test_editing_enemy_max_health_updates_active_enemy_for_elite_and_boss() -> void:
+	_room.set_node_mode(true)
+	await _probe.ticked
+	var enemy := _room.get_enemy()
+	assert_int(enemy.get_max_health()).is_equal(3)
+	assert_int(enemy.get_health()).is_equal(3)
+
+	_room.parameters.edit("enemy.max_health", 5)
+	assert_int(enemy.get_max_health()).is_equal(5)
+	assert_int(enemy.get_health()).is_equal(5)
+
+	_room.parameters.edit("enemy.max_health", 9)
+	assert_int(enemy.get_max_health()).is_equal(9)
+	assert_int(enemy.get_health()).is_equal(9)
+
+	enemy.take_damage(5, _player.position)
+	assert_int(enemy.get_health()).is_equal(4)
+	assert_int(_wins).is_zero()
+
+	enemy.take_damage(4, _player.position)
+	await _enemies.child_exiting_tree
+	await _probe.ticked
+	assert_int(_wins).is_equal(1)

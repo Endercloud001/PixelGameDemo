@@ -205,3 +205,89 @@ func test_hint_disappears_after_a_short_time() -> void:
 	for i in int(RouteView.HINT_SECONDS * 60.0) + 5:
 		await get_tree().physics_frame
 	assert_bool(_view._hint.visible).is_false()
+
+
+func test_default_seed_is_one_and_valid_decimal_seeds_submit_via_click_and_touch() -> void:
+	_show(-1, -1)
+	var submitted: Array[int] = []
+	_view.seed_submitted.connect(func(value: int) -> void: submitted.append(value))
+	assert_str(_view.get_seed_text()).is_equal("1")
+
+	var submit_btn := _view.get_node("SeedSubmit") as Control
+	assert_object(submit_btn).is_not_null()
+	_click(submit_btn)
+	assert_array(submitted).is_equal([1])
+
+	_view.set_seed_text("0")
+	_touch(submit_btn)
+	assert_array(submitted).is_equal([1, 0])
+
+	_view.set_seed_text("2147483647")
+	_click(submit_btn)
+	assert_array(submitted).is_equal([1, 0, 2147483647])
+	assert_str(_view.get_hint_text()).is_empty()
+
+
+func test_invalid_seed_inputs_show_error_and_do_not_submit() -> void:
+	_show(-1, -1)
+	var submitted: Array[int] = []
+	_view.seed_submitted.connect(func(value: int) -> void: submitted.append(value))
+	var submit_btn := _view.get_node("SeedSubmit") as Control
+	assert_object(submit_btn).is_not_null()
+
+	for bad in ["", "   ", "abc", "-1", "1.5", "2147483648", "999999999999"]:
+		_view.set_seed_text(bad)
+		_click(submit_btn)
+		assert_array(submitted).is_empty()
+		assert_bool(_view.visible).is_true()
+		assert_str(_view.get_hint_text()).is_not_empty()
+
+
+func test_touching_seed_input_repeatedly_after_invalid_submit_reselects_for_editing() -> void:
+	_show(-1, -1)
+	var submitted: Array[int] = []
+	_view.seed_submitted.connect(func(value: int) -> void: submitted.append(value))
+	var seed_input := _view.get_node("SeedInput") as LineEdit
+	assert_object(seed_input).is_not_null()
+
+	_touch(seed_input)
+	assert_bool(seed_input.has_focus()).is_true()
+	assert_str(seed_input.get_selected_text()).is_equal("1")
+
+	seed_input.text = "-1"
+	seed_input.text_submitted.emit("-1")
+	assert_array(submitted).is_empty()
+	assert_str(_view.get_hint_text()).is_not_empty()
+
+	_touch(seed_input)
+	assert_bool(seed_input.has_focus()).is_true()
+	assert_str(seed_input.get_selected_text()).is_equal("-1")
+
+	seed_input.text = "123"
+	seed_input.text_submitted.emit("123")
+	assert_array(submitted).is_equal([123])
+	assert_str(_view.get_hint_text()).is_empty()
+
+
+func test_only_the_next_playable_node_gets_next_highlight() -> void:
+	var all_types := RouteView.TYPE_COLORS.keys()
+	_show(-1, -1, all_types)
+	for f in RouteGenerator.FLOOR_COUNT:
+		for n in RouteGenerator.NODES_PER_FLOOR:
+			var expected := RouteView.NEXT_NODE_COLOR if (f == 0 and n == 0) else RouteView.FRAME_COLOR
+			assert_object((_view.get_node_rect(f, n) as ColorRect).color).is_equal(expected)
+
+	_show(0, 7, all_types)
+	for f in RouteGenerator.FLOOR_COUNT:
+		for n in RouteGenerator.NODES_PER_FLOOR:
+			var expected := RouteView.FRAME_COLOR
+			if f == 0 and n == 7:
+				expected = RouteView.HIGHLIGHT_COLOR
+			elif f == 1 and n == 0:
+				expected = RouteView.NEXT_NODE_COLOR
+			assert_object((_view.get_node_rect(f, n) as ColorRect).color).is_equal(expected)
+
+	_view.show_route(_route, {"floor_index": -1, "node_index": -1}, all_types, false)
+	for f in RouteGenerator.FLOOR_COUNT:
+		for n in RouteGenerator.NODES_PER_FLOOR:
+			assert_object((_view.get_node_rect(f, n) as ColorRect).color).is_equal(RouteView.FRAME_COLOR)

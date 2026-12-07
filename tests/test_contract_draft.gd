@@ -164,10 +164,35 @@ func test_malformed_mark_values_are_rejected() -> void:
 	catalog[2]["mark"]["amount"] = "8%"
 	catalog[3]["negative_mark"]["amount"] = 0
 	var errors := ContractDraft.validate(catalog)
-	assert_bool(_has_error(errors, "contracts[0].mark.kind 非法")).is_true()
-	assert_bool(_has_error(errors, "contracts[1].mark.effect")).is_true()
-	assert_bool(_has_error(errors, "contracts[2].mark.amount")).is_true()
-	assert_bool(_has_error(errors, "contracts[3].negative_mark.amount")).is_true()
+	assert_bool(_has_error(errors, "contracts[0](common_0).mark.kind 非法")).is_true()
+	assert_bool(_has_error(errors, "contracts[1](common_1).mark.effect")).is_true()
+	assert_bool(_has_error(errors, "contracts[2](common_2).mark.amount")).is_true()
+	assert_bool(_has_error(errors, "contracts[3](rare_0).negative_mark.amount")).is_true()
+
+
+func test_unregistered_effect_and_unsafe_amount_are_rejected() -> void:
+	var catalog := _minimal_catalog()
+	catalog[0]["mark"]["effect"] = "player.unknown_stat"
+	catalog[1]["mark"]["amount"] = 1.5
+	catalog[2]["negative_mark"]["amount"] = -1.5
+	var errors := ContractDraft.validate(catalog)
+	assert_bool(_has_error(errors, "contracts[0](common_0).mark.effect 未注册")).is_true()
+	assert_bool(_has_error(
+		errors, "contracts[1](common_1).mark.amount 必须使单条倍率落在"
+	)).is_true()
+	assert_bool(_has_error(
+		errors, "contracts[2](common_2).negative_mark.amount 必须使单条倍率落在"
+	)).is_true()
+
+
+func test_real_catalog_effects_are_all_registered() -> void:
+	var unregistered := []
+	for contract: Dictionary in _real_catalog():
+		for key in ["mark", "negative_mark"]:
+			var mark: Variant = contract.get(key)
+			if mark is Dictionary and not ContractDraft.EFFECTS.has(str(mark.get("effect", ""))):
+				unregistered.append("%s.%s" % [contract["id"], key])
+	assert_array(unregistered).is_empty()
 
 
 func test_mismatched_mark_kinds_in_one_contract_are_rejected() -> void:

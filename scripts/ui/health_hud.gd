@@ -26,7 +26,7 @@ var _health_text := Label.new()
 
 func _ready() -> void:
 	_health_text.name = "HealthCount"
-	_health_text.add_theme_font_size_override("font_size", 10)
+	UiFont.apply(_health_text)
 	_health_text.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	$Lives.add_child(_health_text)
 	_player = get_node_or_null(player_path) as Player

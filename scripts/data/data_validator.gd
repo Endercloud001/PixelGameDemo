@@ -12,11 +12,24 @@ const FLOOR_PRICE_OR_REWARD_PATTERN := \
 ## 允许出现的楼层区间字段；其余含 floor 的价格/奖励字段仍会被拒绝。
 const FLOOR_RANGE_FIELDS: Array[String] = ["floor_min", "floor_max"]
 const MAX_SCAN_DEPTH := 8
+## 单条印记的 `1.0 + amount` 必须仍落在构筑总倍率封顶区间内。
+const MIN_SAFE_MULTIPLIER := 0.0
+const MAX_SAFE_MULTIPLIER := 2.0
 
 
 ## 非空字符串判定：类型正确且去掉空白后不为空。
 static func is_non_empty_string(value: Variant) -> bool:
 	return value is String and not value.strip_edges().is_empty()
+
+
+## 条目报错位置：`contracts[0]`，有非空 id 时扩展为 `contracts[0](move_speed_common)`。
+static func entry_where(entry: Variant, table: String, index: int) -> String:
+	var where := "%s[%d]" % [table, index]
+	if entry is Dictionary:
+		var id: Variant = entry.get("id")
+		if is_non_empty_string(id):
+			where += "(%s)" % str(id)
+	return where
 
 
 ## 检查对象包含全部必填字段，缺失字段按 `where 缺少字段 名称` 报错。
@@ -38,11 +51,11 @@ static func validate_unique_ids(
 	var errors: Array[String] = []
 	var seen := {}
 	for index in entries.size():
-		var where := "%s[%d]" % [table, index]
 		var entry: Variant = entries[index]
 		if not entry is Dictionary:
-			errors.append("%s 不是对象" % where)
+			errors.append("%s[%d] 不是对象" % [table, index])
 			continue
+		var where := entry_where(entry, table, index)
 		var id: Variant = entry.get(id_field)
 		if not is_non_empty_string(id):
 			errors.append("%s 的 %s 必须是非空字符串" % [where, id_field])
@@ -54,8 +67,10 @@ static func validate_unique_ids(
 	return errors
 
 
-## 校验单个印记：必填字段、id/kind/effect/amount 合法性。
-static func validate_mark(mark: Variant, where: String) -> Array[String]:
+## 校验单个印记：必填字段、id/kind/effect/amount 合法性、已注册效果与安全倍率边界。
+static func validate_mark(
+	mark: Variant, where: String, valid_effects: Array = []
+) -> Array[String]:
 	var errors: Array[String] = []
 	if not mark is Dictionary:
 		errors.append("%s 必须是对象" % where)
@@ -63,32 +78,49 @@ static func validate_mark(mark: Variant, where: String) -> Array[String]:
 	errors.append_array(validate_required_fields(mark, ["id", "kind", "effect", "amount"], where))
 	if mark.has("id") and not is_non_empty_string(mark["id"]):
 		errors.append("%s.id 必须是非空字符串" % where)
-	if mark.has("effect") and not is_non_empty_string(mark["effect"]):
-		errors.append("%s.effect 必须是非空字符串" % where)
+	if mark.has("effect"):
+		if not is_non_empty_string(mark["effect"]):
+			errors.append("%s.effect 必须是非空字符串" % where)
+		elif not valid_effects.is_empty() and not valid_effects.has(mark["effect"]):
+			errors.append("%s.effect 未注册：%s" % [where, mark["effect"]])
 	if mark.has("amount"):
 		var amount: Variant = mark["amount"]
 		if not (amount is float or amount is int) or is_zero_approx(float(amount)):
 			errors.append("%s.amount 必须是非零数值" % where)
+		elif not _is_safe_multiplier(float(amount)):
+			errors.append("%s.amount 必须使单条倍率落在 [%s, %s] 内" % [
+				where, str(MIN_SAFE_MULTIPLIER), str(MAX_SAFE_MULTIPLIER)
+			])
 	errors.append_array(validate_no_floor_multipliers(mark, where))
 	return errors
 
 
 ## 校验同一契约的正面/负面印记：kind 必须一致；negative 允许为 null。
 static func validate_mark_pair(
-	mark: Variant, negative_mark: Variant, where: String, valid_kinds: Array
+	mark: Variant,
+	negative_mark: Variant,
+	where: String,
+	valid_kinds: Array,
+	valid_effects: Array = []
 ) -> Array[String]:
 	var errors: Array[String] = []
 	if mark is Dictionary:
 		var mark_kind: Variant = mark.get("kind")
 		if mark.has("kind") and not (mark_kind is String and valid_kinds.has(mark_kind)):
 			errors.append("%s.kind 非法：%s" % [where + ".mark", mark_kind])
-	errors.append_array(validate_mark(mark, where + ".mark"))
+	errors.append_array(validate_mark(mark, where + ".mark", valid_effects))
 	if negative_mark != null:
-		errors.append_array(validate_mark(negative_mark, where + ".negative_mark"))
+		errors.append_array(validate_mark(negative_mark, where + ".negative_mark", valid_effects))
 		if mark is Dictionary and negative_mark is Dictionary \
 				and mark.get("kind") != negative_mark.get("kind"):
 			errors.append("%s 的正负印记 kind 不一致" % where)
 	return errors
+
+
+static func _is_safe_multiplier(amount: float) -> bool:
+	var multiplier := 1.0 + amount
+	return multiplier >= MIN_SAFE_MULTIPLIER - 0.0001 \
+			and multiplier <= MAX_SAFE_MULTIPLIER + 0.0001
 
 
 ## 区间字段必须存在、数值合法且 `min_field <= max_field`。

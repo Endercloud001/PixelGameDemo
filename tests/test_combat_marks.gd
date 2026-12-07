@@ -142,6 +142,9 @@ func test_max_health_mark_increases_current_health_equally_and_updates_the_hud()
 	assert_bool(hud.is_using_text()).is_true()
 	assert_int(hud.get_displayed_max_health()).is_equal(36)
 	assert_str(hud.get_health_text()).is_equal("24 / 36")
+	var health_count := hud.get_node("Lives/HealthCount") as Label
+	assert_object(health_count.get_theme_font("font")).is_same(UiFont.FONT_10)
+	assert_int(health_count.get_theme_font_size("font_size")).is_equal(UiFont.SIZE_NORMAL)
 
 	# 重复应用同一印记不会再叠加一次等量加血。
 	_player.apply_run_marks([_mark("max_health_up", "player.max_health", 0.2, "general")])

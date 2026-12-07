@@ -8,6 +8,7 @@ const TEMP_CATALOG_PATH := "user://test_validator_catalog.json"
 
 
 func after_test() -> void:
+	EconomyRules.reload_rules()
 	for path in [TEMP_ECONOMY_PATH, TEMP_CATALOG_PATH]:
 		if FileAccess.file_exists(path):
 			DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
@@ -41,6 +42,8 @@ func test_real_economy_rules_load_and_match_runtime_constants() -> void:
 	assert_int(int(rules["initial_health"])).is_equal(RunState.INITIAL_HEALTH)
 	assert_int(int(rules["start_currency"])).is_equal(RunState.INITIAL_CURRENCY)
 	assert_int(int(rules["base_attack_damage"])).is_equal(Player.DEFAULT_ATTACK_DAMAGE)
+	assert_int(LongswordSlash.DEFAULT_DAMAGE).is_equal(EconomyRules.base_attack_damage())
+	assert_int(Player.DEFAULT_MAX_HEALTH).is_equal(EconomyRules.initial_health())
 	assert_float(float(rules["rest_heal_ratio"])).is_equal_approx(RunState.REST_HEAL_RATIO, 0.0001)
 	var income: Dictionary = rules["node_income"]
 	assert_int(int(income["combat"])).is_equal(RunState.COMBAT_CURRENCY_REWARD)
@@ -57,6 +60,44 @@ func test_missing_required_economy_fields_are_rejected() -> void:
 		var data := _economy()
 		data.erase(field)
 		assert_bool(_has_error(EconomyRules.validate(data), "缺少字段 " + field)).is_true()
+
+
+func test_economy_version_must_be_integer_one() -> void:
+	var data := _economy()
+	data["version"] = 1.5
+	assert_bool(_has_error(EconomyRules.validate(data), "version 必须是整数 1")).is_true()
+
+	data["version"] = 1.0
+	assert_bool(_has_error(EconomyRules.validate(data), "version")).is_false()
+
+	data["version"] = "1"
+	assert_bool(_has_error(EconomyRules.validate(data), "version 必须是整数 1")).is_true()
+
+
+func test_runtime_consumes_reloaded_economy_rules() -> void:
+	var data := _economy()
+	data["initial_health"] = 42
+	data["start_currency"] = 7
+	data["base_attack_damage"] = 12
+	data["node_income"] = {"combat": 5, "elite": 9, "boss": 3}
+	data["rest_heal_ratio"] = 0.5
+	_write(TEMP_ECONOMY_PATH, JSON.stringify(data))
+	assert_dict(EconomyRules.reload_rules(TEMP_ECONOMY_PATH)).is_not_empty()
+
+	var state := RunState.new(1)
+	assert_int(state.health).is_equal(42)
+	assert_int(state.currency).is_equal(7)
+	assert_int(state.effective_max_health()).is_equal(42)
+	assert_int(RunState.currency_reward_for_node_type(RouteGenerator.TYPE_COMBAT)).is_equal(5)
+	assert_int(RunState.currency_reward_for_node_type(RouteGenerator.TYPE_ELITE)).is_equal(9)
+	assert_int(RunState.currency_reward_for_node_type(RouteGenerator.TYPE_BOSS)).is_equal(3)
+	assert_int(RunState.rest_heal_amount()).is_equal(21)
+
+	var player: Player = auto_free(load("res://scenes/actors/player.tscn").instantiate())
+	add_child(player)
+	assert_int(player.get_max_health()).is_equal(42)
+	assert_int(player.get_attack_damage()).is_equal(12)
+	assert_int(int(player.parameters.read("player.attack_damage"))).is_equal(12)
 
 
 func test_invalid_economy_values_are_rejected() -> void:
@@ -129,6 +170,26 @@ func test_unique_ids_range_weight_and_mark_rules() -> void:
 	assert_bool(_has_error(DataValidator.validate_mark_pair(
 		_mark("sword"), null, "entry", ContractDraft.KINDS
 	), "kind")).is_false()
+
+	assert_str(DataValidator.entry_where({"id": "move_speed_common"}, "contracts", 0))\
+		.is_equal("contracts[0](move_speed_common)")
+	var unknown_effect := _mark()
+	unknown_effect["effect"] = "player.unknown_stat"
+	assert_bool(_has_error(DataValidator.validate_mark(
+		unknown_effect, "entry.mark", ContractDraft.EFFECTS
+	), "effect 未注册")).is_true()
+	assert_bool(_has_error(DataValidator.validate_mark(
+		_mark("general", 1.5), "entry.mark", ContractDraft.EFFECTS
+	), "倍率落在")).is_true()
+	assert_bool(_has_error(DataValidator.validate_mark(
+		_mark("general", -1.5), "entry.mark", ContractDraft.EFFECTS
+	), "倍率落在")).is_true()
+	assert_array(DataValidator.validate_mark(
+		_mark("general", 1.0), "entry.mark", ContractDraft.EFFECTS
+	)).is_empty()
+	assert_array(DataValidator.validate_mark(
+		_mark("general", -1.0), "entry.mark", ContractDraft.EFFECTS
+	)).is_empty()
 
 
 func test_load_economy_returns_empty_for_missing_or_invalid_files() -> void:

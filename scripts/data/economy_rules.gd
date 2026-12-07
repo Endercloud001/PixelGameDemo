@@ -5,6 +5,7 @@ extends RefCounted
 ##
 ## 数据只存绝对数值，不存任何随楼层变化的价格或奖励乘数；加载期由
 ## DataValidator 与本地不变量检查共同守门，失败直接 push_error 并返回空字典。
+## 运行期通过 rules()/typed getters 读取只读缓存；测试可用 reload_rules() 重载。
 
 const PATH := "res://data/economy/economy_rules.json"
 const VERSION := 1
@@ -21,6 +22,18 @@ const REQUIRED_FIELDS: Array[String] = [
 	"discount_floor",
 ]
 const NODE_INCOME_KEYS: Array[String] = ["combat", "elite", "boss"]
+## 数据表缺省或校验失败时的安全回落；与当前 JSON 候选值保持一致。
+const DEFAULTS := {
+	"initial_health": 30,
+	"start_currency": 99,
+	"base_attack_damage": 10,
+	"node_income": {"combat": 12, "elite": 28, "boss": 20},
+	"rest_heal_ratio": 0.3,
+}
+
+static var _cached: Dictionary = {}
+static var _cache_path := PATH
+static var _cache_valid := false
 
 
 ## 读取并严格校验经济规则 JSON；任何错误都 push_error 并返回空字典。
@@ -38,12 +51,63 @@ static func load_rules(path: String = PATH) -> Dictionary:
 	return {} if not errors.is_empty() else data
 
 
+## 运行期只读缓存：首次使用时加载 PATH，之后返回同一份数据。
+static func rules() -> Dictionary:
+	if not _cache_valid:
+		_cached = load_rules(_cache_path)
+		_cache_valid = not _cached.is_empty()
+	return _cached
+
+
+## 重载指定数据表并刷新缓存；测试用临时表验证运行期真实消费后需再调用 reload_rules() 复原。
+static func reload_rules(path: String = PATH) -> Dictionary:
+	_cache_path = path
+	_cache_valid = false
+	_cached = {}
+	return rules()
+
+
+static func initial_health() -> int:
+	return maxi(1, int(_value("initial_health")))
+
+
+static func start_currency() -> int:
+	return maxi(0, int(_value("start_currency")))
+
+
+static func base_attack_damage() -> int:
+	return maxi(1, int(_value("base_attack_damage")))
+
+
+static func rest_heal_ratio() -> float:
+	return clampf(float(_value("rest_heal_ratio")), 0.0, 1.0)
+
+
+## 按节点净收入 key（combat/elite/boss）读取绝对货币奖励。
+static func node_income(key: String) -> int:
+	var income: Variant = rules().get("node_income", DEFAULTS["node_income"])
+	if not income is Dictionary:
+		income = DEFAULTS["node_income"]
+	var defaults: Dictionary = DEFAULTS["node_income"]
+	return maxi(0, int(income.get(key, defaults.get(key, 0))))
+
+
+static func _value(key: String) -> Variant:
+	var table := rules()
+	if table.has(key):
+		return table[key]
+	return DEFAULTS.get(key, 0)
+
+
 ## 纯逻辑校验，不读文件，供加载期与负例单测共用。
 static func validate(data: Dictionary) -> Array[String]:
 	var errors := DataValidator.validate_required_fields(data, REQUIRED_FIELDS, "economy")
 	errors.append_array(DataValidator.validate_no_floor_multipliers(data, "economy"))
-	if data.has("version") and int(data["version"]) != VERSION:
-		errors.append("economy.version 必须是 %d" % VERSION)
+	if data.has("version"):
+		var version: Variant = data["version"]
+		# JSON 数字统一解析为 float：1 与 1.0 等价，1.5 必须拒绝。
+		if not _is_number(version) or not is_equal_approx(float(version), float(VERSION)):
+			errors.append("economy.version 必须是整数 %d" % VERSION)
 	errors.append_array(DataValidator.validate_number(data, "initial_health", "economy", 1.0, false))
 	errors.append_array(DataValidator.validate_number(data, "start_currency", "economy", 0.0))
 	errors.append_array(DataValidator.validate_number(data, "base_attack_damage", "economy", 1.0, false))

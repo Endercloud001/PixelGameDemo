@@ -9,6 +9,21 @@ const DRAW_SIZE := 3
 const MIN_PER_RARITY := DRAW_SIZE
 const RARITIES: Array[String] = ["common", "rare", "epic"]
 const KINDS: Array[String] = ["general", "sword"]
+## 已注册、能在 Player/RoomCombat 中真实结算的契约效果键。
+const EFFECTS: Array[String] = [
+	"player.max_speed",
+	"player.jump_speed",
+	"player.attack_move_speed",
+	"player.fall_gravity",
+	"player.coyote_window_ticks",
+	"player.attack_damage",
+	"player.attack_anticipation_ticks",
+	"player.attack_recovery_ticks",
+	"player.attack_box",
+	"player.crit_chance",
+	"player.invulnerability_ticks",
+	"player.max_health",
+]
 const WEIGHT_TOTAL := 10000
 const INITIAL_OFFSET_PERMILLE := -500
 const RARITY_WEIGHTS_PERMILLE := {"common": 6000, "rare": 3700, "epic": 300}
@@ -42,7 +57,7 @@ static func validate(catalog: Array) -> Array[String]:
 		counts[rarity] = 0
 	for index in catalog.size():
 		var entry: Variant = catalog[index]
-		var where := "contracts[%d]" % index
+		var where := DataValidator.entry_where(entry, "contracts", index)
 		if not entry is Dictionary:
 			continue
 		errors.append_array(DataValidator.validate_required_fields(
@@ -54,7 +69,7 @@ static func validate(catalog: Array) -> Array[String]:
 		elif entry.has("rarity"):
 			errors.append("%s 的稀有度非法：%s" % [where, rarity])
 		errors.append_array(DataValidator.validate_mark_pair(
-			entry.get("mark"), entry.get("negative_mark"), where, KINDS
+			entry.get("mark"), entry.get("negative_mark"), where, KINDS, EFFECTS
 		))
 		errors.append_array(DataValidator.validate_no_floor_multipliers(entry, where))
 	for rarity in RARITIES:

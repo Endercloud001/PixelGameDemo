@@ -220,6 +220,7 @@ var _crit_rng := RandomNumberGenerator.new()
 
 
 func _ready() -> void:
+	_apply_economy_defaults()
 	if _input_source == null:
 		_input_source = DeviceInputSource.new()
 	_refresh_effective_values()
@@ -243,6 +244,12 @@ func _ready() -> void:
 	_health = get_max_health()
 	_update_visual_anchor()
 	_update_slash_visual()
+
+
+## 运行期读取经济规则表的生命/攻击基准，避免脚本常量成为唯一真源。
+func _apply_economy_defaults() -> void:
+	parameters.edit("player.max_health", EconomyRules.initial_health())
+	parameters.edit("player.attack_damage", EconomyRules.base_attack_damage())
 
 
 func set_input_source(source: InputSource) -> void:

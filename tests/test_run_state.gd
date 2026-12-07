@@ -444,6 +444,7 @@ func test_claim_contract_reward_tracks_positive_and_negative_marks_with_source()
 	assert_int(state.negative_marks.size()).is_equal(1)
 	var negative: Dictionary = state.negative_marks[0]
 	assert_str(negative["id"]).is_equal("jump_velocity_down")
+	assert_str(negative["rarity"]).is_equal("rare")
 	assert_str(negative["source_contract_id"]).is_equal("max_health_rare")
 	assert_array(state.selected_marks).is_equal([contract["mark"], contract["negative_mark"]])
 
@@ -483,6 +484,22 @@ func test_same_id_max_health_marks_use_magnitude_override_for_the_cap() -> void:
 	# 同 id 只保留绝对值更大的 +20%，不把 10% 与 20% 相加成 30%。
 	assert_int(state.effective_max_health()).is_equal(36)
 	assert_int(state.health).is_equal(36)
+
+
+func test_max_health_drop_only_clamps_health_and_never_deducts() -> void:
+	var state := RunState.new(11)
+	var mark: Dictionary = _max_health_contract()["mark"].duplicate(true)
+	state.positive_marks = [mark]
+	state.selected_marks = [mark]
+	assert_int(state.effective_max_health()).is_equal(36)
+	state.health = 20
+
+	# 移除上限印记：36 -> 30 只收紧上限，20 点生命不得按差值被扣成 14。
+	state.positive_marks = []
+	state.selected_marks = []
+	assert_int(state.effective_max_health()).is_equal(30)
+	state._apply_max_health_delta(36)
+	assert_int(state.health).is_equal(20)
 
 
 func test_snapshot_round_trip_preserves_positive_and_negative_marks() -> void:

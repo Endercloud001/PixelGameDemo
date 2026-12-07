@@ -93,8 +93,8 @@ func reset(run_seed: int) -> void:
 	_route = RouteGenerator.generate(run_seed)
 	floor_index = -1
 	node_index = -1
-	health = INITIAL_HEALTH
-	currency = INITIAL_CURRENCY
+	health = EconomyRules.initial_health()
+	currency = EconomyRules.start_currency()
 	selected_marks = []
 	positive_marks = []
 	negative_marks = []
@@ -134,7 +134,7 @@ func all_marks() -> Array:
 func effective_max_health() -> int:
 	var merged := RunBuild.merge([], all_marks())
 	var multiplier := float(RunBuild.multipliers(merged).get("player.max_health", 1.0))
-	return maxi(1, roundi(float(INITIAL_HEALTH) * multiplier))
+	return maxi(1, roundi(float(EconomyRules.initial_health()) * multiplier))
 
 
 ## 把游标推进到下一位置，并使用权威种子路线的节点类型作为阶段动作边界。
@@ -176,15 +176,15 @@ func advance_to(next_floor: int, next_node: int, node_type: String = "") -> bool
 	return true
 
 
-## 按战斗节点类型返回胜利后发放的局内货币。
+## 按战斗节点类型返回胜利后发放的局内货币；数值由 EconomyRules.node_income 提供。
 static func currency_reward_for_node_type(node_type: String) -> int:
 	match node_type:
 		RouteGenerator.TYPE_ELITE:
-			return ELITE_CURRENCY_REWARD
+			return EconomyRules.node_income("elite")
 		RouteGenerator.TYPE_BOSS:
-			return BOSS_CURRENCY_REWARD
+			return EconomyRules.node_income("boss")
 		_:
-			return COMBAT_CURRENCY_REWARD
+			return EconomyRules.node_income("combat")
 
 
 ## 标记当前战斗节点的战斗开始。每个战斗节点仅接受一次，直到推进到下一节点或重置一局。
@@ -305,11 +305,7 @@ func claim_reward(reward_id: String, marks: Array) -> bool:
 		if not entry is Dictionary:
 			continue
 		selected_marks.append(entry)
-		var negative := str(entry.get("polarity", "positive")) == "negative"
-		if negative:
-			negative_marks.append(entry)
-		else:
-			positive_marks.append(entry)
+		_track_legacy_mark(entry)
 	_apply_max_health_delta(old_max)
 	_finish_reward()
 	return true
@@ -338,6 +334,7 @@ func claim_contract_reward(reward_id: String, contract: Dictionary) -> bool:
 	if negative is Dictionary:
 		selected_marks.append(negative.duplicate(true))
 		var tracked_negative: Dictionary = negative.duplicate(true)
+		tracked_negative["rarity"] = rarity
 		tracked_negative["source_contract_id"] = source_id
 		negative_marks.append(tracked_negative)
 
@@ -354,15 +351,21 @@ func _finish_reward() -> void:
 	changed.emit()
 
 
-## 最大生命变化时当前生命同步等量增减，并钳制在 [0, 新上限]。
+## 最大生命变化时当前生命同步调整：仅提升时等量增加；降低时只收紧上限。
 func _apply_max_health_delta(old_max: int) -> void:
 	var new_max := effective_max_health()
-	if new_max == old_max:
-		return
-	if health > 0:
-		health = clampi(health + new_max - old_max, 0, new_max)
+	if new_max > old_max and health > 0:
+		health = mini(new_max, health + new_max - old_max)
+	elif new_max < old_max:
+		health = mini(health, new_max)
+
+
+## 旧接口按 polarity 字段归类；默认视为正面印记。
+func _track_legacy_mark(entry: Dictionary) -> void:
+	if str(entry.get("polarity", "positive")) == "negative":
+		negative_marks.append(entry)
 	else:
-		health = 0
+		positive_marks.append(entry)
 
 
 ## 写入任务 2B 算出的新怜悯偏移（单位万分比）。值未变化时不发信号。
@@ -392,9 +395,10 @@ func is_node_option_pending() -> bool:
 	return _node_option_pending
 
 
-## 休息处单次恢复量：最大生命的 30% 向上取整。
-static func rest_heal_amount(max_health: int = INITIAL_HEALTH) -> int:
-	return maxi(0, ceili(float(max_health) * REST_HEAL_RATIO))
+## 休息处单次恢复量：有效最大生命的比例向上取整；比例来自 EconomyRules。
+static func rest_heal_amount(max_health: int = -1) -> int:
+	var effective_max := max_health if max_health >= 0 else EconomyRules.initial_health()
+	return maxi(0, ceili(float(effective_max) * EconomyRules.rest_heal_ratio()))
 
 
 ## 提交商店占位购买：仅限商店节点，余额足够时扣费并解除选项阶段锁；余额不足或非选项阶段返回 false。
@@ -481,12 +485,8 @@ func _restore_marks(data: Dictionary) -> void:
 	positive_marks = []
 	negative_marks = []
 	for entry: Variant in selected_marks:
-		if not entry is Dictionary:
-			continue
-		if str(entry.get("polarity", "positive")) == "negative":
-			negative_marks.append(entry)
-		else:
-			positive_marks.append(entry)
+		if entry is Dictionary:
+			_track_legacy_mark(entry)
 
 
 ## 从 snapshot() 的结果重建一局状态。缺失的字段回落到初始值。
@@ -503,8 +503,8 @@ static func from_snapshot(data: Dictionary) -> RunState:
 		state._current_node_type = str(entry.get("type", RouteGenerator.TYPE_COMBAT))
 	else:
 		state._current_node_type = ""
-	state.health = int(data.get("health", INITIAL_HEALTH))
-	state.currency = int(data.get("currency", INITIAL_CURRENCY))
+	state.health = int(data.get("health", EconomyRules.initial_health()))
+	state.currency = int(data.get("currency", EconomyRules.start_currency()))
 	state.reward_index = int(data.get("reward_index", 0))
 	state.pity_offset_permille = int(
 		data.get("pity_offset_permille", INITIAL_PITY_OFFSET_PERMILLE)

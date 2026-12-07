@@ -66,6 +66,7 @@ var _timing_frozen := false
 
 func _ready() -> void:
 	UiFont.apply_tree(_message)
+	EconomyRules.rules()
 	_catalog = ContractDraft.load_catalog(ContractDraft.CATALOG_PATH)
 	_route_view.node_selected.connect(_on_node_selected)
 	_route_view.seed_submitted.connect(_on_seed_submitted)
@@ -368,7 +369,7 @@ func _is_slice_end() -> bool:
 
 func get_summary_text() -> String:
 	var outcome := VICTORY_TITLE if _run_state.is_run_completed() else DEFEAT_TEXT
-	var marks := RunBuild.merge([], _run_state.selected_marks)
+	var marks := RunBuild.merge([], _run_state.all_marks())
 	var mark_parts: Array[String] = []
 	for mark: Dictionary in marks:
 		mark_parts.append(ContractView.describe_mark(mark))

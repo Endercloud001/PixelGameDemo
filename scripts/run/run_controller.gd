@@ -45,6 +45,7 @@ var _offered: Array = []
 var _awaiting_contract := false
 var _awaiting_node_option := false
 var _awaiting_shop := false
+var _awaiting_event := false
 var _awaiting_weapon_reselect := false
 var _awaiting_restart := false
 var _restart_grace_ticks := 0
@@ -58,6 +59,7 @@ var _timing_frozen := false
 @onready var _contract_view: ContractView = $ContractView
 @onready var _node_option_view: NodeOptionView = $NodeOptionView
 @onready var _shop_view: ShopView = $ShopView
+@onready var _event_view: EventView = $EventView
 @onready var _weapon_reselect_view: WeaponReselectView = $WeaponReselectView
 @onready var _room_slot: Node2D = $RoomSlot
 @onready var _message: CanvasLayer = $Message
@@ -71,6 +73,7 @@ func _ready() -> void:
 	EconomyRules.rules()
 	ShopRules.rules()
 	ShopItems.items()
+	EventCatalog.events()
 	_catalog = ContractDraft.load_catalog(ContractDraft.CATALOG_PATH)
 	_route_view.node_selected.connect(_on_node_selected)
 	_route_view.seed_submitted.connect(_on_seed_submitted)
@@ -80,6 +83,10 @@ func _ready() -> void:
 	_shop_view.purify_requested.connect(_on_shop_purify_requested)
 	_shop_view.refresh_requested.connect(_on_shop_refresh_requested)
 	_shop_view.leave_requested.connect(_on_shop_leave_requested)
+	_event_view.choice_requested.connect(submit_event_choice)
+	_event_view.lethal_confirmed.connect(confirm_event_lethal)
+	_event_view.lethal_cancelled.connect(cancel_event_lethal)
+	_event_view.result_closed.connect(leave_event_result)
 	_weapon_reselect_view.continued.connect(_on_weapon_reselect_continued)
 	_restart_same_seed_button.gui_input.connect(_on_restart_same_seed_input)
 	_change_seed_button.gui_input.connect(_on_change_seed_input)
@@ -97,6 +104,7 @@ func start_run(seed_value: int) -> void:
 	_awaiting_contract = false
 	_awaiting_node_option = false
 	_awaiting_shop = false
+	_awaiting_event = false
 	_awaiting_weapon_reselect = false
 	_awaiting_restart = false
 	_restart_grace_ticks = 0
@@ -107,6 +115,7 @@ func start_run(seed_value: int) -> void:
 	_contract_view.visible = false
 	_node_option_view.visible = false
 	_shop_view.visible = false
+	_event_view.visible = false
 	_weapon_reselect_view.visible = false
 	_message.visible = false
 	_set_restart_buttons_visible(false)
@@ -194,6 +203,63 @@ func get_shop_view() -> ShopView:
 	return _shop_view
 
 
+func is_awaiting_event() -> bool:
+	return _awaiting_event
+
+
+func get_event_view() -> EventView:
+	return _event_view
+
+
+func submit_event_choice(index: int) -> bool:
+	if not _awaiting_event:
+		return false
+	match _run_state.submit_event_choice(index):
+		RunState.EventChoiceStatus.CONFIRM_LETHAL:
+			_event_view.show_lethal_confirmation(index)
+		RunState.EventChoiceStatus.SETTLED:
+			var choice: Dictionary = _run_state.event_choices()[index]
+			if choice["is_free"] and _run_state.current_event_state["result"]["result"].is_empty():
+				_finish_event()
+			else:
+				_event_view.show_result()
+		_:
+			return false
+	return true
+
+
+func cancel_event_lethal() -> bool:
+	if not _awaiting_event or not _run_state.cancel_event_lethal():
+		return false
+	_event_view.show_choices()
+	return true
+
+
+func confirm_event_lethal() -> bool:
+	if not _awaiting_event or not _run_state.confirm_event_lethal():
+		return false
+	_finish_event()
+	return true
+
+
+func leave_event_result() -> bool:
+	if not _awaiting_event or not _run_state.current_event_state.has("result"):
+		return false
+	_finish_event()
+	return true
+
+
+func _finish_event() -> void:
+	_awaiting_event = false
+	_awaiting_node_option = false
+	_event_view.visible = false
+	if _run_state.is_run_defeated():
+		_route_view.arm_input_grace()
+		_show_summary()
+	else:
+		_show_map(true)
+
+
 func is_awaiting_weapon_reselect() -> bool:
 	return _awaiting_weapon_reselect
 
@@ -215,6 +281,10 @@ func submit_node_option_primary() -> bool:
 func submit_node_option_leave() -> bool:
 	if _awaiting_shop:
 		return submit_shop_leave()
+	if _awaiting_event:
+		if leave_event_result():
+			return true
+		return submit_event_choice(_run_state.event_free_choice_index())
 	if not _awaiting_node_option:
 		return false
 	return _node_option_view.submit_leave() and not _awaiting_node_option
@@ -354,6 +424,10 @@ func _enter_node_option(node_type: String) -> void:
 		_shop_view.show_shop(_run_state)
 		return
 	_awaiting_shop = false
+	if node_type == RouteGenerator.TYPE_EVENT:
+		_awaiting_event = true
+		_event_view.show_event(_run_state)
+		return
 	_node_option_view.show_option(node_type, _run_state)
 
 
@@ -391,6 +465,10 @@ func _on_node_option_submitted(action: String) -> void:
 				submit_shop_purchase(0)
 			NodeOptionView.ACTION_LEAVE:
 				submit_shop_leave()
+		return
+	if _awaiting_event:
+		if action == NodeOptionView.ACTION_LEAVE:
+			submit_node_option_leave()
 		return
 	var accepted := false
 	match action:

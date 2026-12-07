@@ -1,0 +1,163 @@
+{
+  "version": 1,
+  "events": [
+    {
+      "id": "blood_scale",
+      "title": "称血",
+      "desc": "小贩先称了空碗，又把刀递给你。",
+      "floor_min": 1,
+      "floor_max": 3,
+      "weight": 2,
+      "once_per_run": true,
+      "choices": [
+        {"id": "sell", "label": "交 12 生命，换 15 货币", "cost": {"hp": 12}, "outcomes": [{"weight": 1, "result": {"currency": 15}}], "lethal_warning": true, "is_free": false},
+        {"id": "buy", "label": "付 8 货币，恢复 7 生命", "cost": {"currency": 8}, "outcomes": [{"weight": 1, "result": {"heal": 7}}], "lethal_warning": false, "is_free": false},
+        {"id": "leave", "label": "免费离开", "cost": {}, "outcomes": [{"weight": 1, "result": {}}], "lethal_warning": false, "is_free": true}
+      ]
+    },
+    {
+      "id": "rain_well",
+      "title": "雨井",
+      "desc": "井口的木牌写着：有雨不打水。",
+      "floor_min": 1,
+      "floor_max": 3,
+      "weight": 2,
+      "once_per_run": true,
+      "choices": [
+        {"id": "drink", "label": "付 10 货币，恢复 10 生命", "cost": {"currency": 10}, "outcomes": [{"weight": 1, "result": {"heal": 10}}], "lethal_warning": false, "is_free": false},
+        {"id": "draw", "label": "交最大生命的三成，试饮", "cost": {"hp_ratio": 0.3}, "outcomes": [{"weight": 1, "result": {"heal": 12}}, {"weight": 1, "result": {"heal": 3}}], "lethal_warning": true, "is_free": false},
+        {"id": "leave", "label": "免费离开", "cost": {}, "outcomes": [{"weight": 1, "result": {}}], "lethal_warning": false, "is_free": true}
+      ]
+    },
+    {
+      "id": "closed_counter",
+      "title": "关门前",
+      "desc": "收银人把今日最后一单写在手背上。",
+      "floor_min": 1,
+      "floor_max": 3,
+      "weight": 2,
+      "once_per_run": true,
+      "choices": [
+        {"id": "take", "label": "接下移速负面印记，得 18 货币", "cost": {"add_negative": "jump_velocity_common"}, "outcomes": [{"weight": 1, "result": {"currency": 18}}], "lethal_warning": false, "is_free": false},
+        {"id": "leave", "label": "免费离开", "cost": {}, "outcomes": [{"weight": 1, "result": {}}], "lethal_warning": false, "is_free": true}
+      ]
+    },
+    {
+      "id": "lost_knife",
+      "title": "失物箱",
+      "desc": "箱里只有一把木刀，刀背刻着旧主人的价钱。",
+      "floor_min": 1,
+      "floor_max": 3,
+      "weight": 2,
+      "once_per_run": true,
+      "choices": [
+        {"id": "claim", "label": "付 24 货币，得攻击正面印记", "cost": {"currency": 24}, "outcomes": [{"weight": 1, "result": {"add_positive": "attack_damage_common"}}], "lethal_warning": false, "is_free": false},
+        {"id": "leave", "label": "免费离开", "cost": {}, "outcomes": [{"weight": 1, "result": {}}], "lethal_warning": false, "is_free": true}
+      ]
+    },
+    {
+      "id": "second_stamp",
+      "title": "重印",
+      "desc": "印记师只肯在旧印上落第二笔。",
+      "floor_min": 1,
+      "floor_max": 3,
+      "weight": 2,
+      "once_per_run": true,
+      "choices": [
+        {"id": "etch", "label": "付 16 货币，强化普通攻击印记", "cost": {"currency": 16}, "outcomes": [{"weight": 1, "result": {"upgrade_positive": "attack_damage_rare"}}], "lethal_warning": false, "is_free": false},
+        {"id": "leave", "label": "免费离开", "cost": {}, "outcomes": [{"weight": 1, "result": {}}], "lethal_warning": false, "is_free": true}
+      ]
+    },
+    {
+      "id": "back_alley",
+      "title": "后门的风",
+      "desc": "门里的人收了钥匙，说门从来没有锁。",
+      "floor_min": 1,
+      "floor_max": 3,
+      "weight": 2,
+      "once_per_run": true,
+      "choices": [
+        {"id": "clean", "label": "付 12 货币，净化移速负面印记", "cost": {"currency": 12}, "outcomes": [{"weight": 1, "result": {"remove_negative": "move_speed_down"}}], "lethal_warning": false, "is_free": false},
+        {"id": "leave", "label": "免费离开", "cost": {}, "outcomes": [{"weight": 1, "result": {}}], "lethal_warning": false, "is_free": true}
+      ]
+    },
+    {
+      "id": "pawn_step",
+      "title": "当铺",
+      "desc": "老板不接鞋，只收穿鞋的人走过的路。",
+      "floor_min": 1,
+      "floor_max": 3,
+      "weight": 2,
+      "once_per_run": true,
+      "choices": [
+        {"id": "pawn", "label": "交移速正面印记，得 24 货币", "cost": {"remove_positive": "move_speed_up"}, "outcomes": [{"weight": 1, "result": {"currency": 24}}], "lethal_warning": false, "is_free": false},
+        {"id": "leave", "label": "免费离开", "cost": {}, "outcomes": [{"weight": 1, "result": {}}], "lethal_warning": false, "is_free": true}
+      ]
+    },
+    {
+      "id": "odd_cup",
+      "title": "两只杯",
+      "desc": "左杯倒扣，右杯也倒扣。桌下还有一只。",
+      "floor_min": 1,
+      "floor_max": 3,
+      "weight": 2,
+      "once_per_run": true,
+      "choices": [
+        {"id": "bet", "label": "付 9 货币，赌 8 或 38 货币", "cost": {"currency": 9}, "outcomes": [{"weight": 2, "result": {"currency": 8}}, {"weight": 1, "result": {"currency": 38}}], "lethal_warning": false, "is_free": false},
+        {"id": "leave", "label": "免费离开", "cost": {}, "outcomes": [{"weight": 1, "result": {}}], "lethal_warning": false, "is_free": true}
+      ]
+    },
+    {
+      "id": "paper_bird",
+      "title": "纸鸟",
+      "desc": "纸鸟飞回原处，嘴里夹着别人的账单。",
+      "floor_min": 1,
+      "floor_max": 3,
+      "weight": 2,
+      "once_per_run": true,
+      "choices": [
+        {"id": "redeem", "label": "付 5 货币，试换货币或生命", "cost": {"currency": 5}, "outcomes": [{"weight": 2, "result": {"currency": 26}}, {"weight": 1, "result": {"heal": 9}}], "lethal_warning": false, "is_free": false},
+        {"id": "leave", "label": "免费离开", "cost": {}, "outcomes": [{"weight": 1, "result": {}}], "lethal_warning": false, "is_free": true}
+      ]
+    },
+    {
+      "id": "night_watch",
+      "title": "夜班",
+      "desc": "守门人要找人替一班。他的影子先下班了。",
+      "floor_min": 1,
+      "floor_max": 3,
+      "weight": 2,
+      "once_per_run": true,
+      "choices": [
+        {"id": "watch", "label": "交 6 生命及 4 货币，得 7 货币", "cost": {"hp": 6, "currency": 4}, "outcomes": [{"weight": 1, "result": {"currency": 7}}], "lethal_warning": true, "is_free": false},
+        {"id": "leave", "label": "免费离开", "cost": {}, "outcomes": [{"weight": 1, "result": {}}], "lethal_warning": false, "is_free": true}
+      ]
+    },
+    {
+      "id": "warm_stone",
+      "title": "热石",
+      "desc": "一块石头在冷饭里放了一夜，还热着。",
+      "floor_min": 1,
+      "floor_max": 3,
+      "weight": 2,
+      "once_per_run": true,
+      "choices": [
+        {"id": "hold", "label": "付 13 货币，恢复 14 生命", "cost": {"currency": 13}, "outcomes": [{"weight": 1, "result": {"heal": 14}}], "lethal_warning": false, "is_free": false},
+        {"id": "leave", "label": "免费离开", "cost": {}, "outcomes": [{"weight": 1, "result": {}}], "lethal_warning": false, "is_free": true}
+      ]
+    },
+    {
+      "id": "empty_drawer",
+      "title": "空抽屉",
+      "desc": "掌柜给空抽屉上了两把锁。",
+      "floor_min": 1,
+      "floor_max": 3,
+      "weight": 2,
+      "once_per_run": true,
+      "choices": [
+        {"id": "open", "label": "付 6 货币，赌 0 或 40 货币", "cost": {"currency": 6}, "outcomes": [{"weight": 1, "result": {}}, {"weight": 1, "result": {"currency": 40}}], "lethal_warning": false, "is_free": false},
+        {"id": "leave", "label": "免费离开", "cost": {}, "outcomes": [{"weight": 1, "result": {}}], "lethal_warning": false, "is_free": true}
+      ]
+    }
+  ]
+}

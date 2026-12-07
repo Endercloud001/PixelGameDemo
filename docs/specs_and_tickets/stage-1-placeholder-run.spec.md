@@ -2,7 +2,7 @@
 
 > **状态**：阶段 1（`#33–#38`）已全部实施并完成双端验收（2026-12-07），工单映射与实测取证见[阶段 1 工单映射](stage-1-placeholder-run.tickets.md)。
 > **来源**：[开发路线图](../plans/game_development_roadmap.md)（§5、§6.1–§6.5、§11）、[阶段 1 访谈记录](../grilling/2026-12-07-stage1-grilling.md)、[术语表](../../GLOSSARY.md)、[经济方案](../research/economy_system_plan.md)、[科技树 v1](../plans/tech_tree_v1.md)、[ADR-0001](../ADRs/0001-engine-choice.md)、[ADR-0002](../ADRs/0002-package-size-metrics.md)。
-> **发布状态**：已实施并收口 6 张工单 Issue（#33–#38）。
+> **发布状态**：已通过 [PR #39](https://github.com/Endercloud001/PixelGameDemo/pull/39) 合入 `main`（`e86c739`），6 张工单 Issue（#33–#38）已全部关闭。
 > **范围一句话**：用最薄的占位内容把「种子输入 → 三层 24 节点逐个通过 → 结算与同种子重开」完整跑通，补齐状态机欠账、局内货币、整局计时与完整战斗帧采样。
 
 ---
@@ -139,7 +139,7 @@
 
 ## Testing Decisions
 
-> **G4/G5 确认状态**：以下两个测试接缝已由用户于 G4 明确确认；G5 六票粒度、直接阻塞边与 `T6` 不拆已由用户确认并发布为 GitHub Issues（`#33–#38`），映射见[阶段 1 工单映射](stage-1-placeholder-run.tickets.md)（暂未实施）。
+> **G4/G5 确认状态**：以下两个测试接缝已由用户于 G4 明确确认；G5 六票粒度、直接阻塞边与 `T6` 不拆已由用户确认并发布为 GitHub Issues（`#33–#38`），映射与实施/验收记录见[阶段 1 工单映射](stage-1-placeholder-run.tickets.md)（已全部实施、合入 `main` 并关闭）。
 
 ### 好测试的标准
 
@@ -190,4 +190,4 @@
 
 - **G4（测试接缝）**：已由用户明确确认 `RunState` 纯逻辑单元测试与真实主流程入口整局集成测试两个接缝。
 - **G5（工单粒度与阻塞边）**：已由用户确认并发布为 GitHub Issues `#33–#38`，映射见 [阶段 1 工单映射](stage-1-placeholder-run.tickets.md)。
-- **G6–G7（实施与验收收口，2026-12-07）**：已完成 `#33–#38` 全部代码实施、34 套件 / 331 项无头回归、Windows 导出 24 节点烟测、ADR-0002 三口径包体记录、小米 `22041211AC` 真机 24 节点与 12 场完整战斗 FPS（最低 60 FPS / 均值 60.68 FPS）/ `TOTAL PSS`（≤ 243,620 KB）取证，以及 MuMu 模拟器 `x86_64` 24 节点复测，详细数据见 [阶段 1 工单映射第 5 节](stage-1-placeholder-run.tickets.md#5-阶段-1-验收与实测取证记录2026-12-07)。
+- **G6–G7（实施与验收收口，2026-12-07）**：已完成 `#33–#38` 全部代码实施、34 套件 / 331 项无头回归、Windows 导出 24 节点烟测、ADR-0002 三口径包体记录、小米 `22041211AC` 真机 24 节点与 12 场完整战斗 FPS（最低 60 FPS / 均值 60.68 FPS）/ `TOTAL PSS`（≤ 243,620 KB）取证，以及 MuMu 模拟器 `x86_64` 24 节点复测。已通过 [PR #39](https://github.com/Endercloud001/PixelGameDemo/pull/39) 合入 `main`（`e86c739`），`main` 分支 CI（[`47782946555`](https://github.com/Endercloud001/PixelGameDemo/actions/runs/47782946555)）通过，Issue `#33–#38` 已全部关闭，详细数据见 [阶段 1 工单映射第 5 节](stage-1-placeholder-run.tickets.md#5-阶段-1-验收与实测取证记录2026-12-07)。

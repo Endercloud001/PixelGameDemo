@@ -812,30 +812,144 @@ func test_shop_node_buys_refreshes_and_only_leaves_on_explicit_leave() -> void:
 	assert_int(_run.get_run_state().currency).is_zero()
 
 
-func test_rest_node_single_screen_heals_damaged_and_disables_at_full_health() -> void:
-	var option_view := _node_option_view()
+func _reach_first_rest(buy_rest_any: bool = false) -> int:
+	for node in RouteGenerator.NODES_PER_FLOOR:
+		var type: String = RouteGenerator.node_at(_run.get_route(), 0, node)["type"]
+		if type == RouteGenerator.TYPE_REST:
+			return node
+		if type in RunController.COMBAT_TYPES:
+			await _enter_and_win(0, node)
+			assert_bool(_run.choose_contract(0)).is_true()
+		else:
+			assert_bool(_run.select_node(0, node)).is_true()
+			if type == RouteGenerator.TYPE_SHOP and buy_rest_any:
+				var shop := _run.get_shop_view()
+				var state := _run.get_run_state()
+				var slot: Dictionary = state.shop_slots()[ShopInventory.BENEDICTION_SLOT]
+				assert_str(slot["item_id"]).is_equal(RunState.BENEDICTION_REST_ANY)
+				var currency_before := state.currency
+				_click_control(shop.get_slot_rect(ShopInventory.BENEDICTION_SLOT))
+				assert_int(state.currency).is_equal(currency_before - int(slot["price"]))
+				assert_bool(state.has_benediction(RunState.BENEDICTION_REST_ANY)).is_true()
+			assert_bool(_run.submit_node_option_leave()).is_true()
+	return -1
+
+
+func _seed_selling_rest_any() -> int:
+	for seed in range(1, 100):
+		var route := RouteGenerator.generate(seed)
+		for node in RouteGenerator.NODES_PER_FLOOR:
+			if RouteGenerator.node_at(route, 0, node)["type"] != RouteGenerator.TYPE_SHOP:
+				continue
+			var slots := ShopInventory.build_slots(seed, 0, node, 0, [], [])
+			if slots[ShopInventory.BENEDICTION_SLOT]["item_id"] == RunState.BENEDICTION_REST_ANY:
+				return seed
+	return -1
+
+
+func _set_rest_marks(contracts: Array[String]) -> void:
 	var state := _run.get_run_state()
+	state.positive_marks.clear()
+	state.selected_marks.clear()
+	state.negative_marks.clear()
+	for contract: Dictionary in ContractDraft.load_catalog(ContractDraft.CATALOG_PATH):
+		if contracts.has(contract["id"]):
+			state.positive_marks.append(contract["mark"].duplicate(true))
+			state.selected_marks.append(contract["mark"].duplicate(true))
 
-	option_view.show_option(RouteGenerator.TYPE_REST, state)
-	assert_bool(option_view.is_primary_enabled()).is_false()
-	assert_str(option_view.get_reason_text()).contains("生命已满")
-	assert_bool(option_view.submit_primary()).is_false()
-	assert_bool(option_view.submit_leave()).is_true()
-	assert_bool(option_view.is_locked()).is_true()
 
+func test_rest_without_benediction_heals_once_and_blocks_map_pointer_until_grace_ends() -> void:
+	var rest_node := await _reach_first_rest()
+	var state := _run.get_run_state()
 	state.health = 1
-	option_view.show_option(RouteGenerator.TYPE_REST, state)
-	assert_bool(option_view.is_primary_enabled()).is_true()
-	assert_str(option_view.get_reason_text()).is_empty()
-	assert_str(option_view.get_status_text()).contains("1/%d" % RunState.INITIAL_HEALTH)
-	var submitted := [0]
-	option_view.option_submitted.connect(func(action: String) -> void:
-		if action == NodeOptionView.ACTION_HEAL:
-			submitted[0] += 1
-	)
-	assert_bool(option_view.submit_primary()).is_true()
-	assert_bool(option_view.submit_primary()).is_false()
-	assert_int(submitted[0]).is_equal(1)
+	assert_bool(_run.select_node(0, rest_node)).is_true()
+	var rest := _run.get_rest_view()
+	assert_bool(rest.visible).is_true()
+	assert_bool(_node_option_view().visible).is_false()
+	assert_str(rest.get_node("Status").text).contains("1/%d" % state.effective_max_health())
+	var heal := rest.get_node("Main/Heal") as Button
+	_click_control(heal)
+	assert_bool(_run.is_awaiting_rest()).is_false()
+	assert_bool(rest.visible).is_false()
+	assert_int(state.health).is_equal(1 + RunState.rest_heal_amount(state.effective_max_health()))
+	assert_bool(_run.submit_node_option_primary()).is_false()
+
+	var next_node := _route_view().get_node_rect(0, rest_node + 1)
+	_touch_control(next_node)
+	_click_control(next_node)
+	assert_int(state.node_index).is_equal(rest_node)
+	await _ticks(RouteView.INPUT_GRACE_TICKS + 1)
+	_touch_control(next_node)
+	assert_int(state.node_index).is_equal(rest_node + 1)
+
+
+func test_rest_full_health_and_no_enhanceable_marks_show_reasons_and_focus_leave() -> void:
+	var rest_node := await _reach_first_rest()
+	_set_rest_marks(["max_health_epic"])
+	var state := _run.get_run_state()
+	state.health = state.effective_max_health()
+	assert_bool(_run.select_node(0, rest_node)).is_true()
+	var rest := _run.get_rest_view()
+	assert_bool(rest.get_node("Main/Heal").disabled).is_true()
+	assert_bool(rest.get_node("Main/Enhance").disabled).is_true()
+	assert_str(rest.get_node("Main/Reason").text).contains("生命已满，无需恢复")
+	assert_str(rest.get_node("Main/Reason").text).contains("无可强化正面印记")
+	assert_bool(rest.get_node("Leave").has_focus()).is_true()
+	assert_bool(_run.submit_node_option_primary()).is_false()
+	_push_key(KEY_ENTER)
+	_push_key(KEY_ENTER, false)
+	assert_bool(_run.is_awaiting_rest()).is_false()
+
+
+func test_rest_any_bought_in_shop_allows_heal_then_touch_enhance_and_leave() -> void:
+	var seed := _seed_selling_rest_any()
+	assert_int(seed).is_greater(0)
+	_run.start_run(seed)
+	var rest_node := await _reach_first_rest(true)
+	_set_rest_marks([
+		"move_speed_common", "float_fall_common", "sword_gait_common",
+		"attack_range_common", "crit_chance_common",
+	])
+	var state := _run.get_run_state()
+	state.health = 1
+	assert_bool(_run.select_node(0, rest_node)).is_true()
+	var rest := _run.get_rest_view()
+	var heal := rest.get_node("Main/Heal") as Button
+	var enhance := rest.get_node("Main/Enhance") as Button
+	assert_bool(heal.has_focus()).is_true()
+	_push_key(KEY_ENTER)
+	_push_key(KEY_ENTER, false)
+	assert_bool(rest.visible).is_true()
+	assert_bool(heal.disabled).is_true()
+	assert_bool(_run.submit_node_option_primary()).is_false()
+	assert_int(state.health).is_equal(10)
+	assert_bool(_run.select_node(0, rest_node + 1)).is_false()
+
+	_click_control(enhance)
+	var panel := rest.get_node("EnhancePanel") as Control
+	assert_bool(panel.visible).is_true()
+	_touch_control(panel.get_node("Next"))
+	var first_row := panel.get_node("Rows/Mark1") as Button
+	assert_str(first_row.text).contains("暴击概率 +5% -> 暴击概率 +10%")
+	_push_key(KEY_ESCAPE)
+	assert_bool(panel.visible).is_false()
+	assert_bool(enhance.has_focus()).is_true()
+	assert_bool(state.rest_enhance_used()).is_false()
+	_click_control(enhance)
+	var gravity_row := panel.get_node("Rows/Mark3") as Button
+	assert_str(gravity_row.text).contains("下落重力 -8% -> 下落重力 -12%")
+	_touch_control(gravity_row)
+	assert_bool(panel.visible).is_false()
+	assert_bool(rest.visible).is_true()
+	assert_bool(enhance.disabled).is_true()
+	assert_str(rest.get_node("Main/Reason").text).contains("本次已强化印记")
+	assert_float(state.positive_marks[2]["amount"]).is_equal(-0.12)
+	assert_bool(_run.submit_rest_enhance(2)).is_false()
+	assert_bool(state.is_node_option_pending()).is_true()
+	_touch_control(rest.get_node("Leave"))
+	assert_bool(_run.is_awaiting_rest()).is_false()
+	assert_bool(state.is_node_settled()).is_true()
+	assert_bool(_route_view().visible).is_true()
 
 
 func test_node_option_click_does_not_leak_attack_into_next_battle() -> void:

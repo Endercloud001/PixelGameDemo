@@ -45,6 +45,7 @@ var _offered: Array = []
 var _awaiting_contract := false
 var _awaiting_node_option := false
 var _awaiting_shop := false
+var _awaiting_rest := false
 var _awaiting_weapon_reselect := false
 var _awaiting_restart := false
 var _restart_grace_ticks := 0
@@ -58,6 +59,7 @@ var _timing_frozen := false
 @onready var _contract_view: ContractView = $ContractView
 @onready var _node_option_view: NodeOptionView = $NodeOptionView
 @onready var _shop_view: ShopView = $ShopView
+@onready var _rest_view: RestView = $RestView
 @onready var _weapon_reselect_view: WeaponReselectView = $WeaponReselectView
 @onready var _room_slot: Node2D = $RoomSlot
 @onready var _message: CanvasLayer = $Message
@@ -80,6 +82,9 @@ func _ready() -> void:
 	_shop_view.purify_requested.connect(_on_shop_purify_requested)
 	_shop_view.refresh_requested.connect(_on_shop_refresh_requested)
 	_shop_view.leave_requested.connect(_on_shop_leave_requested)
+	_rest_view.heal_requested.connect(submit_rest_heal)
+	_rest_view.enhance_requested.connect(submit_rest_enhance)
+	_rest_view.leave_requested.connect(submit_rest_leave)
 	_weapon_reselect_view.continued.connect(_on_weapon_reselect_continued)
 	_restart_same_seed_button.gui_input.connect(_on_restart_same_seed_input)
 	_change_seed_button.gui_input.connect(_on_change_seed_input)
@@ -97,6 +102,7 @@ func start_run(seed_value: int) -> void:
 	_awaiting_contract = false
 	_awaiting_node_option = false
 	_awaiting_shop = false
+	_awaiting_rest = false
 	_awaiting_weapon_reselect = false
 	_awaiting_restart = false
 	_restart_grace_ticks = 0
@@ -107,6 +113,7 @@ func start_run(seed_value: int) -> void:
 	_contract_view.visible = false
 	_node_option_view.visible = false
 	_shop_view.visible = false
+	_rest_view.visible = false
 	_weapon_reselect_view.visible = false
 	_message.visible = false
 	_set_restart_buttons_visible(false)
@@ -194,6 +201,14 @@ func get_shop_view() -> ShopView:
 	return _shop_view
 
 
+func is_awaiting_rest() -> bool:
+	return _awaiting_rest
+
+
+func get_rest_view() -> RestView:
+	return _rest_view
+
+
 func is_awaiting_weapon_reselect() -> bool:
 	return _awaiting_weapon_reselect
 
@@ -207,6 +222,8 @@ func continue_weapon_reselect() -> bool:
 func submit_node_option_primary() -> bool:
 	if _awaiting_shop:
 		return submit_shop_purchase(0)
+	if _awaiting_rest:
+		return submit_rest_heal()
 	if not _awaiting_node_option:
 		return false
 	return _node_option_view.submit_primary() and not _awaiting_node_option
@@ -215,9 +232,34 @@ func submit_node_option_primary() -> bool:
 func submit_node_option_leave() -> bool:
 	if _awaiting_shop:
 		return submit_shop_leave()
+	if _awaiting_rest:
+		return submit_rest_leave()
 	if not _awaiting_node_option:
 		return false
 	return _node_option_view.submit_leave() and not _awaiting_node_option
+
+
+func submit_rest_heal() -> bool:
+	return _awaiting_rest and _finish_rest_submission(_run_state.commit_rest_heal())
+
+
+func submit_rest_enhance(mark_index: int) -> bool:
+	return _awaiting_rest and _finish_rest_submission(_run_state.commit_rest_enhance(mark_index))
+
+
+func submit_rest_leave() -> bool:
+	return _awaiting_rest and _finish_rest_submission(_run_state.commit_node_leave())
+
+
+func _finish_rest_submission(accepted: bool) -> bool:
+	if _run_state.is_node_option_pending():
+		_rest_view.refresh_view()
+	else:
+		_awaiting_rest = false
+		_awaiting_node_option = false
+		_rest_view.visible = false
+		_show_map(true)
+	return accepted
 
 
 ## 购买商店槽位（下标或 item_id）；成功后界面保持驻留等待下一次操作。
@@ -353,7 +395,10 @@ func _enter_node_option(node_type: String) -> void:
 		_awaiting_shop = true
 		_shop_view.show_shop(_run_state)
 		return
-	_awaiting_shop = false
+	if node_type == RouteGenerator.TYPE_REST:
+		_awaiting_rest = true
+		_rest_view.show_rest(_run_state)
+		return
 	_node_option_view.show_option(node_type, _run_state)
 
 
@@ -392,12 +437,17 @@ func _on_node_option_submitted(action: String) -> void:
 			NodeOptionView.ACTION_LEAVE:
 				submit_shop_leave()
 		return
+	if _awaiting_rest:
+		match action:
+			NodeOptionView.ACTION_HEAL:
+				submit_rest_heal()
+			NodeOptionView.ACTION_LEAVE:
+				submit_rest_leave()
+		return
 	var accepted := false
 	match action:
 		NodeOptionView.ACTION_BUY:
 			accepted = _run_state.commit_shop_purchase()
-		NodeOptionView.ACTION_HEAL:
-			accepted = _run_state.commit_rest_heal()
 		NodeOptionView.ACTION_LEAVE:
 			accepted = _run_state.commit_node_leave()
 	if not accepted:

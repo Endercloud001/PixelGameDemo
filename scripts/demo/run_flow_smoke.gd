@@ -153,7 +153,7 @@ func _run_smoke() -> void:
 						_fail("rest heal amount mismatch: got=%d want=%d" % [_run.get_run_state().health, expected_hp])
 						return
 					healed_at_rest = true
-				elif not _run.submit_node_option_leave():
+				if _run.is_awaiting_rest() and not _run.submit_rest_leave():
 					_fail("rest leave failed at (%d, %d)" % [f, n])
 					return
 			else:

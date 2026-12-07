@@ -82,6 +82,7 @@ func _assert_initial_state(state: RunState) -> void:
 	assert_int(state.floor_index).is_equal(-1)
 	assert_int(state.node_index).is_equal(-1)
 	assert_int(state.health).is_equal(RunState.INITIAL_HEALTH)
+	assert_int(state.currency).is_equal(RunState.INITIAL_CURRENCY)
 	assert_array(state.selected_marks).is_empty()
 	assert_int(state.reward_index).is_zero()
 	assert_int(state.pity_offset_permille).is_equal(RunState.INITIAL_PITY_OFFSET_PERMILLE)
@@ -117,6 +118,32 @@ func test_combat_node_enters_a_node_mode_room() -> void:
 	assert_int(room.get_player().get_health()).is_equal(RunState.INITIAL_HEALTH)
 	assert_dict(_run.get_run_state().current_position()).is_equal({"floor_index": 0, "node_index": 0})
 	assert_bool(_run.select_node(0, 1)).is_false()
+
+
+func test_first_combat_grants_currency_after_fade_and_locks_until_contract_chosen() -> void:
+	var state := _run.get_run_state()
+	assert_int(state.currency).is_equal(99)
+
+	assert_bool(_run.select_node(0, 0)).is_true()
+	var room := _run.get_current_room()
+	room.parameters.edit("enemy.death_fade_ticks", 2)
+	await get_tree().physics_frame
+	_kill_enemy(room)
+	assert_bool(_run.is_awaiting_contract()).is_false()
+	assert_int(state.currency).is_equal(99)
+
+	assert_bool(await _wait_until(_run.is_awaiting_contract)).is_true()
+	assert_int(state.currency).is_equal(111)
+	assert_bool(_contract_view().visible).is_true()
+	assert_bool(_run.select_node(0, 1)).is_false()
+	assert_bool(_contract_view().visible).is_true()
+	assert_int(state.currency).is_equal(111)
+	assert_dict(state.current_position()).is_equal({"floor_index": 0, "node_index": 0})
+
+	assert_bool(_run.choose_contract(0)).is_true()
+	assert_bool(_run.is_awaiting_contract()).is_false()
+	assert_bool(_route_view().visible).is_true()
+	assert_int(state.currency).is_equal(111)
 
 
 func test_win_offers_three_contracts_and_claims_only_once() -> void:

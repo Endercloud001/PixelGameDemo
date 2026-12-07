@@ -11,6 +11,10 @@ signal changed
 
 ## 新开一局的满血，对应玩家默认最大生命。
 const INITIAL_HEALTH := 3
+## 新开一局的初始局内货币。
+const INITIAL_CURRENCY := 99
+## 普通战斗胜利后一次性发放的局内货币。
+const COMBAT_CURRENCY_REWARD := 12
 ## 怜悯偏移以万分比存储，初始为 -500（见任务 2B 的抽取出率表）。
 const INITIAL_PITY_OFFSET_PERMILLE := -500
 
@@ -20,6 +24,8 @@ var floor_index: int = -1
 ## 尚未开始一局时为 -1。
 var node_index: int = -1
 var health: int = INITIAL_HEALTH
+## 当前持有的局内货币。
+var currency: int = INITIAL_CURRENCY
 ## 已领取的印记字典数组，按领取顺序追加。
 var selected_marks: Array = []
 ## 下一个奖励序号，从 0 开始。
@@ -41,6 +47,7 @@ func reset(run_seed: int) -> void:
 	floor_index = -1
 	node_index = -1
 	health = INITIAL_HEALTH
+	currency = INITIAL_CURRENCY
 	selected_marks = []
 	reward_index = 0
 	pity_offset_permille = INITIAL_PITY_OFFSET_PERMILLE
@@ -56,40 +63,57 @@ func current_position() -> Dictionary:
 
 ## 把游标推进到下一位置。
 ##
-## 只允许前进：层号不得回退、不得跨层；同层时节点号必须严格变大。
+## 仅在未开局或当前节点已结算时，允许严格按路线顺序推进到下一节点：
+## 未开局只能进入 (0, 0)；同层只能 node_index + 1；跨层只能在当前层第 8 节点后进入下一层第 1 节点。
 ## 拒绝时返回 false 且不改任何字段。
 func advance_to(next_floor: int, next_node: int) -> bool:
-	if next_floor < 0 or next_node < 0:
+	if _battle_in_progress or _reward_pending:
 		return false
-	if next_floor < floor_index or next_floor > floor_index + 1:
+	if next_floor < 0 or next_floor >= RouteGenerator.FLOOR_COUNT:
 		return false
-	if next_floor == floor_index and next_node <= node_index:
+	if next_node < 0 or next_node >= RouteGenerator.NODES_PER_FLOOR:
 		return false
+	if floor_index < 0:
+		if next_floor != 0 or next_node != 0:
+			return false
+	elif node_index < RouteGenerator.NODES_PER_FLOOR - 1:
+		if next_floor != floor_index or next_node != node_index + 1:
+			return false
+	else:
+		if next_floor != floor_index + 1 or next_node != 0:
+			return false
 	floor_index = next_floor
 	node_index = next_node
 	changed.emit()
 	return true
 
 
-## 标记当前节点的战斗开始。未开始一局时不做任何事。
+## 标记当前节点的战斗开始。未开始一局、已在战斗或有待领奖励时不做任何事。
 func begin_battle() -> void:
-	if floor_index < 0 or _battle_in_progress:
+	if floor_index < 0 or _battle_in_progress or _reward_pending:
 		return
 	_battle_in_progress = true
 	changed.emit()
 
 
+## 当前是否处于战斗进行中。
+func is_battle_in_progress() -> bool:
+	return _battle_in_progress
+
+
 ## 上报当前战斗结果。
 ##
-## 胜利后 pending_reward_id() 才开始返回非空；失败不会留下可领奖励。
-## 重复上报同一结果不改变字段，因此也不会再次发出 changed。
-func report_battle_result(won: bool) -> void:
-	var was_in_progress := _battle_in_progress
-	var was_pending := _reward_pending
+## 仅在战斗进行中才接受上报：胜利后一次性发放普通战斗货币并打开待领奖励；
+## 失败不发放奖励且清空待领状态。非战斗状态调用返回 false，不改字段也不发信号。
+func report_battle_result(won: bool) -> bool:
+	if not _battle_in_progress:
+		return false
 	_battle_in_progress = false
 	_reward_pending = won
-	if was_in_progress or was_pending != _reward_pending:
-		changed.emit()
+	if won:
+		currency += COMBAT_CURRENCY_REWARD
+	changed.emit()
+	return true
 
 
 ## 当前可领取的奖励 ID；没有待领奖励时为空串。
@@ -137,6 +161,7 @@ func snapshot() -> Dictionary:
 		"floor_index": floor_index,
 		"node_index": node_index,
 		"health": health,
+		"currency": currency,
 		"selected_marks": selected_marks.duplicate(true),
 		"reward_index": reward_index,
 		"pity_offset_permille": pity_offset_permille,
@@ -152,6 +177,7 @@ static func from_snapshot(data: Dictionary) -> RunState:
 	state.floor_index = int(data.get("floor_index", -1))
 	state.node_index = int(data.get("node_index", -1))
 	state.health = int(data.get("health", INITIAL_HEALTH))
+	state.currency = int(data.get("currency", INITIAL_CURRENCY))
 	state.reward_index = int(data.get("reward_index", 0))
 	state.pity_offset_permille = int(
 		data.get("pity_offset_permille", INITIAL_PITY_OFFSET_PERMILLE)

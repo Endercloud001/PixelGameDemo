@@ -126,7 +126,8 @@ func _input(event: InputEvent) -> void:
 func _on_node_selected(floor_index: int, node_index: int) -> void:
 	var type: String = RouteGenerator.node_at(_route, floor_index, node_index).get("type", "")
 	if not PLAYABLE_TYPES.has(type) or not _run_state.advance_to(floor_index, node_index):
-		_show_map()
+		if not _run_state.is_battle_in_progress() and not _awaiting_contract:
+			_show_map()
 		return
 	_selection_accepted = true
 	_route_view.visible = false
@@ -152,7 +153,8 @@ func _enter_battle() -> void:
 
 func _on_battle_won() -> void:
 	_run_state.health = _room.get_player().get_health()
-	_run_state.report_battle_result(true)
+	if not _run_state.report_battle_result(true):
+		return
 	_freeze_room()
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash("%d:%d" % [_run_state.seed_value, _run_state.reward_index])

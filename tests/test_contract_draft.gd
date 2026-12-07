@@ -3,7 +3,21 @@ extends GdUnitTestSuite
 ## ContractDraft 纯逻辑单测：目录校验、万分比权重、注入 rng 的抽取与怜悯偏移。
 
 const TEMP_CATALOG_PATH := "user://test_contract_draft_catalog.json"
-const GROUPS := ["move_speed", "jump_velocity", "sword_gait", "float_fall", "jump_burst", "coyote_grace"]
+const GROUPS := [
+	"move_speed",
+	"jump_velocity",
+	"sword_gait",
+	"float_fall",
+	"jump_burst",
+	"coyote_grace",
+	"attack_damage",
+	"attack_anticipation",
+	"attack_recovery",
+	"attack_range",
+	"crit_chance",
+	"invulnerability",
+	"max_health",
+]
 
 
 func after_test() -> void:
@@ -57,7 +71,7 @@ func _write_temp(text: String) -> void:
 
 func test_real_catalog_has_six_groups_by_three_rarities() -> void:
 	var catalog := _real_catalog()
-	assert_int(catalog.size()).is_equal(18)
+	assert_int(catalog.size()).is_equal(39)
 	assert_array(ContractDraft.validate(catalog)).is_empty()
 
 	var ids := _ids(catalog)
@@ -65,7 +79,32 @@ func test_real_catalog_has_six_groups_by_three_rarities() -> void:
 		for rarity in ContractDraft.RARITIES:
 			assert_array(ids).contains(["%s_%s" % [group, rarity]])
 	for rarity in ContractDraft.RARITIES:
-		assert_int(catalog.filter(func(c: Dictionary) -> bool: return c["rarity"] == rarity).size()).is_equal(6)
+		assert_int(catalog.filter(func(c: Dictionary) -> bool: return c["rarity"] == rarity).size()).is_equal(13)
+
+
+func test_real_catalog_combat_groups_have_a_common_to_epic_gradient() -> void:
+	var by_group := {}
+	for contract in _real_catalog():
+		var group: String = str(contract["id"]).trim_suffix("_" + str(contract["rarity"]))
+		if not by_group.has(group):
+			by_group[group] = []
+		by_group[group].append(contract)
+
+	for group in ["attack_damage", "attack_anticipation", "attack_recovery",
+			"attack_range", "crit_chance", "invulnerability", "max_health"]:
+		var tiers: Array = by_group[group]
+		assert_int(tiers.size()).is_equal(3)
+		var magnitudes := tiers.map(func(c: Dictionary) -> float:
+			return absf(float(c["mark"]["amount"]))
+		)
+		magnitudes.sort()
+		assert_float(float(magnitudes[0])).is_less(float(magnitudes[1]))
+		assert_float(float(magnitudes[1])).is_less(float(magnitudes[2]))
+		var effects := tiers.map(func(c: Dictionary) -> String: return str(c["mark"]["effect"]))
+		assert_bool(effects.all(func(effect: String) -> bool: return effect == effects[0])).is_true()
+		assert_bool(tiers.all(func(c: Dictionary) -> bool:
+			return c["mark"]["kind"] == c["negative_mark"]["kind"]
+		)).is_true()
 
 
 func test_real_catalog_values_match_the_plan() -> void:

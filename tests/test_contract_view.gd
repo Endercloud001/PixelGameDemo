@@ -69,6 +69,34 @@ func test_cards_show_rarity_and_both_marks() -> void:
 	assert_str(_view.get_card_text(2, "Negative")).contains("移动速度 -6%")
 
 
+func test_combat_effect_names_are_localized_and_formatted() -> void:
+	_view.show_contracts([
+		{
+			"id": "crit_chance_epic",
+			"rarity": "epic",
+			"mark": {"id": "crit_chance_up", "kind": "sword", "effect": "player.crit_chance", "amount": 0.15},
+			"negative_mark": null,
+		},
+		{
+			"id": "max_health_common",
+			"rarity": "common",
+			"mark": {"id": "max_health_up", "kind": "general", "effect": "player.max_health", "amount": 0.1},
+			"negative_mark": null,
+		},
+		{
+			"id": "attack_speed_rare",
+			"rarity": "rare",
+			"mark": {"id": "attack_anticipation_down", "kind": "sword", "effect": "player.attack_anticipation_ticks", "amount": -0.15},
+			"negative_mark": null,
+		},
+	])
+	assert_str(_view.get_card_text(0, "Positive")).contains("暴击概率 +15%")
+	assert_str(_view.get_card_text(1, "Positive")).contains("最大生命 +10%")
+	assert_str(_view.get_card_text(2, "Positive")).contains("攻击前摇 -15%")
+	for index in 3:
+		assert_bool(_view.get_card_text(index, "Positive").contains("player.")).is_false()
+
+
 func test_unknown_effect_falls_back_to_raw_key() -> void:
 	_view.show_contracts([{
 		"id": "custom",

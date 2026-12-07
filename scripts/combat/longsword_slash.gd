@@ -14,28 +14,45 @@ enum Phase { IDLE, ANTICIPATION, ACTIVE, RECOVERY }
 const DEFAULT_ANTICIPATION_TICKS := 4
 const DEFAULT_ACTIVE_TICKS := 5
 const DEFAULT_RECOVERY_TICKS := 8
-const DEFAULT_DAMAGE := 1
+const DEFAULT_DAMAGE := 10
 const DEFAULT_ATTACK_BOX := Rect2(8.0, -12.0, 32.0, 24.0)
 const TURN_WINDOW_TICKS := 2
 
 var parameters: FeelParameters
+## 局内印记算出的有效值覆写；> 0 时优先于 FeelParameters 的基值。
+var override_anticipation_ticks := -1
+var override_active_ticks := -1
+var override_recovery_ticks := -1
+var override_damage := -1
+var override_attack_box := Rect2()
+var has_override_attack_box := false
 var turn_window_ticks: int = TURN_WINDOW_TICKS:
 	get:
 		return parameters.read("player.attack_turn_ticks") if parameters else turn_window_ticks
 var anticipation_ticks: int:
 	get:
+		if override_anticipation_ticks > 0:
+			return override_anticipation_ticks
 		return parameters.read("player.attack_anticipation_ticks") if parameters else anticipation_ticks
 var active_ticks: int:
 	get:
+		if override_active_ticks > 0:
+			return override_active_ticks
 		return parameters.read("player.attack_active_ticks") if parameters else active_ticks
 var recovery_ticks: int:
 	get:
+		if override_recovery_ticks > 0:
+			return override_recovery_ticks
 		return parameters.read("player.attack_recovery_ticks") if parameters else recovery_ticks
 var damage: int:
 	get:
+		if override_damage >= 0:
+			return override_damage
 		return parameters.read("player.attack_damage") if parameters else damage
 var attack_box: Rect2:
 	get:
+		if has_override_attack_box:
+			return override_attack_box
 		return parameters.rect("player.attack_box") if parameters else attack_box
 
 var _phase: int = Phase.IDLE
@@ -60,6 +77,28 @@ func _init(
 
 func total_ticks() -> int:
 	return anticipation_ticks + active_ticks + recovery_ticks
+
+
+## 写入本局印记算出的有效帧数、伤害与攻击框；每阶段至少保留 1 tick。
+func apply_effective_values(
+	anticipation: int, active: int, recovery: int, damage_value: int, base_box: Rect2
+) -> void:
+	override_anticipation_ticks = maxi(anticipation, 1)
+	override_active_ticks = maxi(active, 1)
+	override_recovery_ticks = maxi(recovery, 1)
+	override_damage = maxi(damage_value, 1)
+	override_attack_box = base_box
+	has_override_attack_box = true
+
+
+## 清空局内覆写，回到 FeelParameters/构造参数的基值。
+func clear_effective_values() -> void:
+	override_anticipation_ticks = -1
+	override_active_ticks = -1
+	override_recovery_ticks = -1
+	override_damage = -1
+	override_attack_box = Rect2()
+	has_override_attack_box = false
 
 
 func phase() -> int:

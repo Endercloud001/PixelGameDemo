@@ -403,6 +403,135 @@ func test_snapshot_does_not_share_selected_marks() -> void:
 	assert_array(state.selected_marks).is_equal([MARK_SPEED])
 
 
+## 带来源信息的新契约：正面最大生命倍率，负面 -4% 起跳初速。
+func _max_health_contract(
+	rarity: String = "rare", amount: float = 0.2, contract_id: String = "max_health_rare"
+) -> Dictionary:
+	return {
+		"id": contract_id,
+		"rarity": rarity,
+		"mark": {
+			"id": "max_health_up",
+			"kind": "general",
+			"effect": "player.max_health",
+			"amount": amount,
+		},
+		"negative_mark": {
+			"id": "jump_velocity_down",
+			"kind": "general",
+			"effect": "player.jump_speed",
+			"amount": -0.04,
+		},
+	}
+
+
+func test_claim_contract_reward_tracks_positive_and_negative_marks_with_source() -> void:
+	var state := _state_in_battle(0, 0)
+	assert_bool(state.report_battle_result(true, 18)).is_true()
+	var contract := _max_health_contract()
+
+	assert_bool(state.claim_contract_reward("reward_0", contract)).is_true()
+
+	assert_int(state.positive_marks.size()).is_equal(1)
+	var positive: Dictionary = state.positive_marks[0]
+	assert_str(positive["id"]).is_equal("max_health_up")
+	assert_str(positive["kind"]).is_equal("general")
+	assert_str(positive["effect"]).is_equal("player.max_health")
+	assert_float(float(positive["amount"])).is_equal_approx(0.2, 0.0001)
+	assert_str(positive["rarity"]).is_equal("rare")
+	assert_str(positive["source_contract_id"]).is_equal("max_health_rare")
+
+	assert_int(state.negative_marks.size()).is_equal(1)
+	var negative: Dictionary = state.negative_marks[0]
+	assert_str(negative["id"]).is_equal("jump_velocity_down")
+	assert_str(negative["source_contract_id"]).is_equal("max_health_rare")
+	assert_array(state.selected_marks).is_equal([contract["mark"], contract["negative_mark"]])
+
+	# 最大生命 30 -> 36，当前生命 18 -> 24。
+	assert_int(state.effective_max_health()).is_equal(36)
+	assert_int(state.health).is_equal(24)
+	assert_int(state.reward_index).is_equal(1)
+
+
+func test_max_health_gain_clamps_current_health_to_the_new_cap() -> void:
+	var state := _state_in_battle(0, 0)
+	state.health = RunState.INITIAL_HEALTH - 1
+	assert_bool(state.report_battle_result(true, RunState.INITIAL_HEALTH - 1)).is_true()
+
+	assert_bool(state.claim_contract_reward("reward_0", _max_health_contract())).is_true()
+	assert_int(state.effective_max_health()).is_equal(36)
+	assert_int(state.health).is_equal(35)
+	assert_int(state.health).is_less_equal(state.effective_max_health())
+
+
+func test_same_id_max_health_marks_use_magnitude_override_for_the_cap() -> void:
+	var state := _state_in_battle(0, 0)
+	state.report_battle_result(true)
+	assert_bool(state.claim_contract_reward(
+		"reward_0", _max_health_contract("common", 0.1, "max_health_common")
+	)).is_true()
+	assert_int(state.effective_max_health()).is_equal(33)
+	assert_int(state.health).is_equal(33)
+
+	assert_bool(state.advance_to(0, 1)).is_true()
+	state.begin_battle()
+	state.report_battle_result(true)
+	assert_bool(state.claim_contract_reward(
+		"reward_1", _max_health_contract("rare", 0.2, "max_health_rare")
+	)).is_true()
+
+	# 同 id 只保留绝对值更大的 +20%，不把 10% 与 20% 相加成 30%。
+	assert_int(state.effective_max_health()).is_equal(36)
+	assert_int(state.health).is_equal(36)
+
+
+func test_snapshot_round_trip_preserves_positive_and_negative_marks() -> void:
+	var state := _state_in_battle(0, 0)
+	state.report_battle_result(true, 18)
+	assert_bool(state.claim_contract_reward("reward_0", _max_health_contract())).is_true()
+
+	var snap := state.snapshot()
+	var restored := RunState.from_snapshot(snap)
+
+	assert_dict(restored.snapshot()).is_equal(snap)
+	assert_int(restored.positive_marks.size()).is_equal(1)
+	assert_int(restored.negative_marks.size()).is_equal(1)
+	assert_int(restored.effective_max_health()).is_equal(36)
+	assert_int(restored.health).is_equal(24)
+
+
+func test_legacy_snapshot_without_mark_columns_falls_back_to_selected_marks() -> void:
+	var legacy := RunState.from_snapshot({
+		"seed_value": 11,
+		"floor_index": 0,
+		"node_index": 0,
+		"selected_marks": [
+			{"id": "move_speed_up", "effect": "player.max_speed", "amount": 0.08, "polarity": "positive"},
+			{"id": "move_speed_down", "effect": "player.max_speed", "amount": -0.04, "polarity": "negative"},
+		],
+	})
+
+	assert_int(legacy.positive_marks.size()).is_equal(1)
+	assert_int(legacy.negative_marks.size()).is_equal(1)
+	assert_str(legacy.negative_marks[0]["id"]).is_equal("move_speed_down")
+	assert_int(legacy.effective_max_health()).is_equal(RunState.INITIAL_HEALTH)
+
+
+func test_claim_reward_legacy_entry_respects_polarity_field() -> void:
+	var state := _state_in_battle(0, 0)
+	state.report_battle_result(true)
+	var negative := {
+		"id": "move_speed_down",
+		"effect": "player.max_speed",
+		"amount": -0.04,
+		"polarity": "negative",
+	}
+	assert_bool(state.claim_reward("reward_0", [MARK_SPEED, negative])).is_true()
+	assert_int(state.positive_marks.size()).is_equal(1)
+	assert_int(state.negative_marks.size()).is_equal(1)
+	assert_str(state.negative_marks[0]["id"]).is_equal("move_speed_down")
+
+
 func test_changed_fires_once_per_accepted_state_change() -> void:
 	var state := RunState.new(9)
 	var changes := [0]
@@ -495,17 +624,20 @@ func test_rest_heal_recovers_ceil_thirty_percent_and_rejects_full_health() -> vo
 	assert_bool(state.is_node_option_pending()).is_true()
 	assert_bool(state.commit_node_leave()).is_true()
 
+	var heal := RunState.rest_heal_amount(RunState.INITIAL_HEALTH)
+	assert_int(heal).is_equal(9)
+
 	_advance_sequentially(state, 1, _find_node_index_by_type(route, 1, RouteGenerator.TYPE_REST))
 	state.health = 1
 	assert_bool(state.begin_node_option()).is_true()
 	assert_bool(state.commit_rest_heal()).is_true()
-	assert_int(state.health).is_equal(2)
+	assert_int(state.health).is_equal(1 + heal)
 	assert_bool(state.is_node_option_pending()).is_false()
 	assert_bool(state.commit_rest_heal()).is_false()
-	assert_int(state.health).is_equal(2)
+	assert_int(state.health).is_equal(1 + heal)
 
 	_advance_sequentially(state, 2, _find_node_index_by_type(route, 2, RouteGenerator.TYPE_REST))
-	state.health = 2
+	state.health = RunState.INITIAL_HEALTH - 2
 	assert_bool(state.begin_node_option()).is_true()
 	assert_bool(state.commit_rest_heal()).is_true()
 	assert_int(state.health).is_equal(RunState.INITIAL_HEALTH)
@@ -627,7 +759,7 @@ func test_legacy_pending_option_snapshot_without_current_node_type_restores_rout
 	}
 	var restored_rest := RunState.from_snapshot(rest_snap)
 	assert_bool(restored_rest.commit_rest_heal()).is_true()
-	assert_int(restored_rest.health).is_equal(2)
+	assert_int(restored_rest.health).is_equal(10)
 	assert_bool(restored_rest.advance_to(0, 6)).is_true()
 
 

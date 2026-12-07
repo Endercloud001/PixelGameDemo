@@ -28,7 +28,19 @@ const EFFECT_NAMES := {
 	"player.attack_move_speed": "挥砍移速",
 	"player.fall_gravity": "下落重力",
 	"player.coyote_window_ticks": "土狼窗口",
+	"player.attack_damage": "攻击伤害",
+	"player.attack_anticipation_ticks": "攻击前摇",
+	"player.attack_recovery_ticks": "攻击后摇",
+	"player.attack_box": "攻击范围",
+	"player.crit_chance": "暴击概率",
+	"player.invulnerability_ticks": "受击无敌",
+	"player.max_health": "最大生命",
 }
+## 这些效果按整数百分比显示，其余保留一位小数。
+const INTEGER_PERCENT_EFFECTS: Array[String] = [
+	"player.crit_chance",
+	"player.max_health",
+]
 const FILL_COLOR := Color(0.12, 0.11, 0.16)
 const CHOSEN_DIM := 0.5
 
@@ -87,7 +99,10 @@ static func describe_mark(mark: Variant) -> String:
 	var effect: String = str(mark.get("effect", ""))
 	var amount := float(mark.get("amount", 0.0))
 	var prefix := "+" if amount >= 0.0 else MINUS_SIGN
-	return "%s %s%s%%" % [EFFECT_NAMES.get(effect, effect), prefix, String.num(absf(amount) * 100.0, 1)]
+	var percent := absf(amount) * 100.0
+	if INTEGER_PERCENT_EFFECTS.has(effect):
+		return "%s %s%d%%" % [EFFECT_NAMES.get(effect, effect), prefix, roundi(percent)]
+	return "%s %s%s%%" % [EFFECT_NAMES.get(effect, effect), prefix, String.num(percent, 1)]
 
 
 func _build_card(index: int) -> ColorRect:

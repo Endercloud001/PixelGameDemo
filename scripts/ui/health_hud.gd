@@ -14,6 +14,7 @@ const SLOT_COUNT := 3
 
 var _player: Player
 var _filled_count: int = 0
+var _max_health: int = SLOT_COUNT
 var _health_text := Label.new()
 
 @onready var _slots: Array[ColorRect] = [
@@ -40,6 +41,19 @@ func get_filled_count() -> int:
 	return _filled_count
 
 
+## 最大生命不等于 3 时改用数值文本，避免把 10× 刻度硬塞进三格。
+func is_using_text() -> bool:
+	return _max_health != SLOT_COUNT
+
+
+func get_health_text() -> String:
+	return _health_text.text
+
+
+func get_displayed_max_health() -> int:
+	return _max_health
+
+
 func is_slot_filled(index: int) -> bool:
 	return index >= 0 and index < _filled_count
 
@@ -55,8 +69,9 @@ func _on_health_changed(current_health: int, max_health: int) -> void:
 
 
 func _render(current_health: int, max_health: int) -> void:
+	_max_health = max_health
 	_filled_count = clampi(current_health, 0, max_health)
-	var use_slots := max_health == SLOT_COUNT
+	var use_slots := not is_using_text()
 	_health_text.visible = not use_slots
 	if not use_slots:
 		_health_text.text = "%d / %d" % [_filled_count, max_health]

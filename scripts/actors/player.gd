@@ -25,6 +25,8 @@ const DEFAULT_ATTACK_RECOVERY_TICKS := LongswordSlash.DEFAULT_RECOVERY_TICKS
 const DEFAULT_ATTACK_MOVE_SPEED := 32.0
 const DEFAULT_ATTACK_DAMAGE := LongswordSlash.DEFAULT_DAMAGE
 const DEFAULT_ATTACK_BOX := LongswordSlash.DEFAULT_ATTACK_BOX
+## 暴击命中时在本次攻击伤害上再乘的固定倍率。
+const CRIT_DAMAGE_MULTIPLIER := 1.5
 
 # 偏袒判定框（#10）。所有实际框都由 HitboxResolver 从基准框算出，参数按每边整数像素配置。
 const BODY_BASE_BOX := Rect2(-8.0, -14.0, 16.0, 28.0)
@@ -32,7 +34,7 @@ const DEFAULT_HURTBOX_INSET_PIXELS := 1
 const DEFAULT_ATTACKBOX_OUTSET_PIXELS := 2
 
 # 生命、受击与无敌（#11）。默认值来自垂直切片参数表。
-const DEFAULT_MAX_HEALTH := 3
+const DEFAULT_MAX_HEALTH := 30
 const DEFAULT_KNOCKBACK_SPEED := 120.0
 const DEFAULT_HITSTUN_TICKS := 6
 const DEFAULT_INVULNERABILITY_TICKS := 60
@@ -203,6 +205,14 @@ var _effective_jump_speed: float = DEFAULT_JUMP_SPEED
 var _effective_fall_gravity: float = DEFAULT_FALL_GRAVITY
 var _effective_coyote_window_ticks: int = DEFAULT_COYOTE_WINDOW_TICKS
 var _effective_attack_move_speed: float = DEFAULT_ATTACK_MOVE_SPEED
+var _effective_attack_anticipation_ticks: int = DEFAULT_ATTACK_ANTICIPATION_TICKS
+var _effective_attack_recovery_ticks: int = DEFAULT_ATTACK_RECOVERY_TICKS
+var _effective_attack_damage: int = DEFAULT_ATTACK_DAMAGE
+var _effective_attack_box: Rect2 = DEFAULT_ATTACK_BOX
+var _effective_crit_chance: float = 0.0
+var _effective_invulnerability_ticks: int = DEFAULT_INVULNERABILITY_TICKS
+var _effective_max_health: int = DEFAULT_MAX_HEALTH
+var _crit_rng := RandomNumberGenerator.new()
 
 @onready var _visual: Node2D = $Visual
 @onready var _slash_visual: ColorRect = $Visual/Slash
@@ -228,7 +238,9 @@ func _ready() -> void:
 	)
 	_slash.turn_window_ticks = attack_turn_ticks
 	_queued_slash = false
-	_health = maxi(max_health, 0)
+	_apply_effective_values_to_slash()
+	_crit_rng.seed = 0
+	_health = get_max_health()
 	_update_visual_anchor()
 	_update_slash_visual()
 
@@ -264,6 +276,7 @@ func reset_for_room(spawn_position: Vector2) -> void:
 	_invulnerable_ticks = 0
 	_hitstun_ticks = 0
 	_knockback_velocity_x = 0.0
+	_crit_rng.seed = 0
 	_health = maxi(get_max_health(), 0)
 	_update_invulnerability_visual()
 	_update_visual_anchor()
@@ -276,10 +289,22 @@ func reset_for_room(spawn_position: Vector2) -> void:
 ## 一次性从 FeelParameters 的基值算出有效值并缓存，之后的物理推进只读缓存；
 ## 参数表本身保持不变，因此不会污染全局配置和后续房间的基准。
 func apply_run_marks(marks: Array) -> void:
-	_run_marks = marks.duplicate(true)
+	var old_max := get_max_health()
+	# 先按同 id 取绝对值更大者合并，再算倍率，避免重复印记被加总。
+	_run_marks = RunBuild.merge([], marks)
 	_run_multipliers = RunBuild.multipliers(_run_marks)
 	_refresh_effective_values()
 	_sync_run_coyote()
+	var new_max := get_max_health()
+	if new_max > old_max and _health > 0:
+		# 有效最大生命提升时当前生命等量增加，并钳制在 [0, 新上限]。
+		_health = mini(new_max, _health + new_max - old_max)
+		health_changed.emit(_health, new_max)
+	elif new_max < old_max:
+		var clamped := clampi(_health, 0, new_max)
+		if clamped != _health:
+			_health = clamped
+			health_changed.emit(_health, new_max)
 
 
 ## 当前生效倍率表，供调试或测试读取；返回副本，调用方改动不影响本局。
@@ -295,7 +320,28 @@ func get_run_effective_values() -> Dictionary:
 		"player.fall_gravity": _effective_fall_gravity,
 		"player.coyote_window_ticks": _effective_coyote_window_ticks,
 		"player.attack_move_speed": _effective_attack_move_speed,
+		"player.attack_anticipation_ticks": _effective_attack_anticipation_ticks,
+		"player.attack_recovery_ticks": _effective_attack_recovery_ticks,
+		"player.attack_damage": _effective_attack_damage,
+		"player.attack_box": _effective_attack_box,
+		"player.crit_chance": _effective_crit_chance,
+		"player.invulnerability_ticks": _effective_invulnerability_ticks,
+		"player.max_health": _effective_max_health,
 	}
+
+
+## 当前暴击概率，已钳制在 0.0..1.0。
+func get_crit_chance() -> float:
+	return _effective_crit_chance
+
+
+## 本次攻击是否暴击；固定种子的 RNG 保证同输入可复现，0%/100% 直接短路。
+func roll_crit() -> bool:
+	if _effective_crit_chance <= 0.0:
+		return false
+	if _effective_crit_chance >= 1.0:
+		return true
+	return _crit_rng.randf() < _effective_crit_chance
 
 
 ## 直接设置当前生命（跨房间传递用），钳制在 0..max_health。
@@ -362,15 +408,16 @@ func _resolve_hit_box(base_box: Rect2, direction: int, per_side_offset: int) -> 
 
 
 func get_attack_damage() -> int:
-	return _slash.damage
+	return _effective_attack_damage
 
 
 func get_health() -> int:
 	return _health
 
 
+## 有效最大生命：基础值经 `player.max_health` 印记倍率缩放后的结果。
 func get_max_health() -> int:
-	return max_health
+	return _effective_max_health
 
 
 func get_invulnerable_ticks() -> int:
@@ -398,11 +445,11 @@ func take_damage(amount: int, source_position: Vector2) -> bool:
 		return false
 
 	_health = maxi(_health - amount, 0)
-	_invulnerable_ticks = invulnerability_ticks
+	_invulnerable_ticks = _effective_invulnerability_ticks
 	_hitstun_ticks = hitstun_ticks
 	_knockback_velocity_x = _knockback_direction(source_position) * knockback_speed
 	var depleted := _health == 0
-	health_changed.emit(_health, max_health)
+	health_changed.emit(_health, get_max_health())
 	if depleted:
 		health_depleted.emit()
 	return true
@@ -526,7 +573,12 @@ func _update_visual_anchor() -> void:
 
 
 func _update_slash_visual() -> void:
-	_slash_visual.visible = _slash.has_attack_box()
+	var active := _slash.has_attack_box()
+	_slash_visual.visible = active
+	if active:
+		# 攻击范围印记会缩放有效攻击框，占位挥砍色块同步跟随，判定与画面一致。
+		_slash_visual.position = _effective_attack_box.position
+		_slash_visual.size = _effective_attack_box.size
 
 
 func _update_facing(axis: float) -> void:
@@ -661,14 +713,14 @@ func _on_parameters_changed(previous: Dictionary) -> void:
 			or previous["player.invulnerability_blink_interval_ticks"] != invulnerability_blink_interval_ticks:
 		if _combat_simulation == null or not _combat_simulation.is_hit_stop_active():
 			_update_invulnerability_visual()
-	var old_max: int = previous["player.max_health"]
-	if old_max != max_health:
-		if _health > 0:
-			_health = clampi(_health + max_health - old_max, 1, max_health)
-		health_changed.emit(_health, max_health)
 	# 热改基值后按仍生效的局内印记重算缓存，物理推进立即使用新值。
+	var old_max := _effective_max_health
 	_refresh_effective_values()
 	_sync_run_coyote()
+	if old_max != _effective_max_health:
+		if _health > 0:
+			_health = clampi(_health + _effective_max_health - old_max, 1, _effective_max_health)
+		health_changed.emit(_health, _effective_max_health)
 
 
 ## 用当前基值与局内印记刷新缓存有效值。任何效果键缺失时都等于基值。
@@ -689,6 +741,46 @@ func _refresh_effective_values() -> void:
 	)), 1)
 	_effective_attack_move_speed = RunBuild.apply_to(
 		float(parameters.read("player.attack_move_speed")), "player.attack_move_speed", _run_marks
+	)
+	_effective_attack_anticipation_ticks = _scaled_ticks("player.attack_anticipation_ticks")
+	_effective_attack_recovery_ticks = _scaled_ticks("player.attack_recovery_ticks")
+	_effective_attack_damage = maxi(1, roundi(
+		float(parameters.read("player.attack_damage")) * _multiplier("player.attack_damage")
+	))
+	_effective_attack_box = _scale_attack_box(
+		parameters.rect("player.attack_box"), _multiplier("player.attack_box")
+	)
+	_effective_crit_chance = clampf(_multiplier("player.crit_chance") - 1.0, 0.0, 1.0)
+	_effective_invulnerability_ticks = _scaled_ticks("player.invulnerability_ticks")
+	_effective_max_health = maxi(1, roundi(
+		float(parameters.read("player.max_health")) * _multiplier("player.max_health")
+	))
+	_apply_effective_values_to_slash()
+
+
+func _multiplier(effect: String) -> float:
+	return float(_run_multipliers.get(effect, 1.0))
+
+
+## 离散帧数按倍率缩放，每个阶段至少保留 1 个物理 tick。
+func _scaled_ticks(effect: String) -> int:
+	return maxi(1, roundi(float(parameters.read(effect)) * _multiplier(effect)))
+
+
+## 攻击框按倍率等比缩放偏移与尺寸，镜像仍由 HitboxResolver 统一处理。
+func _scale_attack_box(base_box: Rect2, multiplier: float) -> Rect2:
+	return Rect2(base_box.position * multiplier, base_box.size * multiplier)
+
+
+func _apply_effective_values_to_slash() -> void:
+	if _slash == null:
+		return
+	_slash.apply_effective_values(
+		_effective_attack_anticipation_ticks,
+		int(parameters.read("player.attack_active_ticks")),
+		_effective_attack_recovery_ticks,
+		_effective_attack_damage,
+		_effective_attack_box
 	)
 
 

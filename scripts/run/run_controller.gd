@@ -285,10 +285,16 @@ func _enter_battle(node_type: String = RouteGenerator.TYPE_COMBAT) -> void:
 	# 先让印记刷新有效最大生命，再写入跨房间生命，避免新上限提升被旧上限截断。
 	player.apply_run_marks(RunBuild.merge([], _run_state.all_marks()))
 	player.set_health(_run_state.health)
+	# 每层锁血次数与赐福随本场战斗注入，同层下一场由败/胜写回剩余次数。
+	player.set_last_stand_charges(_run_state.last_stand_charges)
+	player.apply_run_benedictions(_run_state.owned_benedictions)
 
 
 func _on_battle_won() -> void:
-	if not _run_state.report_battle_result(true, _room.get_player().get_health()):
+	var player := _room.get_player()
+	if not _run_state.report_battle_result(
+		true, player.get_health(), player.get_last_stand_charges()
+	):
 		return
 	_freeze_room()
 	if _run_state.is_weapon_reselect_pending():
@@ -337,7 +343,10 @@ func _on_weapon_reselect_continued() -> void:
 
 
 func _on_battle_lost() -> void:
-	if not _run_state.report_battle_result(false, _room.get_player().get_health()):
+	var player := _room.get_player()
+	if not _run_state.report_battle_result(
+		false, player.get_health(), player.get_last_stand_charges()
+	):
 		return
 	_freeze_room()
 	_timing_frozen = true

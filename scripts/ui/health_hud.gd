@@ -9,6 +9,11 @@ extends CanvasLayer
 const FILLED_COLOR := Color(0.86, 0.27, 0.32, 1.0)
 const EMPTY_COLOR := Color(0.25, 0.22, 0.28, 1.0)
 const SLOT_COUNT := 3
+## 锁血保护触发后的短暂高亮帧数；由物理 tick 推进，便于无头回归断言。
+const LAST_STAND_FLASH_TICKS := 12
+const LAST_STAND_FLASH_COLOR := Color(1.0, 0.88, 0.35, 1.0)
+const TEXT_NORMAL_COLOR := Color(1.0, 1.0, 1.0, 1.0)
+const LAST_STAND_STATUS_PREFIX := "锁血"
 
 @export var player_path: NodePath
 
@@ -16,6 +21,8 @@ var _player: Player
 var _filled_count: int = 0
 var _max_health: int = SLOT_COUNT
 var _health_text := Label.new()
+var _last_stand_charges: int = 0
+var _flash_remaining_ticks: int = 0
 
 @onready var _slots: Array[ColorRect] = [
 	$Lives/Block1 as ColorRect,
@@ -32,9 +39,21 @@ func _ready() -> void:
 	_player = get_node_or_null(player_path) as Player
 	if _player != null:
 		_player.health_changed.connect(_on_health_changed)
+		_player.last_stand_charges_changed.connect(_on_last_stand_charges_changed)
+		_player.last_stand_triggered.connect(_on_last_stand_triggered)
+		_last_stand_charges = _player.get_last_stand_charges()
 		_render(_player.get_health(), _player.get_max_health())
 	else:
 		_render(0, SLOT_COUNT)
+
+
+## 锁血高亮按物理 tick 衰减，不受渲染暂停影响，也便于测试逐帧断言。
+func _physics_process(_delta: float) -> void:
+	if _flash_remaining_ticks <= 0:
+		return
+	_flash_remaining_ticks -= 1
+	if _flash_remaining_ticks == 0:
+		_health_text.modulate = TEXT_NORMAL_COLOR
 
 
 func get_filled_count() -> int:
@@ -54,6 +73,22 @@ func get_displayed_max_health() -> int:
 	return _max_health
 
 
+## 当前显示的锁血保护剩余次数；训练房默认 0。
+func get_last_stand_charges() -> int:
+	return _last_stand_charges
+
+
+## 有剩余次数时返回「锁血N」，次数耗尽或训练房未注入时返回空串（保持界面简洁）。
+func get_last_stand_status_text() -> String:
+	if _last_stand_charges <= 0:
+		return ""
+	return "%s%d" % [LAST_STAND_STATUS_PREFIX, _last_stand_charges]
+
+
+func is_last_stand_flashing() -> bool:
+	return _flash_remaining_ticks > 0
+
+
 func is_slot_filled(index: int) -> bool:
 	return index >= 0 and index < _filled_count
 
@@ -68,6 +103,17 @@ func _on_health_changed(current_health: int, max_health: int) -> void:
 	_render(current_health, max_health)
 
 
+func _on_last_stand_charges_changed(remaining: int) -> void:
+	_last_stand_charges = remaining
+	if _player != null:
+		_render(_player.get_health(), _player.get_max_health())
+
+
+func _on_last_stand_triggered() -> void:
+	_flash_remaining_ticks = LAST_STAND_FLASH_TICKS
+	_health_text.modulate = LAST_STAND_FLASH_COLOR
+
+
 func _render(current_health: int, max_health: int) -> void:
 	_max_health = max_health
 	_filled_count = clampi(current_health, 0, max_health)
@@ -75,6 +121,9 @@ func _render(current_health: int, max_health: int) -> void:
 	_health_text.visible = not use_slots
 	if not use_slots:
 		_health_text.text = "%d / %d" % [_filled_count, max_health]
+		var status := get_last_stand_status_text()
+		if not status.is_empty():
+			_health_text.text += " " + status
 	for index in _slots.size():
 		_slots[index].visible = use_slots
 		_slots[index].color = FILLED_COLOR if index < _filled_count else EMPTY_COLOR

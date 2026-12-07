@@ -402,6 +402,8 @@ func test_defeat_waits_for_explicit_button_then_restarts_with_the_same_seed() ->
 	assert_bool(_run.select_node(0, 1)).is_true()
 	var room := _run.get_current_room()
 	room.parameters.edit("stop.heavy_ticks", 1)
+	# 本套件验证次数耗尽后的正常败北；先清空本场锁血次数（#44）。
+	room.get_player().set_last_stand_charges(0)
 	await get_tree().physics_frame
 	var player := room.get_player()
 	assert_bool(player.take_damage(player.get_health(), room.get_enemy().global_position)).is_true()
@@ -599,6 +601,8 @@ func test_keyboard_focus_navigation_and_activation_on_defeat_and_summary() -> vo
 	assert_bool(_run.select_node(0, 1)).is_true()
 	var room := _run.get_current_room()
 	room.parameters.edit("stop.heavy_ticks", 1)
+	# 本套件验证次数耗尽后的正常败北；先清空本场锁血次数（#44）。
+	room.get_player().set_last_stand_charges(0)
 	await get_tree().physics_frame
 	var player := room.get_player()
 	assert_bool(player.take_damage(player.get_health(), room.get_enemy().global_position)).is_true()
@@ -655,6 +659,8 @@ func test_restart_clicks_do_not_leak_mouse_or_touch_into_next_battle() -> void:
 	assert_bool(_run.select_node(0, 1)).is_true()
 	var room := _run.get_current_room()
 	room.parameters.edit("stop.heavy_ticks", 1)
+	# 本套件验证次数耗尽后的正常败北；先清空本场锁血次数（#44）。
+	room.get_player().set_last_stand_charges(0)
 	await get_tree().physics_frame
 	var player := room.get_player()
 	assert_bool(player.take_damage(player.get_health(), room.get_enemy().global_position)).is_true()
@@ -675,6 +681,7 @@ func test_restart_clicks_do_not_leak_mouse_or_touch_into_next_battle() -> void:
 	Input.action_release("attack_mouse")
 
 	# 再验证直接触点按住重开按钮进入下一战，保留并释放旧触点均不误触攻击。
+	next.set_last_stand_charges(0)
 	assert_bool(next.take_damage(next.get_health(), _run.get_current_room().get_enemy().global_position)).is_true()
 	assert_bool(await _wait_until(_run.is_awaiting_restart)).is_true()
 	await _ticks(RunController.RESTART_GRACE_TICKS)
@@ -988,6 +995,8 @@ func test_defeat_in_elite_preserves_heavy_hit_stop_and_grants_no_rewards() -> vo
 	assert_bool(_run.select_node(0, 4)).is_true()
 	var room := _run.get_current_room()
 	room.parameters.edit("stop.heavy_ticks", 3)
+	# 本套件验证次数耗尽后的正常败北；先清空本场锁血次数（#44）。
+	room.get_player().set_last_stand_charges(0)
 	await get_tree().physics_frame
 
 	var state := _run.get_run_state()
@@ -1074,6 +1083,8 @@ func test_defeat_after_shop_spend_shows_unified_summary_and_resets_timings_on_bo
 	assert_bool(_run.select_node(0, 4)).is_true()
 	var room := _run.get_current_room()
 	room.parameters.edit("stop.heavy_ticks", 1)
+	# 本套件验证次数耗尽后的正常败北；先清空本场锁血次数（#44）。
+	room.get_player().set_last_stand_charges(0)
 	await get_tree().physics_frame
 	var player := room.get_player()
 	assert_bool(player.take_damage(player.get_health(), room.get_enemy().global_position)).is_true()
@@ -1106,6 +1117,8 @@ func test_defeat_after_shop_spend_shows_unified_summary_and_resets_timings_on_bo
 	assert_bool(_run.select_node(0, 0)).is_true()
 	room = _run.get_current_room()
 	room.parameters.edit("stop.heavy_ticks", 1)
+	# 本套件验证次数耗尽后的正常败北；先清空本场锁血次数（#44）。
+	room.get_player().set_last_stand_charges(0)
 	await get_tree().physics_frame
 	player = room.get_player()
 	assert_bool(player.take_damage(player.get_health(), room.get_enemy().global_position)).is_true()

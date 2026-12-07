@@ -28,6 +28,10 @@ const INITIAL_PITY_OFFSET_PERMILLE := -500
 ## 局外货币 M 单局预览上限（见科技树 v1 公式）。
 const META_CURRENCY_CAP := 12
 
+const EVENT_FLOOR_INCOME_CAP := 70
+const EVENT_RUN_INCOME_CAP := 150
+enum EventChoiceStatus { REJECTED, CONFIRM_LETHAL, SETTLED }
+
 ## 阶段 2 赐福 ID：纯正面机制效果，单局唯一，供商店/休息处等下游系统消费。
 const BENEDICTION_DESPERATE_POWER := "benediction_desperate_power"
 const BENEDICTION_REST_ANY := "benediction_rest_any"
@@ -70,6 +74,10 @@ var owned_benedictions: Array[String] = []
 var purify_count: int = 0
 ## 当前商店货架状态；进店首次生成后持久化，离开后清空。
 var shop_state: Dictionary = {}
+var seen_event_ids: Array[String] = []
+var event_income_this_floor: int = 0
+var event_income_total: int = 0
+var current_event_state: Dictionary = {}
 ## 已购买、尚未到期的补给物临时效果：
 ## {id, effect, amount, scope: "next_battle" | "current_floor"}。
 var active_supplements: Array = []
@@ -119,6 +127,10 @@ func reset(run_seed: int) -> void:
 	owned_benedictions.clear()
 	purify_count = 0
 	shop_state = {}
+	seen_event_ids.clear()
+	event_income_this_floor = 0
+	event_income_total = 0
+	current_event_state = {}
 	active_supplements = []
 	selected_marks = []
 	positive_marks = []
@@ -221,10 +233,16 @@ func advance_to(next_floor: int, next_node: int, node_type: String = "") -> bool
 	else:
 		if next_floor != floor_index + 1 or next_node != 0:
 			return false
+	var drawn_event: Dictionary = {}
+	if actual_type == RouteGenerator.TYPE_EVENT:
+		drawn_event = _draw_event(next_floor, next_node)
+		if drawn_event.is_empty():
+			return false
 	var previous_floor := floor_index
 	floor_index = next_floor
 	node_index = next_node
 	if next_floor > previous_floor:
+		event_income_this_floor = 0
 		last_stand_charges = EconomyRules.last_stand_per_floor()
 		_clear_supplements_with_scope("current_floor")
 	_current_node_type = actual_type
@@ -233,6 +251,11 @@ func advance_to(next_floor: int, next_node: int, node_type: String = "") -> bool
 	_rest_heal_used = false
 	_rest_enhance_used = false
 	_node_settled = false
+	current_event_state = {}
+	if not drawn_event.is_empty():
+		var event_id: String = drawn_event["id"]
+		seen_event_ids.append(event_id)
+		current_event_state["event_id"] = event_id
 	if actual_type != RouteGenerator.TYPE_SHOP:
 		shop_state = {}
 	changed.emit()
@@ -441,6 +464,8 @@ func begin_node_option() -> bool:
 		return false
 	if _run_completed or _run_defeated:
 		return false
+	if _current_node_type == RouteGenerator.TYPE_EVENT and current_event().is_empty():
+		return false
 	if _current_node_type == RouteGenerator.TYPE_SHOP and not _ensure_shop_state():
 		return false
 	_node_option_pending = true
@@ -452,6 +477,225 @@ func begin_node_option() -> bool:
 ## 当前是否处于非战斗节点选项阶段。
 func is_node_option_pending() -> bool:
 	return _node_option_pending
+
+
+## 当前事件在进入节点时固定，界面只读取已有抽样。
+func current_event() -> Dictionary:
+	return EventCatalog.find(str(current_event_state.get("event_id", "")))
+
+
+func event_choices() -> Array:
+	return current_event().get("choices", [])
+
+
+func has_event_result() -> bool:
+	return current_event_state.has("result")
+
+
+func event_receipt() -> Dictionary:
+	var receipt: Dictionary = current_event_state.get("result", {})
+	return receipt.duplicate(true)
+
+
+func event_result_has_effects() -> bool:
+	var receipt: Dictionary = current_event_state.get("result", {})
+	var effects: Dictionary = receipt.get("result", {})
+	return not effects.is_empty()
+
+
+func event_free_choice_index() -> int:
+	var choices := event_choices()
+	for index in choices.size():
+		if choices[index]["is_free"]:
+			return index
+	return -1
+
+
+func event_lethal_choice_index() -> int:
+	return int(current_event_state.get("lethal_choice_index", -1))
+
+
+func event_choice_hp_cost(choice: Dictionary) -> int:
+	var cost: Dictionary = choice["cost"]
+	return int(cost.get("hp", 0)) + ceili(
+		effective_max_health() * float(cost.get("hp_ratio", 0.0))
+	)
+
+
+func event_choice_is_lethal(choice: Dictionary) -> bool:
+	var hp_cost := event_choice_hp_cost(choice)
+	return hp_cost > 0 and health <= hp_cost
+
+
+## 生命不足走致死确认，只有其他资源缺口会禁用选项。
+func event_choice_block_reason(choice: Dictionary) -> String:
+	var cost: Dictionary = choice["cost"]
+	if currency < int(cost.get("currency", 0)):
+		return "货币不足"
+	if cost.has("remove_positive") and _event_mark_index(positive_marks, cost["remove_positive"]) < 0:
+		return "缺少对应正面印记"
+	if cost.has("add_negative"):
+		var mark: Dictionary = EventCatalog.contract(cost["add_negative"])["negative_mark"]
+		if _event_mark_index(negative_marks, mark["id"]) >= 0:
+			return "已有对应负面印记"
+	# 先检查全部分支的资源门槛，按钮状态不会泄露这次的概率结果。
+	for outcome: Dictionary in choice["outcomes"]:
+		var result: Dictionary = outcome["result"]
+		if (
+			result.has("remove_negative")
+			and _event_mark_index(negative_marks, result["remove_negative"]) < 0
+		):
+			return "缺少对应负面印记"
+		if result.has("upgrade_positive"):
+			var contract := EventCatalog.contract(result["upgrade_positive"])
+			var mark: Dictionary = contract["mark"]
+			var index := _event_mark_index(positive_marks, mark["id"])
+			if (
+				index < 0 or cost.get("remove_positive") == mark["id"]
+				or absf(positive_marks[index]["amount"]) >= absf(mark["amount"])
+			):
+				return "缺少可强化的正面印记"
+	return ""
+
+
+func submit_event_choice(index: int) -> EventChoiceStatus:
+	if not _event_action_allowed() or event_lethal_choice_index() >= 0:
+		return EventChoiceStatus.REJECTED
+	var choices := event_choices()
+	if index < 0 or index >= choices.size():
+		return EventChoiceStatus.REJECTED
+	var choice: Dictionary = choices[index]
+	if not event_choice_block_reason(choice).is_empty():
+		return EventChoiceStatus.REJECTED
+	if event_choice_is_lethal(choice):
+		current_event_state["lethal_choice_index"] = index
+		changed.emit()
+		return EventChoiceStatus.CONFIRM_LETHAL
+	_settle_event_choice(index, choice)
+	return EventChoiceStatus.SETTLED
+
+
+func cancel_event_lethal() -> bool:
+	if not _event_action_allowed() or event_lethal_choice_index() < 0:
+		return false
+	current_event_state.erase("lethal_choice_index")
+	changed.emit()
+	return true
+
+
+func confirm_event_lethal() -> bool:
+	if not _event_action_allowed():
+		return false
+	var index := event_lethal_choice_index()
+	var choices := event_choices()
+	if index < 0 or index >= choices.size():
+		return false
+	var choice: Dictionary = choices[index]
+	if not event_choice_is_lethal(choice) or not event_choice_block_reason(choice).is_empty():
+		return false
+	current_event_state.erase("lethal_choice_index")
+	current_event_state["choice_index"] = index
+	health = 0
+	_run_defeated = true
+	_node_option_pending = false
+	_node_settled = true
+	changed.emit()
+	return true
+
+
+func _event_action_allowed() -> bool:
+	return (
+		_current_node_type == RouteGenerator.TYPE_EVENT and _node_option_pending
+		and not _node_settled and not _run_defeated and not _run_completed
+		and not _battle_in_progress and not _reward_pending and not _weapon_reselect_pending
+	)
+
+
+func _draw_event(for_floor: int, for_node: int) -> Dictionary:
+	var available: Array = []
+	for event: Dictionary in EventCatalog.events():
+		if not seen_event_ids.has(event["id"]) and for_floor + 1 >= event["floor_min"] \
+				and for_floor + 1 <= event["floor_max"]:
+			available.append(event)
+	var draw_seed := hash("%d:event:%d:%d" % [seed_value, for_floor, for_node])
+	return EventCatalog.pick_weighted(available, draw_seed)
+
+
+func _event_outcome(choice: Dictionary) -> Dictionary:
+	var draw_seed := hash("%d:event_choice:%d:%d:%s" % [
+		seed_value, floor_index, node_index, choice["id"],
+	])
+	return EventCatalog.pick_weighted(choice["outcomes"], draw_seed)
+
+
+func _settle_event_choice(index: int, choice: Dictionary) -> void:
+	var cost: Dictionary = choice["cost"]
+	var result: Dictionary = _event_outcome(choice)["result"]
+	var before_hp := health
+	var old_max := effective_max_health()
+	health -= event_choice_hp_cost(choice)
+	currency -= int(cost.get("currency", 0))
+	if cost.has("remove_positive"):
+		_remove_event_positive(cost["remove_positive"])
+	if cost.has("add_negative"):
+		_append_contract_mark(EventCatalog.contract(cost["add_negative"]), "negative_mark", negative_marks)
+	if result.has("remove_negative"):
+		var negative_index := _event_mark_index(negative_marks, result["remove_negative"])
+		_remove_negative_mark(negative_index)
+	if result.has("add_positive"):
+		_append_contract_mark(EventCatalog.contract(result["add_positive"]), "mark", positive_marks)
+	if result.has("upgrade_positive"):
+		var contract := EventCatalog.contract(result["upgrade_positive"])
+		_remove_event_positive(contract["mark"]["id"])
+		_append_contract_mark(contract, "mark", positive_marks)
+	_apply_max_health_delta(old_max)
+	health = mini(effective_max_health(), health + int(result.get("heal", 0)))
+
+	var raw_gain := int(result.get("currency", 0))
+	var grant := mini(raw_gain, maxi(0, mini(
+		EVENT_FLOOR_INCOME_CAP - event_income_this_floor, EVENT_RUN_INCOME_CAP - event_income_total
+	)))
+	if grant < raw_gain:
+		push_warning("Event %s choice %s income capped: %d -> %d G" % [
+			current_event_state["event_id"], choice["id"], raw_gain, grant,
+		])
+	currency += grant
+	event_income_this_floor += grant
+	event_income_total += grant
+	current_event_state["choice_index"] = index
+	current_event_state["result"] = {
+		"currency_granted": grant, "currency_spent": int(cost.get("currency", 0)),
+		"health_delta": health - before_hp, "income_capped": grant < raw_gain,
+		"result": result.duplicate(true), "cost": cost.duplicate(true),
+	}
+	_node_option_pending = false
+	_node_settled = true
+	changed.emit()
+
+
+## 同 id 只保留幅度最大的生效值。交出印记时移除所有同 id 的记录。
+func _event_mark_index(marks: Array, mark_id: String) -> int:
+	var best := -1
+	for index in marks.size():
+		var entry: Variant = marks[index]
+		if entry is Dictionary and entry.get("id") == mark_id and (best < 0 or absf(entry["amount"]) > absf(marks[best]["amount"])):
+			best = index
+	return best
+
+
+func _remove_event_positive(mark_id: String) -> void:
+	for index in range(positive_marks.size() - 1, -1, -1):
+		var mark: Variant = positive_marks[index]
+		if mark is Dictionary and mark.get("id") == mark_id:
+			positive_marks.remove_at(index)
+			_remove_selected_mark(mark)
+
+
+func _remove_negative_mark(index: int) -> void:
+	var removed: Dictionary = negative_marks[index]
+	negative_marks.remove_at(index)
+	_remove_selected_mark(removed)
+
 
 
 ## 休息处单次恢复量：有效最大生命的比例向上取整；比例来自 EconomyRules。
@@ -602,8 +846,7 @@ func commit_shop_purify(negative_index: int = 0) -> bool:
 	if price <= 0 or currency < price:
 		return false
 	var old_max := effective_max_health()
-	negative_marks.remove_at(negative_index)
-	_remove_selected_mark(removed)
+	_remove_negative_mark(negative_index)
 	currency -= price
 	purify_count += 1
 	shop_state["shop_purified_here"] = true
@@ -704,26 +947,23 @@ func _reprice_shop_slots() -> void:
 	shop_state["slots"] = slots
 
 
-## 应用契约的正负印记；购买与战斗奖励共用，保证正负追踪一致。
+## 购买和战斗奖励应用整份契约，事件可单独应用其中一枚印记。
 func _apply_contract_marks(contract: Dictionary) -> void:
-	var positive: Variant = contract.get("mark")
-	if not positive is Dictionary:
+	if not contract.get("mark") is Dictionary:
 		return
-	var rarity := str(contract.get("rarity", ""))
-	var source_id := str(contract.get("id", ""))
-	selected_marks.append((positive as Dictionary).duplicate(true))
-	var tracked_positive: Dictionary = (positive as Dictionary).duplicate(true)
-	tracked_positive["rarity"] = rarity
-	tracked_positive["source_contract_id"] = source_id
-	positive_marks.append(tracked_positive)
+	_append_contract_mark(contract, "mark", positive_marks)
+	_append_contract_mark(contract, "negative_mark", negative_marks)
 
-	var negative: Variant = contract.get("negative_mark")
-	if negative is Dictionary:
-		selected_marks.append((negative as Dictionary).duplicate(true))
-		var tracked_negative: Dictionary = (negative as Dictionary).duplicate(true)
-		tracked_negative["rarity"] = rarity
-		tracked_negative["source_contract_id"] = source_id
-		negative_marks.append(tracked_negative)
+
+func _append_contract_mark(contract: Dictionary, key: String, marks: Array) -> void:
+	var mark: Variant = contract.get(key)
+	if not mark is Dictionary:
+		return
+	selected_marks.append(mark.duplicate(true))
+	var tracked: Dictionary = mark.duplicate(true)
+	tracked["rarity"] = str(contract.get("rarity", ""))
+	tracked["source_contract_id"] = str(contract.get("id", ""))
+	marks.append(tracked)
 
 
 ## 购买补给物：即时回血直接结算；临时增益写入 active_supplements 并带生命周期。
@@ -886,6 +1126,8 @@ func _finish_rest_action() -> void:
 
 ## 提交离开非战斗节点：仅限非战斗节点，解除选项阶段锁。
 func commit_node_leave() -> bool:
+	if _current_node_type == RouteGenerator.TYPE_EVENT:
+		return submit_event_choice(event_free_choice_index()) == EventChoiceStatus.SETTLED
 	if not NON_COMBAT_NODE_TYPES.has(_current_node_type):
 		return false
 	if not _node_option_pending or _battle_in_progress or _reward_pending:
@@ -914,6 +1156,10 @@ func snapshot() -> Dictionary:
 		"owned_benedictions": owned_benedictions.duplicate(),
 		"purify_count": purify_count,
 		"shop_state": shop_state.duplicate(true),
+		"seen_event_ids": seen_event_ids.duplicate(),
+		"event_income_this_floor": event_income_this_floor,
+		"event_income_total": event_income_total,
+		"current_event_state": current_event_state.duplicate(true),
 		"active_supplements": active_supplements.duplicate(true),
 		"selected_marks": selected_marks.duplicate(true),
 		"positive_marks": positive_marks.duplicate(true),
@@ -984,6 +1230,18 @@ static func from_snapshot(data: Dictionary) -> RunState:
 	state.purify_count = maxi(0, int(data.get("purify_count", 0)))
 	var shop: Variant = data.get("shop_state", {})
 	state.shop_state = shop.duplicate(true) if shop is Dictionary else {}
+	var seen: Variant = data.get("seen_event_ids", [])
+	if seen is Array:
+		for event_id: Variant in seen:
+			if DataValidator.is_non_empty_string(event_id) and not state.seen_event_ids.has(event_id):
+				state.seen_event_ids.append(event_id)
+	state.event_income_total = clampi(int(data.get("event_income_total", 0)), 0, EVENT_RUN_INCOME_CAP)
+	state.event_income_this_floor = clampi(
+		int(data.get("event_income_this_floor", 0)), 0, mini(EVENT_FLOOR_INCOME_CAP, state.event_income_total)
+	)
+	var event: Variant = data.get("current_event_state", {})
+	if event is Dictionary:
+		state.current_event_state = event.duplicate(true)
 	var supplements: Variant = data.get("active_supplements", [])
 	state.active_supplements = []
 	if supplements is Array:
@@ -1043,4 +1301,12 @@ static func from_snapshot(data: Dictionary) -> RunState:
 		and (state._battle_consumed or state._option_consumed or state._run_completed)
 	)
 	state._node_settled = bool(data.get("node_settled", inferred_settled))
+	# 阶段 1 快照可能已进入占位事件，但尚未记录抽样。
+	if state._current_node_type == RouteGenerator.TYPE_EVENT and not state._node_settled \
+			and not state._run_defeated and state.current_event_state.is_empty():
+		var drawn := state._draw_event(state.floor_index, state.node_index)
+		if not drawn.is_empty():
+			var event_id: String = drawn["id"]
+			state.current_event_state["event_id"] = event_id
+			state.seen_event_ids.append(event_id)
 	return state

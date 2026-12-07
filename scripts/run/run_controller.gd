@@ -44,6 +44,7 @@ var _room: BattleRoom
 var _offered: Array = []
 var _awaiting_contract := false
 var _awaiting_node_option := false
+var _awaiting_shop := false
 var _awaiting_weapon_reselect := false
 var _awaiting_restart := false
 var _restart_grace_ticks := 0
@@ -56,6 +57,7 @@ var _timing_frozen := false
 @onready var _route_view: RouteView = $RouteView
 @onready var _contract_view: ContractView = $ContractView
 @onready var _node_option_view: NodeOptionView = $NodeOptionView
+@onready var _shop_view: ShopView = $ShopView
 @onready var _weapon_reselect_view: WeaponReselectView = $WeaponReselectView
 @onready var _room_slot: Node2D = $RoomSlot
 @onready var _message: CanvasLayer = $Message
@@ -67,11 +69,17 @@ var _timing_frozen := false
 func _ready() -> void:
 	UiFont.apply_tree(_message)
 	EconomyRules.rules()
+	ShopRules.rules()
+	ShopItems.items()
 	_catalog = ContractDraft.load_catalog(ContractDraft.CATALOG_PATH)
 	_route_view.node_selected.connect(_on_node_selected)
 	_route_view.seed_submitted.connect(_on_seed_submitted)
 	_contract_view.contract_chosen.connect(_on_contract_chosen)
 	_node_option_view.option_submitted.connect(_on_node_option_submitted)
+	_shop_view.purchase_requested.connect(_on_shop_purchase_requested)
+	_shop_view.purify_requested.connect(_on_shop_purify_requested)
+	_shop_view.refresh_requested.connect(_on_shop_refresh_requested)
+	_shop_view.leave_requested.connect(_on_shop_leave_requested)
 	_weapon_reselect_view.continued.connect(_on_weapon_reselect_continued)
 	_restart_same_seed_button.gui_input.connect(_on_restart_same_seed_input)
 	_change_seed_button.gui_input.connect(_on_change_seed_input)
@@ -88,6 +96,7 @@ func start_run(seed_value: int) -> void:
 	_offered = []
 	_awaiting_contract = false
 	_awaiting_node_option = false
+	_awaiting_shop = false
 	_awaiting_weapon_reselect = false
 	_awaiting_restart = false
 	_restart_grace_ticks = 0
@@ -97,6 +106,7 @@ func start_run(seed_value: int) -> void:
 	_timing_frozen = false
 	_contract_view.visible = false
 	_node_option_view.visible = false
+	_shop_view.visible = false
 	_weapon_reselect_view.visible = false
 	_message.visible = false
 	_set_restart_buttons_visible(false)
@@ -176,6 +186,14 @@ func is_awaiting_node_option() -> bool:
 	return _awaiting_node_option
 
 
+func is_awaiting_shop() -> bool:
+	return _awaiting_shop
+
+
+func get_shop_view() -> ShopView:
+	return _shop_view
+
+
 func is_awaiting_weapon_reselect() -> bool:
 	return _awaiting_weapon_reselect
 
@@ -187,15 +205,61 @@ func continue_weapon_reselect() -> bool:
 
 
 func submit_node_option_primary() -> bool:
+	if _awaiting_shop:
+		return submit_shop_purchase(0)
 	if not _awaiting_node_option:
 		return false
 	return _node_option_view.submit_primary() and not _awaiting_node_option
 
 
 func submit_node_option_leave() -> bool:
+	if _awaiting_shop:
+		return submit_shop_leave()
 	if not _awaiting_node_option:
 		return false
 	return _node_option_view.submit_leave() and not _awaiting_node_option
+
+
+## 购买商店槽位（下标或 item_id）；成功后界面保持驻留等待下一次操作。
+func submit_shop_purchase(slot: Variant = 0) -> bool:
+	return _submit_shop_action(func() -> bool: return _run_state.commit_shop_purchase(slot))
+
+
+## 自选净化第 negative_index 个负面印记；成功后界面保持驻留。
+func submit_shop_purify(negative_index: int = 0) -> bool:
+	return _submit_shop_action(
+		func() -> bool: return _run_state.commit_shop_purify(negative_index)
+	)
+
+
+## 花 15 G 重抽整架 6 个槽位；成功后界面保持驻留。
+func submit_shop_refresh() -> bool:
+	return _submit_shop_action(func() -> bool: return _run_state.commit_shop_refresh())
+
+
+## 商店操作共用前置校验、失败解锁与成功回灌；离开需要额外收尾，单独处理。
+func _submit_shop_action(action: Callable) -> bool:
+	if not _awaiting_shop:
+		return false
+	if not action.call():
+		_shop_view.unlock()
+		return false
+	_shop_view.refresh_view()
+	return true
+
+
+## 主动离开商店并结算节点。只有这一步会解除 RunState 选项阶段锁。
+func submit_shop_leave() -> bool:
+	if not _awaiting_shop:
+		return false
+	if not _run_state.commit_node_leave():
+		_shop_view.unlock()
+		return false
+	_awaiting_node_option = false
+	_awaiting_shop = false
+	_shop_view.visible = false
+	_show_map(true)
+	return true
 
 
 func get_offered_contracts() -> Array:
@@ -285,11 +349,48 @@ func _enter_node_option(node_type: String) -> void:
 		_show_map()
 		return
 	_awaiting_node_option = true
+	if node_type == RouteGenerator.TYPE_SHOP:
+		_awaiting_shop = true
+		_shop_view.show_shop(_run_state)
+		return
+	_awaiting_shop = false
 	_node_option_view.show_option(node_type, _run_state)
+
+
+func _on_shop_purchase_requested(slot_index: int) -> void:
+	if not _awaiting_shop:
+		return
+	submit_shop_purchase(slot_index)
+
+
+func _on_shop_purify_requested(negative_index: int) -> void:
+	if not _awaiting_shop:
+		return
+	submit_shop_purify(negative_index)
+
+
+func _on_shop_refresh_requested() -> void:
+	if not _awaiting_shop:
+		return
+	submit_shop_refresh()
+
+
+func _on_shop_leave_requested() -> void:
+	if not _awaiting_shop:
+		return
+	submit_shop_leave()
 
 
 func _on_node_option_submitted(action: String) -> void:
 	if not _awaiting_node_option:
+		return
+	if _awaiting_shop:
+		# 旧 NodeOptionView 接口若被外部误用于商店，仍走驻留商店的真实结算。
+		match action:
+			NodeOptionView.ACTION_BUY:
+				submit_shop_purchase(0)
+			NodeOptionView.ACTION_LEAVE:
+				submit_shop_leave()
 		return
 	var accepted := false
 	match action:
@@ -335,6 +436,12 @@ func _enter_battle(node_type: String = RouteGenerator.TYPE_COMBAT) -> void:
 	# 每层锁血次数与赐福随本场战斗注入，同层下一场由败/胜写回剩余次数。
 	player.set_last_stand_charges(_run_state.last_stand_charges)
 	player.apply_run_benedictions(_run_state.owned_benedictions)
+	var opening_guard_multiplier := 1.0
+	if _run_state.has_benediction(RunState.BENEDICTION_OPENING_SURGE):
+		var opening_effect := ShopItems.benediction_effect(RunState.BENEDICTION_OPENING_SURGE)
+		opening_guard_multiplier = float(opening_effect.get("amount", 1.0))
+	player.set_opening_guard_damage_multiplier(opening_guard_multiplier)
+	player.apply_battle_supplements(_run_state.active_supplements)
 
 
 func _on_battle_won() -> void:

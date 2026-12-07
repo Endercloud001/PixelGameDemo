@@ -1,7 +1,7 @@
 class_name RunController
 extends Control
 
-## 一局流程：地图 → 战斗 → 契约 → 地图。失败后按任意键以同一种子重开。
+## 一局流程：地图 → 战斗 → 契约 → 地图。败北或试玩结束后可同种子重开或返回改种子。
 ##
 ## 每场战斗都实例化新的房间；切换界面或房间时清掉旧触点与鼠标攻击按住，
 ## 菜单点击不会变成战斗里的攻击按下沿。
@@ -27,11 +27,12 @@ const ENEMY_MAX_HEALTH_BY_TYPE := {
 }
 ## 显示失败或结算后先忽略输入这么多 tick，避免触屏补发的模拟鼠标事件立刻触发重开。
 const RESTART_GRACE_TICKS := 30
-const DEFEAT_TEXT := "战斗失败\n按任意键以同一种子重开"
+const DEFEAT_TEXT := "战斗失败"
 const SUMMARY_TITLE := "本轮试玩结束"
 const SUMMARY_MARKS_TITLE := "累计印记："
 const SUMMARY_NO_MARKS := "无"
-const SUMMARY_FOOTER := "按任意键重开"
+const NORMAL_FRAME_COLOR := Color(0.1, 0.09, 0.13, 1)
+const FOCUS_FRAME_COLOR := Color(1.0, 0.95, 0.55, 1)
 
 @export var start_seed: int = 1
 
@@ -54,15 +55,23 @@ var _selection_accepted := false
 @onready var _room_slot: Node2D = $RoomSlot
 @onready var _message: CanvasLayer = $Message
 @onready var _message_label: Label = $Message/Label
+@onready var _restart_same_seed_button: ColorRect = $Message/RestartSameSeedButton
+@onready var _change_seed_button: ColorRect = $Message/ChangeSeedButton
 
 
 func _ready() -> void:
 	UiFont.apply_tree(_message)
 	_catalog = ContractDraft.load_catalog(ContractDraft.CATALOG_PATH)
 	_route_view.node_selected.connect(_on_node_selected)
+	_route_view.seed_submitted.connect(_on_seed_submitted)
 	_contract_view.contract_chosen.connect(_on_contract_chosen)
 	_node_option_view.option_submitted.connect(_on_node_option_submitted)
 	_weapon_reselect_view.continued.connect(_on_weapon_reselect_continued)
+	_restart_same_seed_button.gui_input.connect(_on_restart_same_seed_input)
+	_change_seed_button.gui_input.connect(_on_change_seed_input)
+	for button: ColorRect in [_restart_same_seed_button, _change_seed_button]:
+		button.focus_entered.connect(_update_restart_button_focus_visual.bind(button))
+		button.focus_exited.connect(_update_restart_button_focus_visual.bind(button))
 	start_run(start_seed)
 
 
@@ -80,6 +89,8 @@ func start_run(seed_value: int) -> void:
 	_node_option_view.visible = false
 	_weapon_reselect_view.visible = false
 	_message.visible = false
+	_set_restart_buttons_visible(false)
+	_route_view.set_seed_text(str(seed_value))
 	_show_map()
 
 
@@ -154,16 +165,28 @@ func get_message_text() -> String:
 	return _message_label.text if _message.visible else ""
 
 
+func restart_same_seed() -> bool:
+	if not _awaiting_restart or _restart_grace_ticks > 0:
+		return false
+	start_run(_run_state.seed_value)
+	return true
+
+
+func return_to_seed_input() -> bool:
+	if not _awaiting_restart or _restart_grace_ticks > 0:
+		return false
+	_awaiting_restart = false
+	_restart_grace_ticks = 0
+	_message.visible = false
+	_set_restart_buttons_visible(false)
+	_discard_room()
+	_route_view.show_route(_route, _run_state.current_position(), PLAYABLE_TYPES, false)
+	return true
+
+
 func _physics_process(_delta: float) -> void:
 	if _restart_grace_ticks > 0:
 		_restart_grace_ticks -= 1
-
-
-func _input(event: InputEvent) -> void:
-	if not _awaiting_restart or _restart_grace_ticks > 0 or not _is_press(event):
-		return
-	get_viewport().set_input_as_handled()
-	start_run(_run_state.seed_value)
 
 
 func _on_node_selected(floor_index: int, node_index: int) -> void:
@@ -282,7 +305,7 @@ func _on_battle_lost() -> void:
 	if not _run_state.report_battle_result(false, _room.get_player().get_health()):
 		return
 	_freeze_room()
-	_show_message(DEFEAT_TEXT)
+	_show_message(DEFEAT_TEXT, true)
 	_awaiting_restart = true
 	_restart_grace_ticks = RESTART_GRACE_TICKS
 
@@ -317,22 +340,55 @@ func get_summary_text() -> String:
 		lines.append(SUMMARY_NO_MARKS)
 	for mark: Dictionary in marks:
 		lines.append(ContractView.describe_mark(mark))
-	lines.append("")
-	lines.append(SUMMARY_FOOTER)
 	return "\n".join(lines)
 
 
 func _show_summary() -> void:
 	_clear_room_input()
 	_route_view.visible = false
-	_show_message(get_summary_text())
+	_show_message(get_summary_text(), true)
 	_awaiting_restart = true
 	_restart_grace_ticks = RESTART_GRACE_TICKS
 
 
-func _show_message(text: String) -> void:
+func _show_message(text: String, show_restart_buttons: bool = false) -> void:
 	_message_label.text = text
+	_set_restart_buttons_visible(show_restart_buttons)
 	_message.visible = true
+
+
+func _set_restart_buttons_visible(buttons_visible: bool) -> void:
+	_restart_same_seed_button.visible = buttons_visible
+	_change_seed_button.visible = buttons_visible
+	if buttons_visible:
+		_restart_same_seed_button.grab_focus()
+		_update_restart_button_focus_visual(_restart_same_seed_button)
+		_update_restart_button_focus_visual(_change_seed_button)
+	else:
+		for button: ColorRect in [_restart_same_seed_button, _change_seed_button]:
+			if button.has_focus():
+				button.release_focus()
+			_update_restart_button_focus_visual(button)
+
+
+func _update_restart_button_focus_visual(button: ColorRect) -> void:
+	button.color = FOCUS_FRAME_COLOR if button.has_focus() else NORMAL_FRAME_COLOR
+
+
+func _on_seed_submitted(seed_value: int) -> void:
+	start_run(seed_value)
+
+
+func _on_restart_same_seed_input(event: InputEvent) -> void:
+	if _is_button_activate(event):
+		get_viewport().set_input_as_handled()
+		restart_same_seed()
+
+
+func _on_change_seed_input(event: InputEvent) -> void:
+	if _is_button_activate(event):
+		get_viewport().set_input_as_handled()
+		return_to_seed_input()
 
 
 ## 停住房间推进，菜单期间的按键与触点不会进入玩家输入。
@@ -361,9 +417,18 @@ func _clear_room_input() -> void:
 	source.mouse_attack_requires_release = Input.is_action_pressed("attack_mouse")
 
 
-static func _is_press(event: InputEvent) -> bool:
+static func _is_button_activate(event: InputEvent) -> bool:
+	if _is_press(event):
+		return true
 	if event is InputEventKey:
-		return event.pressed and not event.echo
-	if event is InputEventMouseButton or event is InputEventScreenTouch:
-		return event.pressed
+		return (
+			not event.echo
+			and (event.is_action_pressed("ui_accept") or event.is_action_pressed("ui_select"))
+		)
 	return false
+
+
+static func _is_press(event: InputEvent) -> bool:
+	if event is InputEventMouseButton:
+		return event.pressed and event.button_index == MOUSE_BUTTON_LEFT
+	return event is InputEventScreenTouch and event.pressed

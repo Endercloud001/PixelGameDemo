@@ -2,7 +2,7 @@
 
 一个横版、2D、像素风的动作冒险 Roguelike 小游戏。
 
-- 目标平台：Windows PC 与 Android / iOS 手机
+- 目标平台：Windows PC 与 Android 手机（iOS 暂不考虑，见[访谈 Q2](docs/grilling/2026-12-04-grilling-session.md)）
 - 画风：可爱、温馨的像素风
 - 流畅优先。增加特效、粒子或弹道前，按[切片规格](docs/specs_and_tickets/vertical-slice-1.spec.md)核对目标设备帧率和包体口径（见 [ADR-0002](docs/ADRs/0002-package-size-metrics.md)）。
 - 技术栈：Godot 4.3 + GDScript，Compatibility 渲染器。选型和排除的技术见[引擎 ADR](docs/ADRs/0001-engine-choice.md)。
@@ -21,9 +21,11 @@
 
 ## 当前状态
 
-工程已有 320×180 切片房间和 gdUnit4 headless 测试链路，下方可运行攻击命中演示。
+工程已完成阶段 1（占位三层 24 节点贯通：`#33–#38`），具备种子输入、全 6 类 24 节点流程、普通/精英/Boss 占位战斗、商店/休息处/事件单屏选项、Boss 后占位重选壳、统一胜败结算（含 `M` 预览与分项计时）、双入口重开以及 34 套件 / 331 项 gdUnit4 headless 测试链路。
 
 - 构想：[`docs/plans/basic_idea.md`](docs/plans/basic_idea.md)
+- 完整开发路线图（草案）：[`docs/plans/game_development_roadmap.md`](docs/plans/game_development_roadmap.md)
+- 阶段 1 规格与工单/实测取证：[`docs/specs_and_tickets/stage-1-placeholder-run.spec.md`](docs/specs_and_tickets/stage-1-placeholder-run.spec.md) · [`docs/specs_and_tickets/stage-1-placeholder-run.tickets.md`](docs/specs_and_tickets/stage-1-placeholder-run.tickets.md)
 - 启动计划：[`docs/plans/minimal_bootup_plan.md`](docs/plans/minimal_bootup_plan.md)
 - 引擎与技术调研：[`docs/research/engine_and_tech_survey.md`](docs/research/engine_and_tech_survey.md)
 
@@ -37,7 +39,7 @@
 
 工具链版本：**Godot 4.3.stable**，**gdUnit4 4.3.1**（以 `addons/gdUnit4` 入库）。
 
-- 用 Godot 4.3 打开本目录下的 `project.godot`，按 **F5** 进入垂直切片 2 流程入口；单房间手感回归用 `res://scenes/rooms/room_01.tscn` 单独启动。窗口默认 960×540（320×180 的 3 倍整数缩放），像素保持锐利。
+- 用 Godot 4.3 打开本目录下的 `project.godot`，按 **F5** 进入垂直切片 2 流程入口；单房间手感回归用 `res://scenes/rooms/room_01.tscn` 单独启动。桌面窗口默认 960×540（`project.godot` 的窗口尺寸覆盖，即逻辑视口的 3 倍），可自由缩放，像素按整数倍放大保持锐利。
 - 运行全部自动化测试（headless，不需要窗口）：
 
   ```powershell
@@ -83,7 +85,7 @@ Godot 不在 PATH 时用 `-Godot <Godot 可执行文件路径>` 指定。
 
 双击 `PixelGameDemo.exe` 进入垂直切片 2 的流程入口 `res://scenes/run/run.tscn`（地图 → 战斗 → 契约）；原单房间仍可用 `godot --path . res://scenes/rooms/room_01.tscn` 单独启动。PCK 内嵌在 EXE 中，旁置 `BUILD_INFO.txt` 供试玩前核对完整 Git SHA、UTC 构建时间、Godot 版本和平台。按 F2 可查看包内记录与判定框。预设见 `export_presets.cfg`。`addons/`、`tests/`、`reports/`、`docs/` 不进入产物，运行时 GDScript 随包导出，`build/` 已被忽略。
 
-实测（Godot 4.3.stable、官方默认模板、含 Player 运行时资源）：`84,368,016` 字节（约 80.4 MiB）；Deflate 下载压缩约 31.2 MB。按 [ADR-0002](docs/ADRs/0002-package-size-metrics.md) 的分口径目标，原始产物 90 MB 门禁已通过；30 MB 是下载体积目标与模板裁剪成功后的 stretch，不再作为原始 EXE 的硬门禁。官方默认 export template 本身约 84.2 MB，压到 30 MB 需要自编译精简模板；本票只记录实测，不做模板裁剪。
+实测（Godot 4.3.stable、官方默认模板、含阶段 1 全流程与 GB2312 常用汉字子集字体）：`84,850,112` 字节；Deflate ZIP 下载体积 `30,793,098` 字节。按 [ADR-0002](docs/ADRs/0002-package-size-metrics.md) 的分口径目标，原始产物 90 MB 门禁已通过；30 MB 是下载体积目标与模板裁剪成功后的 stretch，不再作为原始 EXE 的硬门禁。官方默认 export template 本身约 84.2 MB，压到 30 MB 需要自编译精简模板；本阶段只记录实测，不做模板裁剪。
 
 ### 手机触屏设置
 
@@ -110,7 +112,7 @@ adb install -r build/android/PixelGameDemo-debug.apk
 adb shell am start -n org.pixelgamedemo.vs1/com.godot.game.GodotApp
 ```
 
-启动后是 320×180 的整数缩放画面。用左侧摇杆移动，右侧两个按钮跳跃和挥砍。官方模板中的两套 ABI 均会进入 APK。生成的 `android/`、签名文件和 `build/` 保留在本地。
+游戏内部以 320×180 的逻辑视口渲染，再按能放进设备屏幕的最大整数倍放大，屏幕多出的部分留黑边；设备的物理分辨率因机型而异，不等于 320×180。用左侧摇杆移动，右侧两个按钮跳跃和挥砍。官方模板中的两套 ABI 均会进入 APK。生成的 `android/`、签名文件和 `build/` 保留在本地。
 
 ### CI（GitHub Actions）
 

@@ -20,6 +20,7 @@
 - 步骤 5（首个 spec 与 tickets）已完成：spec 为 GitHub issue #1，20 张 tracer bullet ticket 为 #2–#21，全部带原生 blocked-by 依赖。仓库内快照见 `docs/specs_and_tickets/`。
 - 步骤 6 已完成。Windows 与 Android 真机可运行第一个垂直切片，20 张实施票已关闭。音频由切片规格明确延期，Web 导出为可选项。
 - 步骤 7 已完成本轮验收。用户逐项确认 Windows 试玩清单第 1–9 项，确认 Android 真机操作，并决定保留现有模块、按需重构。[验收工单 #1](https://github.com/Endercloud001/PixelGameDemo/issues/1) · [下一轮实施计划](vertical_slice_2_plan.md)
+- 后续（2026-12-07）：切片 2 已完成；从当前原型到完整游戏的整体路线见[开发路线图（草案）](game_development_roadmap.md)，该文档止于路线，尚未进入新的 spec 与 tickets。
 
 ### 启动计划验收记录
 

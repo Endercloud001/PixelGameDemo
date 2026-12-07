@@ -4,7 +4,7 @@
 
 - 目标平台：Windows PC 与 Android 手机（iOS 暂不考虑，见[访谈 Q2](docs/grilling/2026-12-04-grilling-session.md)）
 - 画风：可爱、温馨的像素风
-- 流畅优先。增加特效、粒子或弹道前，按[切片规格](docs/specs_and_tickets/vertical-slice-1.spec.md)核对目标设备帧率和包体口径（见 [ADR-0002](docs/ADRs/0002-package-size-metrics.md)）。
+- 流畅优先。增加特效、粒子或弹道前，按[切片规格](docs/archived/vs1-vs2/vertical-slice-1.spec.md)核对目标设备帧率和包体口径（见 [ADR-0002](docs/ADRs/0002-package-size-metrics.md)）。
 - 技术栈：Godot 4.3 + GDScript，Compatibility 渲染器。选型和排除的技术见[引擎 ADR](docs/ADRs/0001-engine-choice.md)。
 
 ## 文档结构
@@ -17,17 +17,19 @@
 | `docs/grilling/` | 需求访谈记录 |
 | `docs/specs_and_tickets/` | 规格与任务拆分，当前任务进度以 issue tracker 为准 |
 | `docs/created_by_human/` | 用户手写、不作为 agent 产出维护的原始资料 |
-| `docs/archived/` | 已废弃但保留追溯的文档 |
+| `docs/archived/` | 只读冻结的历史快照；由 `.githooks/pre-commit` 与 CI 的归档只读守卫保护，常规文档更新不改动 |
 
 ## 当前状态
 
-工程已完成阶段 1（占位三层 24 节点贯通：`#33–#38`，[PR #39](https://github.com/Endercloud001/PixelGameDemo/pull/39) 合入 `main@e86c739`，远端 Issue `#33–#38` 已全部关闭），具备种子输入、全 6 类 24 节点流程、普通/精英/Boss 占位战斗、商店/休息处/事件单屏选项、Boss 后占位重选壳、统一胜败结算（含 `M` 预览与分项计时）、双入口重开以及 `34` 套件 / `331` 项 gdUnit4 headless 测试链路。
+阶段 1（占位三层 24 节点贯通，Issues `#33–#38`）已通过 [PR #39](https://github.com/Endercloud001/PixelGameDemo/pull/39) 合入 `main`，关单后规格、工单与双端实测取证已整体迁入 [`docs/archived/stage-1/`](docs/archived/stage-1/) 冻结；当前处于阶段 2（首层加深/回填）的启动前沿。实时进度与验收证据只以 GitHub Issue / PR 为准，本文不缓存阶段中转状态。
 
 - 构想：[`docs/plans/basic_idea.md`](docs/plans/basic_idea.md)
-- 完整开发路线图（草案）：[`docs/plans/game_development_roadmap.md`](docs/plans/game_development_roadmap.md)
-- 阶段 1 规格与工单/实测取证：[`docs/specs_and_tickets/stage-1-placeholder-run.spec.md`](docs/specs_and_tickets/stage-1-placeholder-run.spec.md) · [`docs/specs_and_tickets/stage-1-placeholder-run.tickets.md`](docs/specs_and_tickets/stage-1-placeholder-run.tickets.md)
-- 启动计划：[`docs/plans/minimal_bootup_plan.md`](docs/plans/minimal_bootup_plan.md)
+- 完整开发路线图：[`docs/plans/game_development_roadmap.md`](docs/plans/game_development_roadmap.md)
+- 科技树与局外成长：[`docs/plans/tech_tree_v1.md`](docs/plans/tech_tree_v1.md)
+- 实时任务进度与验收证据：[GitHub Issues](https://github.com/Endercloud001/PixelGameDemo/issues) · [Pull Requests](https://github.com/Endercloud001/PixelGameDemo/pulls)
 - 引擎与技术调研：[`docs/research/engine_and_tech_survey.md`](docs/research/engine_and_tech_survey.md)
+- 测试用例数与结果不在此处缓存，以 `scripts/run_tests.ps1` 的实际输出与 CI 检查为准。
+- 历史快照（只读）：[`docs/archived/stage-1/`](docs/archived/stage-1/) 阶段 1 规格、工单与双端实测记录；[`docs/archived/vs1-vs2/`](docs/archived/vs1-vs2/) 切片 1–3 规格、计划与启动计划。
 
 ## 协作参考
 
@@ -39,7 +41,7 @@
 
 工具链版本：**Godot 4.3.stable**，**gdUnit4 4.3.1**（以 `addons/gdUnit4` 入库）。
 
-- 用 Godot 4.3 打开本目录下的 `project.godot`，按 **F5** 进入阶段 1（占位三层 24 节点贯通）流程入口 `res://scenes/run/run.tscn`；单房间手感回归用 `res://scenes/rooms/room_01.tscn` 单独启动。桌面窗口默认 960×540（`project.godot` 的窗口尺寸覆盖，即逻辑视口的 3 倍），可自由缩放，像素按整数倍放大保持锐利。
+- 用 Godot 4.3 打开本目录下的 `project.godot`，按 **F5** 进入当前主流程（占位三层 24 节点贯通）入口 `res://scenes/run/run.tscn`；单房间手感回归用 `res://scenes/rooms/room_01.tscn` 单独启动。桌面窗口默认 960×540（`project.godot` 的窗口尺寸覆盖，即逻辑视口的 3 倍），可自由缩放，像素按整数倍放大保持锐利。
 - 运行全部自动化测试（headless，不需要窗口）：
 
   ```powershell
@@ -83,9 +85,9 @@ powershell -ExecutionPolicy Bypass -File scripts/export_windows.ps1
 
 Godot 不在 PATH 时用 `-Godot <Godot 可执行文件路径>` 指定。
 
-双击 `PixelGameDemo.exe` 进入阶段 1 的流程入口 `res://scenes/run/run.tscn`（种子输入 → 三层 24 节点 → 胜败结算与重开）；原单房间仍可用 `godot --path . res://scenes/rooms/room_01.tscn` 单独启动。PCK 内嵌在 EXE 中，旁置 `BUILD_INFO.txt` 供试玩前核对完整 Git SHA、UTC 构建时间、Godot 版本和平台。按 F2 可查看包内记录与判定框。预设见 `export_presets.cfg`。`addons/`、`tests/`、`reports/`、`docs/` 不进入产物，运行时 GDScript 随包导出，`build/` 已被忽略。
+双击 `PixelGameDemo.exe` 进入当前主流程入口 `res://scenes/run/run.tscn`（种子输入 → 三层 24 节点 → 胜败结算与重开）；原单房间仍可用 `godot --path . res://scenes/rooms/room_01.tscn` 单独启动。PCK 内嵌在 EXE 中，旁置 `BUILD_INFO.txt` 供试玩前核对完整 Git SHA、UTC 构建时间、Godot 版本和平台。按 F2 可查看包内记录与判定框。预设见 `export_presets.cfg`。`addons/`、`tests/`、`reports/`、`docs/` 不进入产物，运行时 GDScript 随包导出，`build/` 已被忽略。
 
-实测（Godot 4.3.stable、官方默认模板、含阶段 1 全流程与 GB2312 常用汉字子集字体）：`84,850,112` 字节；Deflate ZIP 下载体积 `30,793,098` 字节。按 [ADR-0002](docs/ADRs/0002-package-size-metrics.md) 的分口径目标，原始产物 90 MB 门禁已通过；30 MB 是下载体积目标与模板裁剪成功后的 stretch，不再作为原始 EXE 的硬门禁。官方默认 export template 本身约 84.2 MB，压到 30 MB 需要自编译精简模板；本阶段只记录实测，不做模板裁剪。
+实测字节数不在本文写死：本地按 `scripts/export_windows.ps1` 的输出核对，CI 的 `scripts/smoke_windows_export.ps1` 按 [ADR-0002](docs/ADRs/0002-package-size-metrics.md) 断言 EXE 原始产物 `≤ 90 MB`（10⁶ 字节口径）。阶段 1 的基线字节、下载体积与门禁解释记录在 [`docs/archived/stage-1/`](docs/archived/stage-1/) 历史快照中；官方默认 export template 本身已占大部分体积，30 MB 级下载体积属模板裁剪后的 stretch，不是原始 EXE 的硬门禁。
 
 ### 手机触屏设置
 
@@ -114,7 +116,7 @@ adb shell am start -n org.pixelgamedemo.vs1/com.godot.game.GodotApp
 
 游戏内部以 320×180 的逻辑视口渲染，再按能放进设备屏幕的最大整数倍放大，屏幕多出的部分留黑边；设备的物理分辨率因机型而异，不等于 320×180。用左侧摇杆移动，右侧两个按钮跳跃和挥砍。官方模板中的两套 ABI 均会进入 APK。生成的 `android/`、签名文件和 `build/` 保留在本地。
 
-实测（Godot 4.3.stable、阶段 1 基线 `c56e90e`、双 ABI debug APK）：`54,283,543` 字节（≤ `55 MB` 门禁通过），APK 条目未压缩总和 `156,580,608` 字节（AAB 下载口径未测）。小米 `22041211AC`（Android 14）实测 24 节点通关与 12 场完整战斗采样：最低完整秒 `60 FPS`（均值 `60.68 FPS`）、`TOTAL PSS` `205,876–243,620 KB`（≤ `250 MB`），详见[阶段 1 工单与实测取证](docs/specs_and_tickets/stage-1-placeholder-run.tickets.md)。
+实测字节数、SHA-256 与 ADR-0002 三口径（原始产物、下载压缩、未压缩条目总和）以 `scripts/export_android.ps1` 和 `scripts/verify_android_apk.ps1` 的门禁输出为准：debug APK 原始产物硬门禁为 `≤ 55 MB`，真机性能口径为最低完整秒 `≥ 45 FPS`、`TOTAL PSS ≤ 250 MB`。阶段 1 的基线采样（双 ABI APK、小米 `22041211AC` 24 节点通关与 12 场完整战斗）记录在 [`docs/archived/stage-1/`](docs/archived/stage-1/)；单次采样证据写入已被忽略的 `reports/`，不随仓库提交。
 
 ### CI（GitHub Actions）
 

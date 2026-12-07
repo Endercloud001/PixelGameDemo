@@ -20,13 +20,13 @@ Infer the repo from `git remote -v`; `gh` does this automatically when run insid
 
 ## 垂直切片依赖边同步
 
-依赖边的唯一真相源是 `docs/specs_and_tickets/vertical-slice-1.tickets.json`，字段 `blocked_by_issues` **一律填 issue 号**。
+切片依赖边的真相源由各阶段 tickets JSON 指定：运行同步脚本时用 `--source <tickets.json>` 指向该阶段文件，字段 `blocked_by_issues` **一律填 issue 号**。不传 `--source` 时默认读取 VS1 的归档工单 `docs/archived/vs1-vs2/vertical-slice-1.tickets.json`。
 
 发布切片工单时，用同步脚本批量建边并复核：
 
 ```bash
-python scripts/sync_issue_deps.py --dry-run   # 看差异
-python scripts/sync_issue_deps.py --apply     # 幂等同步并复核
+python scripts/sync_issue_deps.py --source docs/specs_and_tickets/<stage>.tickets.json --dry-run   # 看差异
+python scripts/sync_issue_deps.py --source docs/specs_and_tickets/<stage>.tickets.json --apply     # 幂等同步并复核
 ```
 
 完成标准是最后一行 `FAIL=0`。**没有贴出这个输出，不得宣称发布完成。**

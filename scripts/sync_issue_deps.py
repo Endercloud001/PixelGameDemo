@@ -4,8 +4,13 @@
 用法：
     python scripts/sync_issue_deps.py --dry-run   # 只打印差异
     python scripts/sync_issue_deps.py --apply     # 补齐缺失边、清理多余边并复核
+    python scripts/sync_issue_deps.py --source docs/specs_and_tickets/<stage>.tickets.json --dry-run
 
-退出码 0 表示 FAIL=0。任何读取或写入错误都会以退出码 2 报出，不静默跳过。
+切片依赖边的真相源由各阶段 JSON 指定，用 ``--source`` 指向该阶段文件。默认读取已归档的
+VS1 工单：``docs/archived/vs1-vs2/vertical-slice-1.tickets.json``。
+
+退出码 0 表示 FAIL=0。任何读取或写入错误都会以退出码 2 报出，不静默跳过；指定的
+``--source`` 文件不存在时同样以退出码 2 给出清晰报错。
 """
 
 from __future__ import annotations
@@ -17,7 +22,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-SOURCE = ROOT / "docs" / "specs_and_tickets" / "vertical-slice-1.tickets.json"
+DEFAULT_SOURCE = ROOT / "docs" / "archived" / "vs1-vs2" / "vertical-slice-1.tickets.json"
 
 
 def gh(*args: str) -> subprocess.CompletedProcess:
@@ -46,14 +51,40 @@ def actual_deps(name: str, issue: int) -> set[int]:
     return {int(x["number"]) for x in data}
 
 
+def explicit_source(argv: list[str]) -> Path | None:
+    """在 argparse 之前解析 --source，确保文件缺失时始终给出清晰报错。"""
+    for i, arg in enumerate(argv):
+        if arg == "--source" and i + 1 < len(argv):
+            return Path(argv[i + 1])
+        if arg.startswith("--source="):
+            return Path(arg.split("=", 1)[1])
+    return None
+
+
 def main() -> int:
+    argv = sys.argv[1:]
+    if not any(a in ("-h", "--help") for a in argv):
+        early = explicit_source(argv)
+        if early is not None and not early.is_file():
+            die(f"tickets 源文件不存在：{early}")
+
     ap = argparse.ArgumentParser(description="按 tickets JSON 同步 GitHub issue 依赖边")
+    ap.add_argument(
+        "--source",
+        type=Path,
+        default=DEFAULT_SOURCE,
+        help=f"切片 tickets JSON 路径（默认 {DEFAULT_SOURCE.relative_to(ROOT)}）",
+    )
     g = ap.add_mutually_exclusive_group(required=True)
     g.add_argument("--dry-run", action="store_true", help="只打印差异，不修改")
     g.add_argument("--apply", action="store_true", help="补齐缺失边、清理多余边")
-    args = ap.parse_args()
+    args = ap.parse_args(argv)
 
-    data = json.loads(SOURCE.read_text(encoding="utf-8"))
+    source: Path = args.source
+    if not source.is_file():
+        die(f"tickets 源文件不存在：{source}")
+
+    data = json.loads(source.read_text(encoding="utf-8"))
     name = repo_name()
     drift = 0
 

@@ -27,12 +27,17 @@ jobs:
         with:
           persist-credentials: false
           clean: true
+          fetch-depth: 0
 
       - name: Assert no pre-existing generated directories
         run: |
           foreach ($d in '.godot', 'build', 'reports') {
             if (Test-Path -LiteralPath $d) { throw "干净检出不应已有 $d" }
           }
+
+      - name: Guard archived docs (pull_request only)
+        if: github.event_name == 'pull_request'
+        run: python -B scripts/hooks/check_archived_readonly.py --base "origin/${{ github.base_ref }}" --head HEAD
 
       - name: Check portable agent dispatch
         run: python -B -m unittest discover -s scripts/hooks -v

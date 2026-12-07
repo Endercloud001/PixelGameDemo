@@ -1,6 +1,6 @@
 # Qliphoth 完整游戏开发路线图（草案）
 
-> 状态：路线草案 v0.3（2026-12-07），基线 `main` 的 `f3beb45`。**本文止于路线草案**：它是一张 Wayfinder 决策地图，不是 spec，不含工单，不授权任何实现。
+> 状态：路线草案 v0.4（2026-12-07），基线 `main` 的 `bf8eb48`。**本文止于路线草案**：它是一张 Wayfinder 决策地图，不是 spec，不含工单，不授权任何实现。
 > 标记约定（区分谁拍的板）：
 >
 > - 【用户已定】用户在本项目对话中明确给出的方向。
@@ -41,9 +41,9 @@
    → /code-review →（/pr）→ /retro
 ```
 
-**当前位置：阶段 1 的 `/grill-with-docs` 已完成证据复核。** 当前默认已记录（见 §11 与[阶段 1 访谈记录](../grilling/2026-12-07-stage1-grilling.md)），等待用户认可共享理解或提出异议；后续若获授权才进入 `/to-spec`（并走 G4 正式接缝确认），而不是直接 `/implement`。每个阶段都要独立走完下面的闸门。
+**当前位置：阶段 2 的 G1 前沿。** 阶段 1 已走完 G1–G8 并归档（见下方进度更新与 §6.2）；阶段 2（首层加深/回填）重新从 `/grill-with-docs` 起步，每个阶段都要独立走完下面的闸门。
 
-> 进度更新（2026-12-07）：阶段 1（[规格](../specs_and_tickets/stage-1-placeholder-run.spec.md)、[工单与实测证据](../specs_and_tickets/stage-1-placeholder-run.tickets.md)，Issues `#33–#38` 均已 `CLOSED`）已通过 [PR #39](https://github.com/Endercloud001/PixelGameDemo/pull/39) 合入 `main`（`e86c739`），`main` CI（[`47782946555`](https://github.com/Endercloud001/PixelGameDemo/actions/runs/47782946555)）通过：34 套件 / 331 项测试全过，Windows（84,850,112 B，ZIP 30,793,098 B）与 Android（54,283,543 B）满足 ADR-0002 门禁，小米 `22041211AC` 真机完成 24 节点通关与 12 场完整战斗采样（最低完整秒 60 FPS、均值 60.68 FPS、`TOTAL PSS` 205,876–243,620 KB，占位实测基线总耗时 428.02s），并完成 MuMu 模拟器 `x86_64` 24 节点复测。当前已进入**阶段 2（首层加深/回填）**的前沿准备（G1–G3 待启动）。
+> 进度更新（2026-12-07）：阶段 1（Issues `#33–#38`）已通过 [PR #39](https://github.com/Endercloud001/PixelGameDemo/pull/39) 合入 `main`，关单后规格、工单与双端实测证据已迁入 [`../archived/stage-1/`](../archived/stage-1/) 冻结。用例数、包体字节与真机采样以 CI、导出脚本与归档记录为准，本文不重复缓存。当前处于**阶段 2（首层加深/回填）**的前沿准备（G1–G3 待启动）。
 
 ### 3.2 每个阶段都要过的闸门
 
@@ -62,6 +62,11 @@
 
 上下文纪律：G1 到 G5 尽量在**同一个上下文窗口**内完成，不要中途清空；超出「聪明区」（约 15 万 token）时在阶段边界 `/compact`；换目录、换 harness 或把原型支线拆出去才用 `/handoff`（`PHASE-BOUNDARIES.md`）。一次会话只解一张需要人在场的决策票。
 
+**阶段切换的文档约定（阶段 1 复盘 P2-6 固化）**：
+
+- **先合入规格再切开发 worktree**：`G5` 确认并发布 Issue 前，先把本阶段规格与路线图更新提交合入 `main`，再从同一含最新规格的基线切出各实施 worktree；不在主工作区长期悬置未提交的规格改动，避免并行 worktree 从过期基线开工、收口时人工搬运。
+- **阶段内 spec/tickets 单一真相源与收口归档**：实时进度与验收证据只保留在 GitHub Issue / PR，不再双向回写本地 Markdown 勾选框；阶段关单后用 `git mv` 把该阶段规格与工单迁入 `docs/archived/` 冻结，由 [归档只读守卫](../../.githooks/pre-commit) 与 CI 拦截对已归档文件的正文改写。
+
 ### 3.3 p-stack 辅助（不替代 Matt 流程）
 
 
@@ -78,20 +83,22 @@
 
 ## 4. 已证实的起点
 
+> 本节保留路线图起草（2026-12-07、阶段 1 实施前）的起点快照，用于追溯当时的判断依据，**不是当前状态**；阶段 1 之后的现状、最新数字与验收证据见 §3.1 进度更新、CI 运行结果与 [`../archived/stage-1/`](../archived/stage-1/) 归档记录。
+
 
 | 事实                                                                                                                 | 证据                                                                                                                                                                                                             |
 | ------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 切片 1（手感原型）与切片 2（种子路线、两场战斗、三选一契约、局内印记、试玩结算）已签收，双端真机跑通                                                               | [启动计划验收记录](minimal_bootup_plan.md)、[切片 2 计划](vertical_slice_2_plan.md)                                                                                                                                         |
-| 代码：纯逻辑的路线生成、`RunState`、契约抽取与合并，加真实场景流程；34 套测试，旧草稿记录 294 项全过                                                        | [`route_generator.gd`](../../scripts/run/route_generator.gd)、[`run_state.gd`](../../scripts/run/run_state.gd)、[`contract_draft.gd`](../../scripts/build/contract_draft.gd)；[切片 3 草稿](vertical_slice_3_plan.md) |
+| 切片 1（手感原型）与切片 2（种子路线、两场战斗、三选一契约、局内印记、试玩结算）已签收，双端真机跑通                                                               | [启动计划验收记录](../archived/vs1-vs2/minimal_bootup_plan.md)、[切片 2 计划](../archived/vs1-vs2/vertical_slice_2_plan.md)                                                                                                                                         |
+| 代码：纯逻辑的路线生成、`RunState`、契约抽取与合并，加真实场景流程；无头测试以 `scripts/run_tests.ps1` 输出为准（旧草稿记录 294 项全过）                                                        | [`route_generator.gd`](../../scripts/run/route_generator.gd)、[`run_state.gd`](../../scripts/run/run_state.gd)、[`contract_draft.gd`](../../scripts/build/contract_draft.gd)；[切片 3 草稿](../archived/vs1-vs2/vertical_slice_3_plan.md) |
 | 现入口已有失败后「按任意键以同一种子重开」；尚无种子输入界面，也无首层 Boss。`RunState` 只持有生命、印记、奖励与怜悯，**没有货币字段**，但已有可序列化的快照                           | [`run_controller.gd`](../../scripts/run/run_controller.gd)、`run_state.gd`                                                                                                                                      |
-| 玩法范围仍极窄：只有长剑、一种接触伤害敌人、占位色块、**无音频、无存档**（仅触屏设置与调参预设写 `user://`）、只有第 1 层前两场战斗可玩                                       | [切片 1 规格 Out of Scope](../specs_and_tickets/vertical-slice-1.spec.md)                                                                                                                                          |
-| 状态欠账：`advance_to` 可同层跳点、`report_battle_result(true)` 不要求在战斗中、领奖后可重复上报                                              | [切片 3 草稿核对表](vertical_slice_3_plan.md)                                                                                                                                                                         |
+| 玩法范围仍极窄：只有长剑、一种接触伤害敌人、占位色块、**无音频、无存档**（仅触屏设置与调参预设写 `user://`）、只有第 1 层前两场战斗可玩                                       | [切片 1 规格 Out of Scope](../archived/vs1-vs2/vertical-slice-1.spec.md)                                                                                                                                          |
+| 状态欠账：`advance_to` 可同层跳点、`report_battle_result(true)` 不要求在战斗中、领奖后可重复上报                                              | [切片 3 草稿核对表](../archived/vs1-vs2/vertical_slice_3_plan.md)                                                                                                                                                                         |
 | 性能证据偏短：Android 约 2 秒滚动窗口均值 60.6 FPS、PSS 206,233 KB（上限 250 MB），尚无完整战斗全程的最低完整秒，无高频命中压力数据                             | 同上，PR #29 评论                                                                                                                                                                                                   |
-| 包体：Windows 原始 EXE 84,464,848 B（门禁 ≤90 MB）；Android 双 ABI debug APK 53,846,134 B（门禁 ≤55 MB，余量约 1.2 MB）；资源层可动空间约 0.2% | [ADR-0002](../ADRs/0002-package-size-metrics.md)                                                                                                                                                               |
+| 包体：阶段 1 前 Windows 原始 EXE 与 Android 双 ABI debug APK 均在 ADR-0002 的 `90` / `55 MB` 门禁内；资源层可动空间约 0.2%，字节数以导出与校验脚本输出为准 | [ADR-0002](../ADRs/0002-package-size-metrics.md)                                                                                                                                                               |
 | **包体门禁没有自动断言**：导出与校验脚本只记录字节数，仅有 EXE 不小于 1 MB 的下限检查；本机 PATH 上也没有 MSVC `cl` 与 `scons`（自编译模板需要先搭工具链）                  | `scripts/*.ps1` 检索、本机命令                                                                                                                                                                                        |
 
 
-文档口径已同步（2026-12-07）：[README](../../README.md) 的目标平台改为不含 iOS，并区分了逻辑视口 320×180、桌面默认窗口 960×540 与设备实际输出；[经济方案](../research/economy_system_plan.md) 的局外货币部分加了「已被科技树 v1 取代」的更正，原文保留；[构想](basic_idea.md)与 [GLOSSARY](../../GLOSSARY.md) 补了同一澄清。仍需读者留意：ADR-0002 的 MB 按 10⁶ 字节计（84.37 MB、53.81 MB 均为字节数除以 10⁶），而 README 的「约 80.4 MiB」是同一数字的 MiB 写法。
+文档口径已同步（2026-12-07）：[README](../../README.md) 的目标平台改为不含 iOS，并区分了逻辑视口 320×180、桌面默认窗口 960×540 与设备实际输出；[经济方案](../research/economy_system_plan.md) 的局外货币部分加了「已被科技树 v1 取代」的更正，原文保留；[构想](basic_idea.md)与 [GLOSSARY](../../GLOSSARY.md) 补了同一澄清。仍需读者留意：ADR-0002 的 MB 按 10⁶ 字节计，MiB 是同一数字的 2²⁰ 写法；README 与本文都不再缓存具体字节数，以导出、校验脚本的输出和归档记录为准。
 
 ## 5. 已定规则索引（Decisions so far）
 
@@ -111,7 +118,7 @@
 | -------------------------------------------------------------------------- | ------------------------------------------------------------ |
 | 开局 99、折算率 0.8、怜悯 −5%/+0.5%/上限 +20%、稀有度 60/37/3、科技树 55                      | 【已定】（初值，可后调）                                                 |
 | 契约 18 条目录、怜悯万分比 `−500/+50/2000`、玩家默认生命 3                                   | 【旧原型】                                                        |
-| 战斗奖励 12/28/20、商店强化 60/65、净化 25、刷新 15、精英 5 点生命、Boss 9 点生命与 36/24/48 tick 节奏 | 【候选】，出自未被授权的 [切片 3 草稿](vertical_slice_3_plan.md)，部分与经济方案区间不同 |
+| 战斗奖励 12/28/20、商店强化 60/65、净化 25、刷新 15、精英 5 点生命、Boss 9 点生命与 36/24/48 tick 节奏 | 【候选】，出自未被授权的 [切片 3 草稿](../archived/vs1-vs2/vertical_slice_3_plan.md)，部分与经济方案区间不同 |
 
 
 ## 6. 路线
@@ -248,7 +255,7 @@
 4. 验收可观察：headless 测试、导出烟测、真机采样，口径明确。
 5. 能拆成数张单上下文装得下的 tracer bullet。
 
-**当前最接近达标的是阶段 1。** 下面六项已完成阶段 1 `/grill-with-docs` 证据复核（详见[阶段 1 访谈记录](../grilling/2026-12-07-stage1-grilling.md)），均在代码与既有文档中站得住脚，未发现需要阻塞并回主对话的高代价分歧。可逆【agent 默认】已依授权选定并记录，无需逐项审批；等待用户认可共享理解或对具体默认提出异议，后续若获授权才进入 `/to-spec`（G4 测试接缝正式确认仍在 `/to-spec` 进行）。
+**阶段 1 已按这五条标准走完 G4–G8 并归档（见 §6.2 与 [`../archived/stage-1/`](../archived/stage-1/)）。** 下表是阶段 1 进入 `/to-spec` 前的证据复核记录，保留作历史依据（「当前」指当时基线）；阶段 2 的 G1 重新按同一标准判定。六项复核详见[阶段 1 访谈记录](../grilling/2026-12-07-stage1-grilling.md)，均在代码与既有文档中站得住脚，未发现需要阻塞并回主对话的高代价分歧。
 
 
 | 事项             | 复核后的默认                                                                                                                          | 状态与依据                                                                                                                                                                   |
@@ -257,7 +264,7 @@
 | 商店、休息处、事件的占位深度 | 共用同一单屏选项界面；商店提供至少 1 项可花钱的占位购买＋离开，休息处提供「恢复 30% 最大生命（向上取整，3 血回 1）＋离开」，事件仅「免费离开」                                                   | **已复核（【agent 默认】）**；当前 `RunController.PLAYABLE_TYPES` 仅含 `combat` 与 45 tick 自动退出的 `event`；改为按钮式单屏占位可覆盖货币扣减、回血与推进，且不提前做阶段 2 真实内容                                         |
 | 局内货币的奖励与初始值    | 开局 `99`【已定】；战斗奖励取【候选】普通 `12` / 精英 `28` / Boss `20`（阶段 1 固定值，标为可调参数）                                                             | **已复核（初始【已定】，奖励【agent 默认】）**；已核对[经济方案](../research/economy_system_plan.md) §1（12、28、20，区间 10–14 / 24–32 / 20）与 §4 备选方案 B（11/24/20），阶段 1 先取 §1 基准值以聚焦骨架与不变式              |
 | 通关结算页的内容       | 胜利与败北结算均显示种子、剩余生命、局内货币、合并后印记及按 `M = 精英胜场 + 2 × 通过层数 + 3 × 通关`（上限 12）算出的局外货币（只显示不落盘）；并支持同种子重开或返回改种子                              | **已复核（【agent 默认】）**；已核实 `RunController.get_summary_text()` 当前仅输出合并印记，`RunState` 尚无 `currency`、`elite_wins`、`floors_cleared` 字段；公式已与[科技树 v1](tech_tree_v1.md) 核对一致       |
-| 种子输入的范围与错误处理   | 十进制 `0–2147483647`，默认 `1`，非法输入（空值、非整数、越界）留在输入界面提示错误并保留当前局状态                                                                     | **已复核（【agent 默认】）**；已核实 `RunController.start_seed`、`RouteGenerator.generate` 与 `RunState.reset` 均接收 `int`，当前 `RouteView` 尚无输入控件，沿用[切片 3 草稿](vertical_slice_3_plan.md)口径 |
+| 种子输入的范围与错误处理   | 十进制 `0–2147483647`，默认 `1`，非法输入（空值、非整数、越界）留在输入界面提示错误并保留当前局状态                                                                     | **已复核（【agent 默认】）**；已核实 `RunController.start_seed`、`RouteGenerator.generate` 与 `RunState.reset` 均接收 `int`，当前 `RouteView` 尚无输入控件，沿用[切片 3 草稿](../archived/vs1-vs2/vertical_slice_3_plan.md)口径 |
 | 测试接缝           | `RunState` 纯逻辑状态机（含节点顺序推进、战斗/领奖阶段锁、货币与统计快照）＋ `run.tscn` 真实入口的三层贯通流程测试                                                           | **已复核（【初步设想】）**；已核实 `tests/test_run_state.gd` 与 `tests/test_run_flow.gd` 现有接缝可直接承接，正式接缝确认留待 `/to-spec`（G4）                                                              |
 
 
@@ -271,12 +278,12 @@
 
 ## 12. 下一步
 
-> 状态更新（2026-12-07）：阶段 1 已完成 G4–G7 并通过 [PR #39](https://github.com/Endercloud001/PixelGameDemo/pull/39) 合入 `main`（`e86c739`），Issues `#33–#38` 全部关闭（见[阶段 1 工单与实测证据](../specs_and_tickets/stage-1-placeholder-run.tickets.md)）。下一步按 §6.2 / §6.5 启动**阶段 2（首层加深/回填）**的 G1–G3 访谈与调研（可并行开展 D3 包体门禁断言、D4 美术原型、D5 弓原型）。以下为阶段 1 启动前的原始历史记录：
+> 状态更新（2026-12-07）：阶段 1 已完成 G4–G7 并通过 [PR #39](https://github.com/Endercloud001/PixelGameDemo/pull/39) 合入 `main`，Issues `#33–#38` 全部关闭；规格、工单与实测证据已归档于 [`../archived/stage-1/`](../archived/stage-1/)。下一步按 §6.2 / §6.5 启动**阶段 2（首层加深/回填）**的 G1–G3 访谈与调研（可并行开展 D3 包体门禁断言、D4 美术原型、D5 弓原型）。以下为阶段 1 启动前的原始历史记录：
 
 1. 用户审阅本版方向与 §7 的默认；觉得哪项默认不对，直接指出即可，不必逐项回答。
 2. 阶段 1 的 `/grill-with-docs` 已在本轮完成证据复核，§11 的默认与依据已记录（见[阶段 1 访谈记录](../grilling/2026-12-07-stage1-grilling.md)），无需逐项审批；等待用户认可共享理解或提出异议。后续若获授权，才进入 `/to-spec`（含 G4 测试接缝正式确认）与 `/to-tickets`（含 G5 粒度与阻塞边确认），`/implement` 在其后。
 3. 可后台并行、不依赖用户判断的事实类工作：D3 的包体门禁断言；D4 原型的搭建。
-4. 旧 [切片 3 草稿](vertical_slice_3_plan.md) 仅作输入；与本路线冲突的范围、经济数值与验收口径，以用户裁定为准。
+4. 旧 [切片 3 草稿](../archived/vs1-vs2/vertical_slice_3_plan.md) 仅作输入；与本路线冲突的范围、经济数值与验收口径，以用户裁定为准。
 
 ---
 

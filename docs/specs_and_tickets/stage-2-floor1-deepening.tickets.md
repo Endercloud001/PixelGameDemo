@@ -1,8 +1,15 @@
-# 阶段 2：首层加深与系统回填 —— 工单映射
+# 阶段 2：首层加深与系统回填 —— 工单映射（已发布 `#43–#49`）
 
-> **状态**：G5 拆票草案已获用户确认（2026-12-08），按路线图 §3.2 随规格与路线图 PR 合入 `main` 后发布 GitHub Issues 并同步原生依赖边与真实 Issue 号。
+> **状态**：G5 拆票草案已获用户确认并发布为 GitHub Issues `#43–#49`（`ready-for-agent`，`sync_issue_deps.py --apply` 校验 `FAIL=0`，2026-12-08）；后续实时进度与验收证据只保留在 GitHub Issue / PR，本映射不在实施中双向回写。
 > **来源规格**：[阶段 2 本地规格](stage-2-floor1-deepening.spec.md)（G4 3 处测试接缝与 G5 7 票粒度/阻塞边均已获用户确认）。
-> **Issue 映射**（`T1–T7` → GitHub Issue 与原生 `blockedBy`）：待随 GitHub Issue 发布后填入实号并经 `sync_issue_deps.py --apply` 校验 `FAIL=0`。
+> **Issue 映射**（`T1–T7` → 真实 Issue 号与原生 `blockedBy`）：
+> - `T1` → [#43](https://github.com/Endercloud001/PixelGameDemo/issues/43)（无前置阻塞）
+> - `T2` → [#44](https://github.com/Endercloud001/PixelGameDemo/issues/44)（`blockedBy`: #43）
+> - `T3` → [#46](https://github.com/Endercloud001/PixelGameDemo/issues/46)（`blockedBy`: #44）
+> - `T4` → [#47](https://github.com/Endercloud001/PixelGameDemo/issues/47)（`blockedBy`: #46）
+> - `T5` → [#48](https://github.com/Endercloud001/PixelGameDemo/issues/48)（`blockedBy`: #46）
+> - `T6` → [#45](https://github.com/Endercloud001/PixelGameDemo/issues/45)（`blockedBy`: #43）
+> - `T7` → [#49](https://github.com/Endercloud001/PixelGameDemo/issues/49)（`blockedBy`: #45, #47, #48）
 
 ---
 
@@ -147,4 +154,4 @@ L4    T7（全三层端到端回归、字库裁剪、双端门禁与 Android 真
 
 ## 4. G5 确认记录
 
-用户已于 2026-12-08 正式确认阶段 2 规格摘要与以上 7 张纵向切片工单的粒度、直接阻塞边及不拆分验收票 `T7`。按路线图 §3.2 约定先随文档 PR 合入 `main`，再发布 `ready-for-agent` GitHub Issues 并运行 `sync_issue_deps.py --apply` 取得 `FAIL=0`。
+用户已于 2026-12-08 正式确认阶段 2 规格摘要与以上 7 张纵向切片工单的粒度、直接阻塞边及不拆分验收票 `T7`。规格与初始映射已通过 PR #42 合入 `main`，7 张 `ready-for-agent` GitHub Issues（`#43–#49`）已全部发布并经 `python scripts/sync_issue_deps.py --source docs/specs_and_tickets/stage-2-floor1-deepening.tickets.json --apply` 实测输出 `FAIL=0`。

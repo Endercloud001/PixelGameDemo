@@ -1,0 +1,48 @@
+{
+  "spec_doc": "docs/specs_and_tickets/stage-2-floor1-deepening.spec.md",
+  "note": "blocked_by_issues 一律为 GitHub issue 号（直接阻塞边，无传递边）。阶段 2 工单 T1-T7 对应 #43-#49。",
+  "tickets": [
+    {
+      "ticket": 1,
+      "issue": 43,
+      "title": "[阶段 2 T1] 10× 战斗数值刻度、显式正负印记模型、扩充契约与加载期校验骨架",
+      "blocked_by_issues": []
+    },
+    {
+      "ticket": 2,
+      "issue": 44,
+      "title": "[阶段 2 T2] 每层 1 次锁血保护与「背水增伤」赐福运行时闭环",
+      "blocked_by_issues": [43]
+    },
+    {
+      "ticket": 3,
+      "issue": 46,
+      "title": "[阶段 2 T3] 商店 3+2+1+净化+刷新驻留交互与经济数据闭环",
+      "blocked_by_issues": [44]
+    },
+    {
+      "ticket": 4,
+      "issue": 47,
+      "title": "[阶段 2 T4] 休息处恢复、强化印记与「休息处任意选」驻留闭环",
+      "blocked_by_issues": [46]
+    },
+    {
+      "ticket": 5,
+      "issue": 48,
+      "title": "[阶段 2 T5] 12 个纯 ADV 事件、收入封顶与致死绕过锁血二次确认闭环",
+      "blocked_by_issues": [46]
+    },
+    {
+      "ticket": 6,
+      "issue": 45,
+      "title": "[阶段 2 T6] 首层多怪对象池、远程植物、精英冲撞与嵌合体 Boss 战斗闭环",
+      "blocked_by_issues": [43]
+    },
+    {
+      "ticket": 7,
+      "issue": 49,
+      "title": "[阶段 2 T7] 全三层端到端集成回归、字库裁剪、双端导出门禁与 Android 真机性能取证",
+      "blocked_by_issues": [45, 47, 48]
+    }
+  ]
+}

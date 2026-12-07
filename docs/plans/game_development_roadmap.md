@@ -41,9 +41,9 @@
    → /code-review →（/pr）→ /retro
 ```
 
-**当前位置：阶段 2 的 G4/G5 收口合入与工单发布前沿。** 阶段 1 已走完 G1–G8 并归档（见下方进度更新与 §6.2）；阶段 2（首层加深/回填）已完成 G1（`/grill-with-docs`）与 G4/G5（本地规格与 7 张纵向切片拆票获用户确认），每个阶段都要独立走完下面的闸门。
+**当前位置：阶段 2 的 G6 实施前沿（Issues `#43–#49` 已就绪）。** 阶段 1 已走完 G1–G8 并归档（见下方进度更新与 §6.2）；阶段 2（首层加深/回填）已完成 G1（`/grill-with-docs`）与 G4/G5（本地规格与 7 张纵向切片已发布为 `ready-for-agent` GitHub Issues `#43–#49`），每个阶段都要独立走完下面的闸门。
 
-> 进度更新（2026-12-08）：阶段 1（Issues `#33–#38`）已通过 [PR #39](https://github.com/Endercloud001/PixelGameDemo/pull/39) 合入 `main`，关单后规格、工单与双端实测证据已迁入 [`../archived/stage-1/`](../archived/stage-1/) 冻结；复盘 P0–P2 改进项已随 [PR #41](https://github.com/Endercloud001/PixelGameDemo/pull/41) 合入 `main@7bb04e9`。**阶段 2（首层加深/回填）**已完成 G1 访谈与术语/ADR 收口（[阶段 2 访谈记录](../grilling/2026-12-08-stage2-grilling.md)、[GLOSSARY](../../GLOSSARY.md)、[ADR-0003](../ADRs/0003-json-data-and-validation.md)）及 G4/G5 用户确认（[阶段 2 本地规格](../specs_and_tickets/stage-2-floor1-deepening.spec.md)、[阶段 2 工单映射](../specs_and_tickets/stage-2-floor1-deepening.tickets.md)），即将发布 G5 GitHub Issues 并进入 G6 实施。用例数、包体字节与真机采样以 CI、导出脚本与归档记录为准，本文不重复缓存。
+> 进度更新（2026-12-08）：阶段 1（Issues `#33–#38`）已通过 [PR #39](https://github.com/Endercloud001/PixelGameDemo/pull/39) 合入 `main`，关单后规格、工单与双端实测证据已迁入 [`../archived/stage-1/`](../archived/stage-1/) 冻结；复盘 P0–P2 改进项已随 [PR #41](https://github.com/Endercloud001/PixelGameDemo/pull/41) 合入 `main@7bb04e9`。**阶段 2（首层加深/回填）**已完成 G1 访谈与术语/ADR 收口（[阶段 2 访谈记录](../grilling/2026-12-08-stage2-grilling.md)、[GLOSSARY](../../GLOSSARY.md)、[ADR-0003](../ADRs/0003-json-data-and-validation.md)）及 G4/G5 规格与工单发布（[阶段 2 本地规格](../specs_and_tickets/stage-2-floor1-deepening.spec.md)、[阶段 2 工单映射](../specs_and_tickets/stage-2-floor1-deepening.tickets.md)，[PR #42](https://github.com/Endercloud001/PixelGameDemo/pull/42)，GitHub Issues `#43–#49`，`sync_issue_deps.py` 校验 `FAIL=0`），已就绪进入 G6 实施。用例数、包体字节与真机采样以 CI、导出脚本与归档记录为准，本文不重复缓存。
 
 ### 3.2 每个阶段都要过的闸门
 
@@ -278,7 +278,7 @@
 
 ## 12. 下一步
 
-> 状态更新（2026-12-08）：阶段 1 已完成 G4–G7 并通过 [PR #39](https://github.com/Endercloud001/PixelGameDemo/pull/39) 合入 `main`，Issues `#33–#38` 全部关闭；规格、工单与实测证据已归档于 [`../archived/stage-1/`](../archived/stage-1/)；复盘改进项已通过 [PR #41](https://github.com/Endercloud001/PixelGameDemo/pull/41) 落地。阶段 2 已完成 G1 访谈收口（[阶段 2 访谈记录](../grilling/2026-12-08-stage2-grilling.md) 与 [ADR-0003](../ADRs/0003-json-data-and-validation.md)）及 G4/G5 规格与拆票确认（[阶段 2 规格](../specs_and_tickets/stage-2-floor1-deepening.spec.md)、[工单映射](../specs_and_tickets/stage-2-floor1-deepening.tickets.md)），即将发布阶段 2 GitHub Issues 并按 §3.2 启动 G6 实施（D5 弓原型在独立 `prototype/` 分支并行，不阻塞阶段 2 主线）。以下为阶段 1 启动前的原始历史记录：
+> 状态更新（2026-12-08）：阶段 1 已完成 G4–G7 并通过 [PR #39](https://github.com/Endercloud001/PixelGameDemo/pull/39) 合入 `main`，Issues `#33–#38` 全部关闭；规格、工单与实测证据已归档于 [`../archived/stage-1/`](../archived/stage-1/)；复盘改进项已通过 [PR #41](https://github.com/Endercloud001/PixelGameDemo/pull/41) 落地。阶段 2 已完成 G1 访谈收口（[阶段 2 访谈记录](../grilling/2026-12-08-stage2-grilling.md) 与 [ADR-0003](../ADRs/0003-json-data-and-validation.md)）及 G4/G5 规格合入与工单发布（[阶段 2 规格](../specs_and_tickets/stage-2-floor1-deepening.spec.md)、[工单映射](../specs_and_tickets/stage-2-floor1-deepening.tickets.md)，Issues `#43–#49`），按 §3.2 进入 G6 实施（D5 弓原型在独立 `prototype/` 分支并行，不阻塞阶段 2 主线）。以下为阶段 1 启动前的原始历史记录：
 
 1. 用户审阅本版方向与 §7 的默认；觉得哪项默认不对，直接指出即可，不必逐项回答。
 2. 阶段 1 的 `/grill-with-docs` 已在本轮完成证据复核，§11 的默认与依据已记录（见[阶段 1 访谈记录](../grilling/2026-12-07-stage1-grilling.md)），无需逐项审批；等待用户认可共享理解或提出异议。后续若获授权，才进入 `/to-spec`（含 G4 测试接缝正式确认）与 `/to-tickets`（含 G5 粒度与阻塞边确认），`/implement` 在其后。

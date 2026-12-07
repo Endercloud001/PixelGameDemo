@@ -52,6 +52,9 @@ signal health_depleted
 ## 锁血保护触发时发出一次；此时生命已保底为 1，且绝不发出 health_depleted。
 signal last_stand_triggered
 
+## 锁血保护剩余次数变化时发出；用于 HUD 显示与调试观察。
+signal last_stand_charges_changed(remaining: int)
+
 ## 生命变化是画面角落生命格的唯一数据源。
 signal health_changed(current_health: int, max_health: int)
 signal input_source_changed(source: InputSource)
@@ -436,12 +439,15 @@ func _resolve_hit_box(base_box: Rect2, direction: int, per_side_offset: int) -> 
 func get_attack_damage() -> int:
 	if not _is_desperate_power_active():
 		return _effective_attack_damage
-	var multiplier := clampf(
-		float(_run_multipliers.get("player.attack_damage", 1.0)) + DESPERATE_POWER_DAMAGE_BONUS,
-		RunBuild.MIN_MULTIPLIER,
-		RunBuild.MAX_MULTIPLIER
+	return _compute_attack_damage(
+		_multiplier("player.attack_damage") + DESPERATE_POWER_DAMAGE_BONUS
 	)
-	return maxi(1, roundi(float(parameters.read("player.attack_damage")) * multiplier))
+
+
+## 由基础攻击力与总倍率算出单个有效伤害值；为 0 或负数时保底 1 点。
+func _compute_attack_damage(multiplier: float) -> int:
+	var clamped := clampf(multiplier, RunBuild.MIN_MULTIPLIER, RunBuild.MAX_MULTIPLIER)
+	return maxi(1, roundi(float(parameters.read("player.attack_damage")) * clamped))
 
 
 ## 持有「背水增伤」且当前生命不超过有效最大生命的 30%（向上取整）时为真。
@@ -457,9 +463,13 @@ func get_health() -> int:
 	return _health
 
 
-## 注入本场战斗剩余的锁血保护次数；负数按 0 处理。
+## 注入本场战斗剩余的锁血保护次数；负数按 0 处理，值变化时通知观察者。
 func set_last_stand_charges(value: int) -> void:
-	_last_stand_charges = maxi(value, 0)
+	var clamped := maxi(value, 0)
+	if clamped == _last_stand_charges:
+		return
+	_last_stand_charges = clamped
+	last_stand_charges_changed.emit(_last_stand_charges)
 
 
 func get_last_stand_charges() -> int:
@@ -517,25 +527,28 @@ func take_damage(amount: int, source_position: Vector2) -> bool:
 	if amount <= 0 or _health <= 0 or is_invulnerable():
 		return false
 
-	if _last_stand_charges > 0 and _health - amount <= 0:
+	var last_stand := _last_stand_charges > 0 and _health - amount <= 0
+	if last_stand:
 		_last_stand_charges -= 1
 		_health = 1
 		_invulnerable_ticks = maxi(_effective_invulnerability_ticks, last_stand_invulnerability_ticks)
-		_hitstun_ticks = hitstun_ticks
-		_knockback_velocity_x = _knockback_direction(source_position) * knockback_speed
-		health_changed.emit(_health, get_max_health())
-		last_stand_triggered.emit()
-		return true
-
-	_health = maxi(_health - amount, 0)
-	_invulnerable_ticks = _effective_invulnerability_ticks
-	_hitstun_ticks = hitstun_ticks
-	_knockback_velocity_x = _knockback_direction(source_position) * knockback_speed
-	var depleted := _health == 0
+	else:
+		_health = maxi(_health - amount, 0)
+		_invulnerable_ticks = _effective_invulnerability_ticks
+	_apply_hit_feedback(source_position)
 	health_changed.emit(_health, get_max_health())
-	if depleted:
+	if last_stand:
+		last_stand_charges_changed.emit(_last_stand_charges)
+		last_stand_triggered.emit()
+	elif _health == 0:
 		health_depleted.emit()
 	return true
+
+
+## 受击硬直与远离来源的击退；锁血拦截与正常扣血共用同一条反馈路径。
+func _apply_hit_feedback(source_position: Vector2) -> void:
+	_hitstun_ticks = hitstun_ticks
+	_knockback_velocity_x = _knockback_direction(source_position) * knockback_speed
 
 
 ## 朝远离伤害来源的方向击退；同 x 时退向角色背后，避免零向量。
@@ -827,9 +840,7 @@ func _refresh_effective_values() -> void:
 	)
 	_effective_attack_anticipation_ticks = _scaled_ticks("player.attack_anticipation_ticks")
 	_effective_attack_recovery_ticks = _scaled_ticks("player.attack_recovery_ticks")
-	_effective_attack_damage = maxi(1, roundi(
-		float(parameters.read("player.attack_damage")) * _multiplier("player.attack_damage")
-	))
+	_effective_attack_damage = _compute_attack_damage(_multiplier("player.attack_damage"))
 	_effective_attack_box = _scale_attack_box(
 		parameters.rect("player.attack_box"), _multiplier("player.attack_box")
 	)

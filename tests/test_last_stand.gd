@@ -23,6 +23,7 @@ var _room: BattleRoom
 var _player: Player
 var _enemy: Enemy
 var _probe: PhysicsProbe
+var _hud: HealthHud
 var _depletions: Array[int] = []
 var _triggers: Array[int] = []
 var _health_events: Array = []
@@ -33,6 +34,7 @@ func before_test() -> void:
 	_room = _runner.scene() as BattleRoom
 	_player = _room.get_player()
 	_enemy = _room.get_enemy()
+	_hud = _room.get_node("HealthHud") as HealthHud
 	_probe = PhysicsProbe.new()
 	_probe.process_physics_priority = 10
 	_room.add_child(_probe)
@@ -48,6 +50,7 @@ func before_test() -> void:
 
 func after_test() -> void:
 	_probe = null
+	_hud = null
 	_player = null
 	_enemy = null
 	_room = null
@@ -63,6 +66,8 @@ func test_lethal_hit_with_a_charge_keeps_one_health_and_grants_protection() -> v
 	_player.set_last_stand_charges(1)
 	_player.set_health(20)
 	_health_events.clear()
+	assert_str(_hud.get_health_text()).is_equal("20 / %d 锁血1" % _player.get_max_health())
+	assert_str(_hud.get_last_stand_status_text()).is_equal("锁血1")
 
 	assert_bool(_player.take_damage(20, _enemy.global_position)).is_true()
 
@@ -79,6 +84,12 @@ func test_lethal_hit_with_a_charge_keeps_one_health_and_grants_protection() -> v
 	assert_int(_player.get_invulnerable_ticks()).is_equal(expected_invulnerability)
 	assert_bool(_player.is_in_hitstun()).is_true()
 	assert_float(absf(_player._knockback_velocity_x)).is_greater(0.0)
+	# HUD 同步显示剩余次数，并在触发后清除后缀、短暂高亮。
+	assert_str(_hud.get_health_text()).is_equal("1 / %d" % _player.get_max_health())
+	assert_str(_hud.get_last_stand_status_text()).is_empty()
+	assert_bool(_hud.is_last_stand_flashing()).is_true()
+	await _ticks(HealthHud.LAST_STAND_FLASH_TICKS)
+	assert_bool(_hud.is_last_stand_flashing()).is_false()
 	# 保护帧内再受击被拒绝，不重复消耗次数。
 	assert_bool(_player.take_damage(30, _enemy.global_position)).is_false()
 	assert_int(_triggers.size()).is_equal(1)
@@ -97,14 +108,19 @@ func test_one_health_lethal_hit_still_triggers_last_stand() -> void:
 
 
 func test_lethal_hit_without_a_charge_still_depletes() -> void:
-	# 训练房或未注入局内次数的 Player 默认没有锁血保护。
+	# 训练房或未注入局内次数的 Player 默认没有锁血保护，HUD 也保持简洁。
 	assert_int(_player.get_last_stand_charges()).is_zero()
+	assert_str(_hud.get_health_text()).is_equal(
+		"%d / %d" % [_player.get_health(), _player.get_max_health()]
+	)
+	assert_str(_hud.get_last_stand_status_text()).is_empty()
 
 	assert_bool(_player.take_damage(_player.get_health(), _enemy.global_position)).is_true()
 
 	assert_int(_player.get_health()).is_zero()
 	assert_array(_depletions).is_equal([1])
 	assert_array(_triggers).is_empty()
+	assert_str(_hud.get_health_text()).is_equal("0 / %d" % _player.get_max_health())
 
 
 func test_node_mode_loss_waits_until_the_last_stand_charge_is_exhausted() -> void:

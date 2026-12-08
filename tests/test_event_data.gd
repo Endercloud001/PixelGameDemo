@@ -133,6 +133,32 @@ func test_requires_lethal_warning_for_fixed_or_proportional_hp_cost() -> void:
 	assert_str(errors).contains("(draw) costs life and requires lethal_warning")
 
 
+func test_rejects_unknown_cross_table_contract_and_mark_references() -> void:
+	# 结果引用了不存在的契约 id。
+	var data := _data()
+	(_choice(data, "lost_knife")["outcomes"][0]["result"] as Dictionary)["add_positive"] = "ghost_contract"
+	assert_str(_errors(data)).contains("has an invalid contract reference")
+
+	# common 契约不能作为强化目标。
+	data = _data()
+	(_choice(data, "second_stamp")["outcomes"][0]["result"] as Dictionary)["upgrade_positive"] = "attack_damage_common"
+	assert_str(_errors(data)).contains("has an invalid contract reference")
+
+	# add_negative 不能引用没有负面印记的契约。
+	data = _data()
+	(_choice(data, "closed_counter")["cost"] as Dictionary)["add_negative"] = "sword_gait_common"
+	assert_str(_errors(data)).contains("has an invalid contract reference")
+
+	# 结果与代价引用了不存在的印记 id。
+	data = _data()
+	(_choice(data, "back_alley")["outcomes"][0]["result"] as Dictionary)["remove_negative"] = "ghost_mark"
+	assert_str(_errors(data)).contains("has an invalid mark id")
+
+	data = _data()
+	(_choice(data, "pawn_step")["cost"] as Dictionary)["remove_positive"] = "ghost_mark"
+	assert_str(_errors(data)).contains("has an invalid mark id")
+
+
 func test_rejects_unknown_fields_and_recursive_floor_multipliers() -> void:
 	var data := _data()
 	data["events"][0]["minigame_ref"] = "unused"

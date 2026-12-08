@@ -61,6 +61,62 @@ func test_real_shop_rules_load_and_match_the_stage_two_spec() -> void:
 	assert_int(RunState.purify_price(9)).is_equal(100)
 
 
+func test_runtime_consumes_reloaded_shop_rules() -> void:
+	var data := _rules()
+	data["contract_price_min"] = 30
+	data["contract_price_max"] = 40
+	data["supplement_price_min"] = 12
+	data["supplement_price_max"] = 18
+	data["benediction_price_min"] = 45
+	data["benediction_price_max"] = 55
+	data["purify_base"] = 11
+	data["purify_step"] = 7
+	data["purify_cap"] = 30
+	data["purify_max_per_shop"] = 2
+	data["refresh_cost"] = 3
+	data["refresh_max_per_shop"] = 2
+	_write(TEMP_SHOP_RULES, JSON.stringify(data))
+	assert_dict(ShopRules.reload_rules(TEMP_SHOP_RULES)).is_not_empty()
+
+	assert_int(ShopRules.contract_price_min()).is_equal(30)
+	assert_int(ShopRules.contract_price_max()).is_equal(40)
+	assert_int(ShopRules.refresh_cost()).is_equal(3)
+	assert_int(ShopRules.refresh_max_per_shop()).is_equal(2)
+	assert_int(RunState.purify_price(0)).is_equal(11)
+	assert_int(RunState.purify_price(1)).is_equal(18)
+	assert_int(RunState.purify_price(9)).is_equal(30)
+
+	# 真实运行态：种子 11 第 1 层 (0, 3) 为商店，货架与刷新都读取变值规则。
+	var state := RunState.from_snapshot({
+		"seed_value": 11,
+		"floor_index": 0,
+		"node_index": 3,
+		"current_node_type": RouteGenerator.TYPE_SHOP,
+		"health": 30,
+		"currency": 200,
+	})
+	assert_bool(state.begin_node_option()).is_true()
+	var contract_slots := state.shop_slots().slice(0, ShopInventory.CONTRACT_SLOTS)
+	assert_int(contract_slots.size()).is_equal(ShopInventory.CONTRACT_SLOTS)
+	for slot: Dictionary in contract_slots:
+		assert_int(int(slot["base_price"])).is_between(30, 40)
+	assert_int(state.current_shop_purify_price()).is_equal(11)
+
+	assert_bool(state.shop_can_refresh()).is_true()
+	assert_bool(state.commit_shop_refresh()).is_true()
+	assert_int(state.currency).is_equal(197)
+	assert_int(state.shop_refresh_count()).is_equal(1)
+	assert_bool(state.shop_can_refresh()).is_true()
+	assert_bool(state.commit_shop_refresh()).is_true()
+	assert_int(state.currency).is_equal(194)
+	assert_int(state.shop_refresh_count()).is_equal(2)
+	# refresh_max_per_shop=2 生效：第三次刷新被拒绝且不改动状态。
+	assert_bool(state.shop_can_refresh()).is_false()
+	assert_bool(state.commit_shop_refresh()).is_false()
+	assert_int(state.currency).is_equal(194)
+	assert_int(state.shop_refresh_count()).is_equal(2)
+
+
 func test_shop_rules_reject_missing_ranges_floor_multipliers_and_unknown_fields() -> void:
 	var missing := _rules()
 	missing.erase("refresh_cost")

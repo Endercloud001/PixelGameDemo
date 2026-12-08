@@ -30,12 +30,59 @@ func _wait_ticks(count: int) -> void:
 		await get_tree().physics_frame
 
 
-func _wait_until(condition: Callable) -> bool:
+## 统一的清场等待契约：敌人全部淡出且进入指定胜利阶段才算清场。
+## 超时时打印剩余敌人数、各敌人状态与当前阶段，避免旧单敌假设静默拖长等待。
+func _wait_for_clear(room, settled: Callable) -> bool:
 	for _i in MAX_WAIT_TICKS:
-		if condition.call():
+		if _is_room_cleared(room) and bool(settled.call()):
 			return true
 		await get_tree().physics_frame
-	return condition.call()
+	var cleared: bool = _is_room_cleared(room) and bool(settled.call())
+	if not cleared:
+		push_error("SMOKE_RUN CLEAR_TIMEOUT %s" % _clear_diagnostic(room))
+		print("SMOKE_RUN CLEAR_TIMEOUT %s" % _clear_diagnostic(room))
+	return cleared
+
+
+## 终局 Boss 会在胜利回调里立即丢弃房间，此时已无敌人可清；房间释放即视为清场。
+func _is_room_cleared(room) -> bool:
+	return not is_instance_valid(room) or room.get_enemies().is_empty()
+
+
+func _clear_diagnostic(room) -> String:
+	if not is_instance_valid(room):
+		return "remaining=0 [room freed] phase=%s" % _phase_name()
+	var entries: Array[String] = []
+	for enemy in room.get_enemies():
+		entries.append("%s hp=%d/%d state=%s targetable=%s dying=%s" % [
+			enemy.get_kind(),
+			enemy.get_health(),
+			enemy.get_max_health(),
+			enemy.get_behavior_state(),
+			str(enemy.is_targetable()),
+			str(enemy.is_dying()),
+		])
+	return "remaining=%d [%s] phase=%s" % [
+		entries.size(), ", ".join(entries), _phase_name(),
+	]
+
+
+func _phase_name() -> String:
+	if _run.is_awaiting_contract():
+		return "awaiting_contract"
+	if _run.is_awaiting_weapon_reselect():
+		return "awaiting_weapon_reselect"
+	if _run.is_awaiting_restart():
+		return "awaiting_restart"
+	if _run.is_awaiting_shop():
+		return "awaiting_shop"
+	if _run.is_awaiting_rest():
+		return "awaiting_rest"
+	if _run.is_awaiting_event():
+		return "awaiting_event"
+	if _run.get_current_room() == null:
+		return "no_room"
+	return "battle"
 
 
 func _kill_enemy(room: BattleRoom) -> void:
@@ -43,6 +90,48 @@ func _kill_enemy(room: BattleRoom) -> void:
 	for enemy in room.get_enemies():
 		enemy.notify_contact_landed()
 		enemy.take_damage(enemy.get_max_health(), room.get_player().position)
+
+
+## 击杀本场全部敌人，并等待该节点类型对应的明确胜利结算阶段。
+func _clear_combat(room: BattleRoom, node_type: String, floor_index: int) -> bool:
+	_kill_enemy(room)
+	var settled: Callable = _run.is_awaiting_contract
+	if node_type == RouteGenerator.TYPE_BOSS:
+		if floor_index >= RouteGenerator.FLOOR_COUNT - 1:
+			settled = _run.is_awaiting_restart
+		else:
+			settled = _run.is_awaiting_weapon_reselect
+	return await _wait_for_clear(room, settled)
+
+
+## 离开驻留节点后必须回到地图、当前节点已结算，且下一节点已开放。
+func _assert_map_after_leave(view, node_type: String, f: int, n: int) -> bool:
+	var route_view := _run.get_node("RouteView") as RouteView
+	var state := _run.get_run_state()
+	if not state.is_node_settled():
+		_fail("%s node did not settle after leave at (%d, %d)" % [node_type, f, n])
+		return false
+	if view.visible or _run.get_current_room() != null:
+		_fail("%s view or room still visible after leave at (%d, %d)" % [node_type, f, n])
+		return false
+	if (
+		not route_view.visible
+		or _run.is_awaiting_node_option()
+		or _run.is_awaiting_shop()
+		or _run.is_awaiting_rest()
+		or _run.is_awaiting_event()
+	):
+		_fail("%s leave did not return to an unlocked map at (%d, %d)" % [node_type, f, n])
+		return false
+	var next_floor := f
+	var next_node := n + 1
+	if next_node >= RouteGenerator.NODES_PER_FLOOR:
+		next_floor += 1
+		next_node = 0
+	if next_floor < RouteGenerator.FLOOR_COUNT and not route_view.is_node_selectable(next_floor, next_node):
+		_fail("%s leave did not open next node at (%d, %d)" % [node_type, f, n])
+		return false
+	return true
 
 
 func _click_control(control: Control) -> void:
@@ -108,40 +197,57 @@ func _run_smoke() -> void:
 				await get_tree().physics_frame
 				if not took_first_damage:
 					var player := room.get_player()
-					if not player.take_damage(1, room.get_enemy().global_position):
+					var enemies := room.get_enemies()
+					if enemies.is_empty():
+						_fail("no enemies to damage player at (%d, %d)" % [f, n])
+						return
+					if not player.take_damage(1, enemies[0].global_position):
 						_fail("failed to damage player for rest verification")
 						return
 					took_first_damage = true
 					await _wait_ticks(2)
-				_kill_enemy(room)
+				if not await _clear_combat(room, node_type, f):
+					_fail("did not clear combat at (%d, %d) type=%s" % [f, n, node_type])
+					return
 				if node_type == RouteGenerator.TYPE_BOSS:
-					if f < RouteGenerator.FLOOR_COUNT - 1:
-						if not await _wait_until(_run.is_awaiting_weapon_reselect):
-							_fail("did not enter weapon reselect at floor %d boss" % f)
-							return
-						if not _run.continue_weapon_reselect():
-							_fail("continue_weapon_reselect failed at floor %d" % f)
-							return
-					else:
-						if not await _wait_until(_run.is_awaiting_restart):
-							_fail("did not reach victory summary at floor 3 boss")
-							return
-				else:
-					if not await _wait_until(_run.is_awaiting_contract):
-						_fail("did not reach contract draft at (%d, %d)" % [f, n])
+					if f < RouteGenerator.FLOOR_COUNT - 1 and not _run.continue_weapon_reselect():
+						_fail("continue_weapon_reselect failed at floor %d boss" % f)
 						return
-					if not _run.choose_contract((f + n) % 3):
-						_fail("choose_contract failed at (%d, %d)" % [f, n])
-						return
+				elif not _run.choose_contract((f + n) % 3):
+					_fail("choose_contract failed at (%d, %d)" % [f, n])
+					return
 			elif node_type == RouteGenerator.TYPE_SHOP:
-				if _run.get_run_state().can_buy_shop_slot(0):
-					if not _run.submit_shop_purchase(0):
-						_fail("shop slot 0 purchase failed at (%d, %d)" % [f, n])
+				var shop_view := _run.get_shop_view()
+				var shop_state := _run.get_run_state()
+				var bought_slot := -1
+				for slot_index in shop_state.shop_slots().size():
+					if not shop_state.can_buy_shop_slot(slot_index):
+						continue
+					if not _run.submit_shop_purchase(slot_index):
+						_fail("shop slot %d purchase failed at (%d, %d)" % [slot_index, f, n])
 						return
+					if not bool(shop_state.shop_slots()[slot_index]["sold"]):
+						_fail("shop slot %d not marked sold at (%d, %d)" % [slot_index, f, n])
+						return
+					bought_slot = slot_index
+					break
+				if bought_slot < 0:
+					_fail("no affordable shop slot at (%d, %d)" % [f, n])
+					return
+				# 购买后必须仍驻留商店、当前节点未结算且地图不可见；只有显式离开才开放下一节点。
+				if not _run.is_awaiting_shop() or not shop_view.visible or shop_state.is_node_settled():
+					_fail("shop did not stay resident after purchase at (%d, %d)" % [f, n])
+					return
+				if (_run.get_node("RouteView") as RouteView).visible:
+					_fail("route map visible during shop stay at (%d, %d)" % [f, n])
+					return
 				if not _run.submit_shop_leave():
 					_fail("shop leave failed at (%d, %d)" % [f, n])
 					return
+				if not _assert_map_after_leave(shop_view, node_type, f, n):
+					return
 			elif node_type == RouteGenerator.TYPE_REST:
+				var rest_view := _run.get_rest_view()
 				var max_hp := _run.get_run_state().effective_max_health()
 				if _run.get_run_state().health < max_hp:
 					var hp_before := _run.get_run_state().health
@@ -156,9 +262,13 @@ func _run_smoke() -> void:
 				if _run.is_awaiting_rest() and not _run.submit_rest_leave():
 					_fail("rest leave failed at (%d, %d)" % [f, n])
 					return
+				if not _assert_map_after_leave(rest_view, node_type, f, n):
+					return
 			else:
 				if not _run.is_awaiting_event() or not _run.submit_node_option_leave():
 					_fail("event leave failed at (%d, %d)" % [f, n])
+					return
+				if not _assert_map_after_leave(_run.get_event_view(), node_type, f, n):
 					return
 
 	if not healed_at_rest:

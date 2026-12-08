@@ -11,6 +11,6 @@ printf '%s  %s\n' "${expected_hash,,}" "$apk" | sha256sum --check --strict
 adb shell wm size 540x960
 adb install "$apk"
 cp "$apk.json" "$evidence/candidate.json"
-timeout 20m python -B scripts/tools/run_android_24_nodes.py --gameplay-only \
+timeout 20m python -B scripts/tools/run_android_24_nodes.py --gameplay-only --emulator-keyboard \
     --expected-apk-sha256 "$expected_hash" --device-label 'GitHub Actions Android API 34 x86_64' \
     --out-dir "$evidence"

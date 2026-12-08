@@ -862,6 +862,10 @@ def build_parser() -> argparse.ArgumentParser:
         help="只判定设备上的玩法流程，保留采样且不应用 FPS/PSS 门槛。",
     )
     parser.add_argument(
+        "--emulator-keyboard", action="store_true",
+        help="战斗通过 Android Emulator 控制台保持组合键，节点与驻留界面仍由触摸操作。",
+    )
+    parser.add_argument(
         "--package", default=DEFAULT_PACKAGE, help=f"Android 包名，默认 {DEFAULT_PACKAGE}。"
     )
     parser.add_argument(
@@ -901,15 +905,18 @@ def mumu_keyboard(adb: AdbClient) -> str | None:
 
 
 class BattleInput:
-    """MuMu 局部持键，离开战斗时释放所有按键。"""
+    """在模拟设备保持组合键，离开战斗时释放所有按键。"""
 
-    def __init__(self, adb: AdbClient, keyboard: str):
+    def __init__(self, adb: AdbClient, keyboard: str | None):
+        self.adb = adb
         self.keyboard = keyboard
         self.held: set[int] = set()
-        self.process = subprocess.Popen(
-            [*adb.base_command, "shell", "-T", "sh"],
-            stdin=subprocess.PIPE, text=True, encoding="ascii",
-        )
+        self.process = None
+        if keyboard:
+            self.process = subprocess.Popen(
+                [*adb.base_command, "shell", "-T", "sh"],
+                stdin=subprocess.PIPE, text=True, encoding="ascii",
+            )
 
     def update(self, direction: int, jump: bool, attack: bool) -> None:
         keys = set()
@@ -921,14 +928,25 @@ class BattleInput:
             keys.add(36)  # J
         if keys == self.held:
             return
-        commands = [f"sendevent {self.keyboard} 1 {key} 0" for key in self.held - keys]
-        commands += [f"sendevent {self.keyboard} 1 {key} 1" for key in keys - self.held]
-        commands.append(f"sendevent {self.keyboard} 0 0 0")
-        self.process.stdin.write("; ".join(commands) + "\n")
-        self.process.stdin.flush()
+        released = sorted(self.held - keys)
+        pressed = sorted(keys - self.held)
+        if self.process:
+            commands = [f"sendevent {self.keyboard} 1 {key} 0" for key in released]
+            commands += [f"sendevent {self.keyboard} 1 {key} 1" for key in pressed]
+            commands.append(f"sendevent {self.keyboard} 0 0 0")
+            self.process.stdin.write("; ".join(commands) + "\n")
+            self.process.stdin.flush()
+        else:
+            events = [f"1:{key}:0" for key in released] + [f"1:{key}:1" for key in pressed]
+            response = self.adb.run("emu", "event", "send", *events, "0:0:0", timeout=5)
+            if response.strip() != "OK":
+                raise RuntimeError(f"Android Emulator did not acknowledge key events: {response.strip()}")
         self.held = keys
 
     def close(self) -> None:
+        if not self.process:
+            self.update(0, False, False)
+            return
         try:
             self.update(0, False, False)
         finally:
@@ -958,7 +976,7 @@ def finish_sampling(adb: AdbClient, package: str, battle_input, log_process) -> 
     def attempt(label, operation, fallback=None):
         try:
             return operation()
-        except (OSError, subprocess.SubprocessError) as error:
+        except (RuntimeError, OSError, subprocess.SubprocessError) as error:
             errors.append(f"{label}: {error}")
             return fallback
 
@@ -1061,7 +1079,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.connect:
         log(f"adb connect {args.connect}: {adb.connect(args.connect)}")
     log(f"adb: {adb_path} (serial={serial or '<default>'})")
-    keyboard = mumu_keyboard(adb)
+    keyboard = None if args.emulator_keyboard else mumu_keyboard(adb)
     package_paths = adb.shell("pm", "path", args.package)
     base_apk = re.search(r"(?m)^package:(/[\w./~+=-]+/base\.apk)\s*$", package_paths)
     if not base_apk:
@@ -1102,7 +1120,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     stream_path = out_dir / "godot-live.log"
     log_reader = threading.Thread(target=read_battle_log, args=(log_process, messages, stream_path), daemon=True)
     log_reader.start()
-    battle_input = BattleInput(adb, keyboard) if keyboard else None
+    battle_input = BattleInput(adb, keyboard) if keyboard or args.emulator_keyboard else None
     time.sleep(0.6)
 
     run_start_t = time.monotonic()

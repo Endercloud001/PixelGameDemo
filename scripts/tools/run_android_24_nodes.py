@@ -919,15 +919,53 @@ class BattleInput:
         self.held = keys
 
     def close(self) -> None:
-        self.update(0, False, False)
-        self.process.stdin.close()
-        self.process.wait(timeout=5)
+        try:
+            self.update(0, False, False)
+        finally:
+            try:
+                self.process.stdin.close()
+            finally:
+                try:
+                    self.process.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    stop_process(self.process)
 
 
-def read_battle_log(process: subprocess.Popen, messages: queue.Queue) -> None:
-    for line in process.stdout:
-        if is_battle_log_line(line):
-            messages.put(line.strip())
+def stop_process(process: subprocess.Popen) -> None:
+    if process.poll() is None:
+        process.terminate()
+    try:
+        process.wait(timeout=5)
+    except subprocess.TimeoutExpired:
+        process.kill()
+        process.wait(timeout=5)
+
+
+def finish_sampling(adb: AdbClient, package: str, battle_input, log_process) -> tuple[int | None, str, list[str]]:
+    """ADB 断开时保留已有样本，并单独记录未能收集的尾部证据。"""
+    errors: list[str] = []
+
+    def attempt(label, operation, fallback=None):
+        try:
+            return operation()
+        except (OSError, subprocess.SubprocessError) as error:
+            errors.append(f"{label}: {error}")
+            return fallback
+
+    if battle_input:
+        attempt("battle input cleanup", battle_input.close)
+    attempt("logcat stream cleanup", lambda: stop_process(log_process))
+    pss = attempt("final PSS", lambda: get_total_pss_kb(adb, package))
+    logcat = attempt("final logcat", lambda: adb.shell("logcat", "-d", "-s", "godot:*", "AndroidRuntime:E", "libc:F"), "")
+    return pss, logcat, errors
+
+
+def read_battle_log(process: subprocess.Popen, messages: queue.Queue, evidence: Path) -> None:
+    with evidence.open("w", encoding="utf-8") as stream:
+        for line in process.stdout:
+            stream.write(line)
+            if is_battle_log_line(line):
+                messages.put(line.strip())
 
 
 def fight(
@@ -1051,7 +1089,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         stdout=subprocess.PIPE, text=True, encoding="utf-8", errors="replace",
     )
     messages: queue.Queue = queue.Queue()
-    threading.Thread(target=read_battle_log, args=(log_process, messages), daemon=True).start()
+    stream_path = out_dir / "godot-live.log"
+    log_reader = threading.Thread(target=read_battle_log, args=(log_process, messages, stream_path), daemon=True)
+    log_reader.start()
     battle_input = BattleInput(adb, keyboard) if keyboard else None
     time.sleep(0.6)
 
@@ -1173,12 +1213,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         log(f"Gameplay gate: FAIL — {failure}")
     finally:
         collector.stop()
-        if battle_input:
-            battle_input.close()
-        log_process.terminate()
-        log_process.wait(timeout=5)
-    final_pss = get_total_pss_kb(adb, args.package)
-    logcat = adb.shell("logcat", "-d", "-s", "godot:*", "AndroidRuntime:E", "libc:F")
+    final_pss, logcat, sampling_errors = finish_sampling(adb, args.package, battle_input, log_process)
+    log_reader.join(timeout=5)
+    if not logcat and stream_path.is_file():
+        logcat = stream_path.read_text(encoding="utf-8")
     log_errors, log_warnings = classify_logcat(logcat)
     (out_dir / "logcat.txt").write_text(logcat, encoding="utf-8")
 
@@ -1219,6 +1257,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         gate_checks.append("PSS 缺失或超过 250 MB")
     if log_errors:
         gate_checks.append(f"logcat 错误 {len(log_errors)} 条")
+    gate_checks.extend(sampling_errors)
     passed = not gate_checks
     evidence = {
         # 3：新增 gate 结论、采样源分列与空值不回填契约。
@@ -1261,6 +1300,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         "gameplay_error": failure,
         "log_errors": log_errors,
         "log_warnings": log_warnings,
+        "sampling_errors": sampling_errors,
         "gate": {"passed": passed, "checks": gate_checks, "performance_required": not args.gameplay_only},
         "godot_logcat": logcat,
     }

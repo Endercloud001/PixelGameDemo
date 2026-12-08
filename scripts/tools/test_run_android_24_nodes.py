@@ -7,11 +7,13 @@
 from __future__ import annotations
 
 import json
+import subprocess
 import sys
 import tempfile
 import unittest
 from datetime import datetime, timezone
 from pathlib import Path
+from unittest.mock import Mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -469,6 +471,19 @@ def make_evidence(battles=None, **overrides):
 
 
 class EvidenceReportTests(unittest.TestCase):
+    def test_adb_disconnect_at_cleanup_still_returns_partial_evidence(self):
+        adb = Mock()
+        adb.shell.side_effect = subprocess.CalledProcessError(1, "adb")
+        battle_input = Mock()
+        battle_input.close.side_effect = OSError("input disconnected")
+        process = Mock()
+        process.poll.return_value = 1
+        pss, logcat, errors = subject.finish_sampling(adb, "test.package", battle_input, process)
+        self.assertIsNone(pss)
+        self.assertEqual("", logcat)
+        self.assertEqual(["battle input cleanup", "final PSS", "final logcat"], [error.split(":", 1)[0] for error in errors])
+        process.wait.assert_called_once_with(timeout=5)
+
     def test_valid_report_has_no_problems(self):
         self.assertEqual(subject.validate_evidence_report(make_evidence()), [])
 

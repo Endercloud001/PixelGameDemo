@@ -142,7 +142,7 @@ jobs:
           api-level: 34
           arch: x86_64
           target: google_apis
-          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
+          emulator-options: -no-window -gpu lavapipe -noaudio -no-boot-anim -no-snapshot
           script: bash scripts/ci/android_touch_smoke.sh
 
       - name: Upload device evidence

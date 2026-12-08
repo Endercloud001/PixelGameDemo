@@ -67,9 +67,9 @@ jobs:
         run: |
           $base = git rev-parse 'HEAD^1'
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          $diagnostic = Get-ChildItem -Path 'reports/test-*' -Filter diagnostics.log -File -Recurse
-          $junit = Get-ChildItem -Path 'reports/test-*' -Filter results.xml -File -Recurse
-          python -B scripts/tools/evidence_guard.py --review-base $base --review-head $env:GITHUB_SHA --review-output reports/review --attachment $diagnostic.FullName --attachment $junit.FullName
+          $junit = Get-ChildItem -Path reports -Filter results.xml -File -Recurse
+          $diagnostic = Join-Path $junit.Directory.Parent.FullName 'diagnostics.log'
+          python -B scripts/tools/evidence_guard.py --review-base $base --review-head $env:GITHUB_SHA --review-output reports/review --attachment $diagnostic --attachment $junit.FullName
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Upload tested candidate review snapshot

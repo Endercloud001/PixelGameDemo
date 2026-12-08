@@ -737,6 +737,16 @@ def detect_screen_size(adb: AdbClient) -> tuple[int, int]:
     return landscape_resolution(*parsed)
 
 
+def wait_for_map(adb: AdbClient, mapping: ViewportMapping, entry: dict, timeout: float) -> bool:
+    deadline = time.monotonic() + timeout
+    while True:
+        if is_map_at(capture_raw(adb), mapping, entry):
+            return True
+        if time.monotonic() >= deadline:
+            return False
+        time.sleep(0.25)
+
+
 def find_blast_layer(adb: AdbClient, component: str) -> str | None:
     marker = f"SurfaceView[{component}](BLAST)"
     for line in adb.shell("dumpsys", "SurfaceFlinger", "--list").splitlines():
@@ -1107,7 +1117,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             floor_index = entry["floor_index"]
             node_index = entry["node_index"]
             node_type = entry["type"]
-            if not is_map_at(capture_raw(adb), mapping, entry):
+            if not wait_for_map(adb, mapping, entry, timeout=25 if index == 0 else 5):
                 capture_png(adb, out_dir / f"unexpected_view_{floor_index}_{node_index}.png")
                 raise RuntimeError(f"Map did not unlock ({floor_index}, {node_index})")
             vx, vy = node_tap_viewport(floor_index, node_index)

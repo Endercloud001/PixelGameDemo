@@ -21,7 +21,7 @@
 
 ## 当前状态
 
-阶段 1（占位三层 24 节点贯通，Issues `#33–#38`，[PR #39](https://github.com/Endercloud001/PixelGameDemo/pull/39)）与阶段 2（首层加深/回填，Issues `#43–#49`，PR `#50–#60`）均已合入 `main` 并收口，各自规格、工单与映射已迁入 [`docs/archived/stage-1/`](docs/archived/stage-1/) 与 [`docs/archived/stage-2/`](docs/archived/stage-2/) 冻结；当前处于**阶段 3（持久化）**的启动前沿。实时进度与验收证据只以 GitHub Issue / PR 为准，本文不缓存阶段中转状态。
+阶段 1（占位三层 24 节点贯通，Issues `#33–#38`，[PR #39](https://github.com/Endercloud001/PixelGameDemo/pull/39)）、阶段 2（首层加深/回填，Issues `#43–#49`，PR `#50–#60`）与阶段 3（持久化，Issues `#62–#66`，PR `#67–#72`）均已合入 `main` 并收口，各自规格、工单与映射已迁入 [`docs/archived/stage-1/`](docs/archived/stage-1/)、[`docs/archived/stage-2/`](docs/archived/stage-2/) 与 [`docs/archived/stage-3/`](docs/archived/stage-3/) 冻结；当前处于**阶段 4（武器与构筑广度）**前的启动前沿。实时进度与验收证据只以 GitHub Issue / PR 为准，本文不缓存阶段中转状态。
 
 - 构想：[`docs/plans/basic_idea.md`](docs/plans/basic_idea.md)
 - 完整开发路线图：[`docs/plans/game_development_roadmap.md`](docs/plans/game_development_roadmap.md)

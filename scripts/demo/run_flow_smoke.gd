@@ -10,6 +10,7 @@ const SEED := 42
 
 var _run: RunController
 var _save_root := ""
+var _owns_save_root := false
 
 
 func _ready() -> void:
@@ -32,7 +33,7 @@ func _wait_ticks(count: int) -> void:
 
 
 func _exit_tree() -> void:
-	if _save_root.is_empty():
+	if not _owns_save_root:
 		return
 	for file_name in DirAccess.get_files_at(_save_root):
 		DirAccess.remove_absolute(_save_root.path_join(file_name))
@@ -81,27 +82,51 @@ func _click_control(control: Control) -> void:
 
 
 func _run_smoke() -> void:
+	var args := OS.get_cmdline_user_args()
+	if args.size() not in [0, 1, 3]:
+		_fail("expected an isolated save root, optionally followed by cold-resume M and run id")
+		return
+	var cold_resume := args.size() == 3
+	if args.is_empty():
+		var temp := OS.get_environment("TEMP") if OS.get_name() == "Windows" else OS.get_environment("TMPDIR")
+		if temp.is_empty():
+			temp = OS.get_environment("TMP") if OS.get_name() == "Windows" else "/tmp"
+		if temp.is_empty():
+			_fail("temporary directory is unavailable")
+			return
+		_save_root = temp.path_join("pixel-run-smoke-" + Crypto.new().generate_random_bytes(12).hex_encode())
+		_owns_save_root = true
+	else:
+		_save_root = args[0]
+	_save_root = _save_root.replace("\\", "/")
+	if not _save_root.is_absolute_path() or cold_resume != DirAccess.dir_exists_absolute(_save_root):
+		_fail("smoke requires an isolated path that exists only for the cold-resume invocation")
+		return
+
 	_run = RUN_SCENE.instantiate() as RunController
 	if _run == null:
 		_fail("unable to instantiate res://scenes/run/run.tscn")
 		return
-	var temp := OS.get_environment("TEMP") if OS.get_name() == "Windows" else OS.get_environment("TMPDIR")
-	if temp.is_empty():
-		temp = OS.get_environment("TMP") if OS.get_name() == "Windows" else "/tmp"
-	if temp.is_empty():
-		_fail("temporary directory is unavailable")
-		return
-	_save_root = temp.replace("\\", "/").path_join("pixel-run-smoke-" + Crypto.new().generate_random_bytes(12).hex_encode())
 	_run.set_save_root(_save_root)
 	add_child(_run)
 	var title := _run.get_node("TitleView") as TitleView
 	var slots := _run.get_node("SaveSlotView") as SaveSlotView
-	if not title.visible:
+	if not title.visible or not (_run.get_node("TitleView/Main/Title") as Label).text == "Qliphoth":
 		_fail("startup did not show the title")
+		return
+	if cold_resume and (_run.get_node("TitleView/Main/Balance") as Label).text != "累计 M：%s" % args[1]:
+		_fail("cold title did not show the settled M balance")
 		return
 	await _wait_ticks(SaveMenuView.INPUT_GRACE_TICKS + 1)
 	_click_control(title.get_node("Main/StartButton") as Control)
+	if not slots.visible or slots.get_node("Main/Cards").get_child_count() != 3:
+		_fail("Start Game did not show three save slots")
+		return
+	print("SMOKE_RUN title=pass slots=3")
 	await _wait_ticks(SaveMenuView.INPUT_GRACE_TICKS + 1)
+	if cold_resume:
+		_check_cold_resume(slots, args[1], args[2])
+		return
 	_click_control(slots.get_node("Main/Cards/Slot0/PrimaryButton") as Control)
 	await _wait_ticks(SaveMenuView.INPUT_GRACE_TICKS + 1)
 
@@ -109,9 +134,12 @@ func _run_smoke() -> void:
 	var confirm := slots.get_node("Dialog/ConfirmButton") as Control
 	input.text = "9999999999"
 	_click_control(confirm)
-	if _run.get_run_state() != null or DirAccess.dir_exists_absolute(_save_root):
+	var hint := slots.get_node("Dialog/Hint") as Label
+	if _run.get_run_state() != null or DirAccess.dir_exists_absolute(_save_root) \
+			or not input.is_visible_in_tree() or hint.text != RouteView.SEED_ERROR_TEXT:
 		_fail("invalid seed started a run or created a save")
 		return
+	print("SMOKE_RUN invalid_seed=pass")
 
 	input.text = str(SEED)
 	_click_control(confirm)
@@ -232,12 +260,13 @@ func _run_smoke() -> void:
 	var summary := _run.get_summary_text()
 	var earned := state.meta_currency_preview()
 	var balance := MetaSaveStore.new(_save_root).read()
-	if balance.status != SaveStore.Status.OK or balance.envelope["payload"]["meta_currency"] != earned:
+	if earned <= 0 or balance.status != SaveStore.Status.OK or balance.envelope["payload"]["meta_currency"] != earned:
 		_fail("settlement did not persist the amount earned")
 		return
 	if RunSaveCodec.store(_save_root, 0).read().status != SaveStore.Status.EMPTY:
 		_fail("settlement did not release slot 0")
 		return
+	print("SMOKE_RUN settlement=pass m=%d" % earned)
 	for expected in [RunController.VICTORY_TITLE, "本局获得 M：%d" % earned, "累计 M：%d" % earned, "阶段1占位基线/取证"]:
 		if not summary.contains(expected):
 			_fail("summary missing '%s'" % expected)
@@ -280,5 +309,34 @@ func _run_smoke() -> void:
 		_fail("restart_same_seed did not reset state cleanly")
 		return
 	print("SMOKE_RUN restart currency=%d health=%d" % [reset_state.currency, reset_state.health])
+	if not _owns_save_root:
+		var run_id: String = restarted_save.envelope["payload"]["run_id"]
+		if not _run.select_node(0, 0) or _run.get_current_room() == null:
+			_fail("could not enter the first battle before the cold restart")
+			return
+		print("SMOKE_RUN cold_fixture m=%d run_id=%s" % [earned, run_id])
 	print("SMOKE_RUN PASS")
+	get_tree().quit(0)
+
+
+func _check_cold_resume(slots: SaveSlotView, earned: String, run_id: String) -> void:
+	var primary := slots.get_node("Main/Cards/Slot0/PrimaryButton") as Control
+	if (primary.get_node("Fill/Label") as Label).text != "读档":
+		_fail("cold slot did not show Read Save")
+		return
+	var save := RunSaveCodec.store(_save_root, 0).read()
+	if save.status != SaveStore.Status.OK or save.envelope["payload"]["run_id"] != run_id \
+			or save.envelope["payload"]["resume_phase"] != RunSaveCodec.MAP:
+		_fail("first battle did not preserve the same pre-battle checkpoint")
+		return
+	_click_control(primary)
+	var state := _run.get_run_state()
+	var map := _run.get_node("RouteView") as RouteView
+	if state == null or state.seed_value != SEED or not map.visible or _run.get_current_room() != null:
+		_fail("Read Save did not restore the same seed to the map")
+		return
+	if not _run.select_node(0, 0) or _run.get_current_room() == null:
+		_fail("first battle could not be reentered after cold resume")
+		return
+	print("SMOKE_RUN cold_resume=pass m=%s run_id=%s" % [earned, run_id])
 	get_tree().quit(0)

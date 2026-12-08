@@ -200,6 +200,7 @@ if (-not $versionRun.TimedOut) {
 }
 
 $commandsLog = Join-Path $evidenceDir "commands.txt"
+$smokeSaveRoot = Join-Path $runRoot "run-saves"
 $shellName = if ($PSVersionTable.PSEdition -eq 'Desktop') { 'powershell.exe' } else { 'pwsh.exe' }
 $shellPath = Join-Path $PSHOME $shellName
 @(
@@ -209,7 +210,7 @@ $shellPath = Join-Path $PSHOME $shellName
     "export: '$shellPath' -NoProfile -ExecutionPolicy Bypass -File scripts/export_windows.ps1 -Godot '$godotSource' -OutputRelative '$exportRelative' (cwd=$projectRoot)",
     "normal: '$exePath' --headless --quit-after 60 (cwd=$exportDir)",
     "smoke:  '$exePath' --headless --fixed-fps 60 res://scenes/demo/attack_hit_demo.tscn (cwd=$exportDir)",
-    "run_smoke: '$exePath' --headless --fixed-fps 60 res://scenes/demo/run_flow_smoke.tscn (cwd=$exportDir)"
+    "run_smoke: '$exePath' --headless --fixed-fps 60 res://scenes/demo/run_flow_smoke.tscn -- '$smokeSaveRoot' (cwd=$exportDir)"
 ) | Set-Content -LiteralPath $commandsLog -Encoding UTF8
 
 # 1) 隔离导出。相对输出路径统一用 /，避免 Godot 在含空格路径下把 \ 当成转义。
@@ -365,7 +366,7 @@ if ($text -notmatch '(?m)^DEMO PASS\s*$') {
 }
 
 $runSmoke = Invoke-DotNetProcess $exePath @(
-    "--headless", "--fixed-fps", "60", "res://scenes/demo/run_flow_smoke.tscn"
+    "--headless", "--fixed-fps", "60", "res://scenes/demo/run_flow_smoke.tscn", "--", $smokeSaveRoot
 ) $exportDir (Join-Path $evidenceDir "run_flow_smoke.stdout.log") `
     (Join-Path $evidenceDir "run_flow_smoke.stderr.log") $TimeoutSeconds $smokeAppData
 if ($runSmoke.TimedOut) {
@@ -375,14 +376,38 @@ if ($runSmoke.ExitCode -ne 0) {
     Fail "真实入口 24 节点烟测进程退出码 $($runSmoke.ExitCode)（应为 0）"
 }
 $runSmokeText = $runSmoke.StdOut
-if ($runSmokeText -match '(?m)^SMOKE_RUN FAIL') {
+if ($runSmokeText -match '(?m)^SMOKE_RUN FAIL' -or $runSmoke.StdErr -match 'SCRIPT ERROR') {
     Fail "真实入口 24 节点烟测失败（见 run_flow_smoke.stdout.log）"
 }
 if ($runSmokeText -notmatch '(?m)^SMOKE_RUN runtime exported=true' -or
+    $runSmokeText -notmatch '(?m)^SMOKE_RUN title=pass slots=3\s*$' -or
+    $runSmokeText -notmatch '(?m)^SMOKE_RUN invalid_seed=pass\s*$' -or
     $runSmokeText -notmatch '(?m)^SMOKE_RUN route_nodes=24\b' -or
     $runSmokeText -notmatch '(?m)^SMOKE_RUN restart currency=99 health=30\s*$' -or
     $runSmokeText -notmatch '(?m)^SMOKE_RUN PASS\s*$') {
     Fail "真实入口 24 节点烟测缺少关键通关/重开证据（见 run_flow_smoke.stdout.log）"
+}
+
+$fixture = [regex]::Match($runSmokeText, '(?m)^SMOKE_RUN cold_fixture m=([1-9]\d*) run_id=([a-f0-9]{32})\s*$')
+if (-not $fixture.Success) {
+    Fail "缺少同种子重开后的战前检查点"
+}
+$earned = $fixture.Groups[1].Value
+$runIdForResume = $fixture.Groups[2].Value
+if ($runSmokeText -notmatch "(?m)^SMOKE_RUN settlement=pass m=$earned\s*$") {
+    Fail "终局入账证据与冷启动夹具的 M 不一致"
+}
+Add-Content -LiteralPath $commandsLog -Value "cold_resume: '$exePath' --headless --fixed-fps 60 res://scenes/demo/run_flow_smoke.tscn -- '$smokeSaveRoot' $earned $runIdForResume (cwd=$exportDir)" -Encoding UTF8
+$coldResume = Invoke-DotNetProcess $exePath @(
+    "--headless", "--fixed-fps", "60", "res://scenes/demo/run_flow_smoke.tscn",
+    "--", $smokeSaveRoot, $earned, $runIdForResume
+) $exportDir (Join-Path $evidenceDir "cold_resume.stdout.log") `
+    (Join-Path $evidenceDir "cold_resume.stderr.log") $TimeoutSeconds $smokeAppData
+if ($coldResume.TimedOut -or $coldResume.ExitCode -ne 0 -or $coldResume.StdErr -match 'SCRIPT ERROR' -or
+    $coldResume.StdOut -notmatch '(?m)^SMOKE_RUN runtime exported=true' -or
+    $coldResume.StdOut -notmatch '(?m)^SMOKE_RUN title=pass slots=3\s*$' -or
+    $coldResume.StdOut -notmatch "(?m)^SMOKE_RUN cold_resume=pass m=$earned run_id=$runIdForResume\s*$") {
+    Fail "冷启动读档未恢复已入账 M 和战前地图（见 cold_resume 日志）"
 }
 
 $exeHash = Get-Sha256Hex $exePath
@@ -400,6 +425,8 @@ $exeHash = Get-Sha256Hex $exePath
     "normal_launch_exit=$($normal.ExitCode)",
     "gameplay_smoke_exit=$($smoke.ExitCode)",
     "run_flow_smoke_exit=$($runSmoke.ExitCode)",
+    "cold_resume_exit=$($coldResume.ExitCode)",
+    "settled_m=$earned",
     "move_delta_x=$moveDelta",
     "melee_hits=$meleeHits",
     "enemy_health=$healthBefore->$healthAfter",
@@ -414,6 +441,6 @@ Write-Host ""
 Write-Host "SMOKE RUN PASS" -ForegroundColor Green
 Write-Host "  exe:      $exePath ($($exeItem.Length) bytes)"
 Write-Host "  evidence: $evidenceDir"
-Write-Host "  exit:     export=$exportExit normal=$($normal.ExitCode) smoke=$($smoke.ExitCode) run_flow_smoke=$($runSmoke.ExitCode)"
+Write-Host "  exit:     export=$exportExit normal=$($normal.ExitCode) smoke=$($smoke.ExitCode) run_flow_smoke=$($runSmoke.ExitCode) cold_resume=$($coldResume.ExitCode)"
 Write-Host "  gameplay: move_delta_x=$moveDelta melee_hits=$meleeHits enemy_health=$healthBefore->$healthAfter"
 exit 0

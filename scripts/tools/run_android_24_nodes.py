@@ -926,8 +926,9 @@ class BattleInput:
             "id": 1, "command": "register", "name": name,
             "vid": 0x18D1, "pid": 0x1020, "bus": "usb",
             "configuration": [
-                {"type": "UI_SET_EVBIT", "data": ["EV_KEY"]},
-                {"type": "UI_SET_KEYBIT", "data": ["KEY_A", "KEY_D", "KEY_J", "KEY_SPACE"]},
+                # API 34 uinput accepts numbers for UI_SET_EVBIT and UI_SET_KEYBIT.
+                {"type": 100, "data": [1]},
+                {"type": 101, "data": [16, 30, 32, 36, 57]},  # Q, A, D, J, Space
             ],
         })
         deadline = time.monotonic() + 10

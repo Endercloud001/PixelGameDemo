@@ -1,6 +1,6 @@
 # Qliphoth 完整游戏开发路线图（草案）
 
-> 状态：路线草案 v0.4（2026-12-07），基线 `main` 的 `bf8eb48`。**本文止于路线草案**：它是一张 Wayfinder 决策地图，不是 spec，不含工单，不授权任何实现。
+> 状态：路线草案 v0.5（2026-12-08），基线 `main` 的 `7a9479a`。**本文止于路线草案**：它是一张 Wayfinder 决策地图，不是 spec，不含工单，不授权任何实现。
 > 标记约定（区分谁拍的板）：
 >
 > - 【用户已定】用户在本项目对话中明确给出的方向。
@@ -41,9 +41,12 @@
    → /code-review →（/pr）→ /retro
 ```
 
-**当前位置：阶段 2 的 G6 实施前沿（Issues `#43–#49` 已就绪）。** 阶段 1 已走完 G1–G8 并归档（见下方进度更新与 §6.2）；阶段 2（首层加深/回填）已完成 G1（`/grill-with-docs`）与 G4/G5（本地规格与 7 张纵向切片已发布为 `ready-for-agent` GitHub Issues `#43–#49`），每个阶段都要独立走完下面的闸门。
+**当前位置：阶段 3（持久化）启动前沿（等待 G1 `/grill` 独立访谈与 G3 `/research`）。** 阶段 1（`#33–#38`）与阶段 2（`#43–#49`）均已走完 G1–G8 并归档；并行 D5 弓原型已由用户拍板定案（见 §7 D5）。
 
-> 进度更新（2026-12-08）：阶段 1（Issues `#33–#38`）已通过 [PR #39](https://github.com/Endercloud001/PixelGameDemo/pull/39) 合入 `main`，关单后规格、工单与双端实测证据已迁入 [`../archived/stage-1/`](../archived/stage-1/) 冻结；复盘 P0–P2 改进项已随 [PR #41](https://github.com/Endercloud001/PixelGameDemo/pull/41) 合入 `main@7bb04e9`。**阶段 2（首层加深/回填）**已完成 G1 访谈与术语/ADR 收口（[阶段 2 访谈记录](../grilling/2026-12-08-stage2-grilling.md)、[GLOSSARY](../../GLOSSARY.md)、[ADR-0003](../ADRs/0003-json-data-and-validation.md)）及 G4/G5 规格与工单发布（[阶段 2 本地规格](../specs_and_tickets/stage-2-floor1-deepening.spec.md)、[阶段 2 工单映射](../specs_and_tickets/stage-2-floor1-deepening.tickets.md)，[PR #42](https://github.com/Endercloud001/PixelGameDemo/pull/42)，GitHub Issues `#43–#49`，`sync_issue_deps.py` 校验 `FAIL=0`），已就绪进入 G6 实施。用例数、包体字节与真机采样以 CI、导出脚本与归档记录为准，本文不重复缓存。
+> 进度更新（2026-12-08）：
+> - **阶段 1（占位三层 24 节点贯通）**：Issues `#33–#38` 已通过 [PR #39](https://github.com/Endercloud001/PixelGameDemo/pull/39) 合入 `main`，规格与工单迁入 [`../archived/stage-1/`](../archived/stage-1/) 冻结；阶段 1 复盘改进项已随 [PR #41](https://github.com/Endercloud001/PixelGameDemo/pull/41) 合入 `main@7bb04e9`。
+> - **阶段 2（首层加深/回填）**：G1 访谈与术语/ADR 收口（[阶段 2 访谈记录](../grilling/2026-12-08-stage2-grilling.md)、[GLOSSARY](../../GLOSSARY.md)、[ADR-0003](../ADRs/0003-json-data-and-validation.md)）、G4/G5 规格拆票（[PR #42](https://github.com/Endercloud001/PixelGameDemo/pull/42)、[PR #50](https://github.com/Endercloud001/PixelGameDemo/pull/50)）及 Issues `#43–#49`（[PR #51–#57](https://github.com/Endercloud001/PixelGameDemo/pulls?q=is%3Apr+is%3Aclosed)）已全部完成并关闭。并行 **D5 弓原型**已于 [PR #58](https://github.com/Endercloud001/PixelGameDemo/pull/58) 拍板定案（原型分支 `origin/prototype/d5-bow@17c5c6b` 保留供试玩，不合入 `main`）。
+> - **阶段 2 G8 复盘与候选硬化**：G8 复盘改进项（[复盘报告](../retro/retro_%2343-%2349_stage2_improvement.md)、`/grill` 独立子代理规则、远程植物冷却调整）已随 [PR #59](https://github.com/Endercloud001/PixelGameDemo/pull/59) 合入 `main`；候选产物 SHA 绑定与托管 Android 模拟器 24 节点烟测（`.github/workflows/android-candidate.yml`）已随 [PR #60](https://github.com/Endercloud001/PixelGameDemo/pull/60) 合入 `main@7a9479a`。阶段 2 规格、工单与映射已整体迁入 [`../archived/stage-2/`](../archived/stage-2/) 冻结。用例数、包体字节与真机采样以 CI、导出脚本与归档记录为准，本文不重复缓存。
 
 ### 3.2 每个阶段都要过的闸门
 
@@ -159,7 +162,7 @@
 
 ### 6.4 持续轨道
 
-- **性能与包体账**：每个候选记录三口径包体与**完整战斗全程**的最低完整秒；补一个包体门禁断言脚本（目前只有记录，见 §4）；任何数字按 `explain-the-number` 解释限制因素。
+- **性能与包体账**：每个候选记录三口径包体与**完整战斗全程**的最低完整秒；Windows/Android 包体门禁断言脚本与托管 Android 候选工作流（`.github/workflows/android-candidate.yml`）已就位并持续追踪基线增量；任何数字按 `explain-the-number` 解释限制因素。
 - **确定性与数据校验**：沿用「同种子同选择同结果」与加载时校验。
 - **CI 与干净检出**：沿用 [复盘](../retro/retro_%232-%2312_improvement.md) 的 P0 要求，新增导出资源进入烟测。
 - **决策日志**：§7 的默认与理由随阶段更新。
@@ -191,7 +194,7 @@
 | D5  | 远程武器与触屏输入 | 【用户已定】两键加自动瞄准成立；弓定案见下文 D5「变更（2026-12-08）」 |
 
 
-**目前没有必须立即回主对话的阻塞问题。** 下面三项是用户本人的环节，均不阻塞进度：阶段 1 验收时的试玩与计时观感；D4、D5 原型出来后的主观判断；阶段 8 前是否批准 Android AAB 交付变更。
+**目前没有必须立即回主对话的阻塞问题。** 阶段 1 试玩与 D5 弓方案拍板已完成；当前由用户主导的检验与决策环节如下（均不阻塞进入阶段 3 G1）：① 阶段 2 主线实机试玩与 30–40 分钟单局节奏体感核对（含 `origin/prototype/d5-bow@17c5c6b` Android 真机实拍/帧率与手感复验，供阶段 4 前参考）；② D4 程序化角色美术原型（`prototype/<name>`）的启动与审美裁定；③ 阶段 8 前是否批准 Android AAB 交付变更。
 
 ### D1 路线形状（【用户已定】）
 
@@ -206,8 +209,8 @@
 
 ### D3 包体与模板、AAB（【agent 默认】；AAB 审批属用户）
 
-- **默认**：门禁维持 ADR-0002 的 90/55 MB（原始产物），MB 取 10⁶ 字节（与 ADR-0002 的数值一致），Android 余量约 1.15 MB；先补门禁断言脚本（阶段 1 持续轨道）；模板裁剪与 Android AAB **不进关键路径**，也不是阶段 8 的默认必做。
-- **查到的事实**：内容增长几乎碰不到门禁（资源层仅占约 0.2%，音频是运行时烘焙）；门禁目前无自动断言；本机没有 MSVC 与 `scons`，Windows 空项目消融需要先搭工具链，成本不确定。
+- **默认**：门禁维持 ADR-0002 的 90/55 MB（原始产物），MB 取 10⁶ 字节（与 ADR-0002 的数值一致）；包体门禁断言脚本、基线增量归因与托管 Android 候选检查已落地（PR `#41`、`#59`、`#60`）；模板裁剪与 Android AAB **不进关键路径**，也不是阶段 8 的默认必做。
+- **查到的事实**：内容增长在资源层占比较小，但阶段 2 扩充字库后 Android APK 距 55 MB 上限余量已收窄至约 580 KB 级（具体字节以 `scripts/verify_android_apk.ps1` 与 `Android candidate` 输出为准）；本机没有 MSVC 与 `scons`，Windows 空项目消融需要先搭工具链，成本不确定。
 - **理由**：风险是「内容把 1.2 MB 余量吃掉」而非模板，所以先让门禁可自动守住；消融是研究类后台任务（`/research`），有空档再做，不拖主线。
 - **属于用户的部分**：ADR-0002 规定 Android AAB 或单 ABI release 属交付变更，需单独审批。默认不申请；阶段 8 前再请用户批准或放弃。
 - **会翻转默认的证据**：断言脚本显示余量在阶段 2–4 内被吃光；或用户要把 30/25 MB 提为发布门槛。
@@ -285,7 +288,18 @@
 
 ## 12. 下一步
 
-> 状态更新（2026-12-08 阶段 2 收口）：阶段 1（`#33–#38`）与阶段 2（`#43–#49`，PR `#50–#57`，当前 `main@c94d047`）均已完成 G1–G8 全部门禁并关单；并行 D5 弓原型（`prototype/d5-bow`）已由用户拍板定案（见 §7 D5），不将原型代码合入 `main`，阶段 4 将基于已定方案重走 `/to-spec`。以下为阶段 1 启动前的原始历史记录：
+> 状态更新（2026-12-08 阶段 2 收口，`main@7a9479a`）：阶段 1（`#33–#38`）与阶段 2（`#43–#49`，PR `#50–#57`）均已完成 G1–G8 全部门禁并关单；并行 D5 弓原型（`origin/prototype/d5-bow@17c5c6b`）已由用户拍板定案（见 §7 D5，不将原型代码合入 `main`）；G8 复盘改进项与托管 Android 候选门禁已通过 PR `#59`、`#60` 合入 `main`，阶段 2 规格与工单已归档至 [`../archived/stage-2/`](../archived/stage-2/)。
+
+### 当前可推进事项（阶段 3 启动前沿）
+
+1. **阶段 3（持久化）G1 `/grill` 访谈（建议优先）**：按 §3.2「上下文纪律」**另开一个独立子代理**主持阶段 3 `/grill-with-docs` 访谈（确认节点结束自动存档范围、局外存档与设置 Schema、存档版本号迁移与损坏回退策略、Android 杀后台恢复边界），用户前往该子代理窗口作答，结束后回传纪要再推进 G4 `/to-spec`。
+2. **阶段 3 G3 `/research`（可后台并行）**：调研 Godot 4.3 `user://` 持久化路径、Android 生命周期（`NOTIFICATION_APPLICATION_PAUSED` / 后台被杀与原子写入防截断）与已有配置（`feel_parameters.json`、`touch_settings`）的共存关系，沉淀至 `docs/research/`。
+3. **用户侧并行试玩/原型（不阻塞阶段 3 G1）**：
+   - 阶段 2 主线实机试玩与 30–40 分钟整局节奏核对（必要时校准 §10 转向条件）；
+   - `origin/prototype/d5-bow@17c5c6b` 的 Android 真机试玩与帧率/内存复测（阶段 4 `/to-spec` 前收敛）；
+   - 按 §7 D4 启动角色程序化美术抛弃式原型（`prototype/<name>`，可与玩法并行）。
+
+> 以下为阶段 1 启动前的原始历史记录（保留追溯，不再作为当前待办）：
 
 1. 用户审阅本版方向与 §7 的默认；觉得哪项默认不对，直接指出即可，不必逐项回答。
 2. 阶段 1 的 `/grill-with-docs` 已在本轮完成证据复核，§11 的默认与依据已记录（见[阶段 1 访谈记录](../grilling/2026-12-07-stage1-grilling.md)），无需逐项审批；等待用户认可共享理解或提出异议。后续若获授权，才进入 `/to-spec`（含 G4 测试接缝正式确认）与 `/to-tickets`（含 G5 粒度与阻塞边确认），`/implement` 在其后。

@@ -26,11 +26,15 @@ static var _settlement_lock := Mutex.new()
 var _root: String
 var _meta: MetaSaveStore
 var _slots: Array[SaveStore] = []
+var _validate_resumable: Callable
 
 
-func _init(save_root: String = "user://", io_hooks: Dictionary = {}) -> void:
+func _init(
+	save_root: String = "user://", io_hooks: Dictionary = {}, validate_resumable: Callable = Callable(),
+) -> void:
 	_root = ProjectSettings.globalize_path(save_root).simplify_path()
 	_meta = MetaSaveStore.new(_root, io_hooks)
+	_validate_resumable = validate_resumable
 	for slot_index in range(MetaSaveStore.SLOT_COUNT):
 		var schema := SaveSchema.new(
 			SaveSchema.CURRENT_SCHEMA_VERSION, {}, _validate_slot_payload.bind(slot_index),
@@ -174,13 +178,14 @@ static func _valid_slot(slot: int) -> bool:
 	return slot >= 0 and slot < MetaSaveStore.SLOT_COUNT
 
 
-static func _validate_slot_payload(payload: Dictionary, _version: int, slot: int) -> bool:
+func _validate_slot_payload(payload: Dictionary, _version: int, slot: int) -> bool:
 	var run_id: Variant = payload.get("run_id")
 	var phase: Variant = payload.get("resume_phase")
 	if not run_id is String or run_id.is_empty() or not phase is String or phase.is_empty():
 		return false
-	# Resumable run-state validation belongs to the run snapshot loader.
-	return phase != TERMINAL_RECEIPT or _valid_receipt(payload, slot)
+	if phase == TERMINAL_RECEIPT:
+		return _valid_receipt(payload, slot)
+	return not _validate_resumable.is_valid() or _validate_resumable.call(payload, slot) == ""
 
 
 static func _valid_receipt(receipt: Dictionary, slot: int) -> bool:

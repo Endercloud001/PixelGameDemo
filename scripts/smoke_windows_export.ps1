@@ -134,13 +134,17 @@ function Invoke-DotNetProcess(
     [string]$workingDirectory,
     [string]$stdoutPath,
     [string]$stderrPath,
-    [int]$timeoutSeconds
+    [int]$timeoutSeconds,
+    [string]$appDataPath = ""
 ) {
     $startInfo = New-Object System.Diagnostics.ProcessStartInfo
     $startInfo.FileName = $fileName
     $startInfo.Arguments = (($arguments | ForEach-Object { Quote-ProcessArgument $_ }) -join " ")
     $startInfo.WorkingDirectory = $workingDirectory
     $startInfo.UseShellExecute = $false
+    if ($appDataPath) {
+        $startInfo.EnvironmentVariables["APPDATA"] = $appDataPath
+    }
     $startInfo.RedirectStandardOutput = $true
     $startInfo.RedirectStandardError = $true
     $startInfo.CreateNoWindow = $true
@@ -276,9 +280,11 @@ if ($presetText -notmatch 'tests/\*' -or $presetText -notmatch 'reports/\*') {
 }
 
 # 3) 在导出目录里启动，防止从 cwd 误读源码 project.godot。
+$smokeAppData = Join-Path $runRoot "user-data"
+New-Item -ItemType Directory -Force -Path $smokeAppData | Out-Null
 $normal = Invoke-DotNetProcess $exePath @("--headless", "--quit-after", "60") $exportDir `
     (Join-Path $evidenceDir "normal_launch.stdout.log") `
-    (Join-Path $evidenceDir "normal_launch.stderr.log") $TimeoutSeconds
+    (Join-Path $evidenceDir "normal_launch.stderr.log") $TimeoutSeconds $smokeAppData
 if ($normal.TimedOut) {
     Fail "正常启动探测超时"
 }
@@ -292,7 +298,7 @@ if (($normal.StdOut + "`n" + $normal.StdErr) -match 'SCRIPT ERROR') {
 $smoke = Invoke-DotNetProcess $exePath @(
     "--headless", "--fixed-fps", "60", "res://scenes/demo/attack_hit_demo.tscn"
 ) $exportDir (Join-Path $evidenceDir "gameplay_smoke.stdout.log") `
-    (Join-Path $evidenceDir "gameplay_smoke.stderr.log") $TimeoutSeconds
+    (Join-Path $evidenceDir "gameplay_smoke.stderr.log") $TimeoutSeconds $smokeAppData
 if ($smoke.TimedOut) {
     Fail "玩法烟测超时（> $TimeoutSeconds 秒）"
 }
@@ -361,7 +367,7 @@ if ($text -notmatch '(?m)^DEMO PASS\s*$') {
 $runSmoke = Invoke-DotNetProcess $exePath @(
     "--headless", "--fixed-fps", "60", "res://scenes/demo/run_flow_smoke.tscn"
 ) $exportDir (Join-Path $evidenceDir "run_flow_smoke.stdout.log") `
-    (Join-Path $evidenceDir "run_flow_smoke.stderr.log") $TimeoutSeconds
+    (Join-Path $evidenceDir "run_flow_smoke.stderr.log") $TimeoutSeconds $smokeAppData
 if ($runSmoke.TimedOut) {
     Fail "真实入口 24 节点烟测超时（> $TimeoutSeconds 秒）"
 }

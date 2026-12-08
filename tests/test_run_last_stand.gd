@@ -5,7 +5,7 @@ extends GdUnitTestSuite
 ## 验证 RunState → Player 的锁血次数与赐福注入、战斗结束后的剩余次数写回、
 ## 同层下一场战斗共享消耗，以及「背水增伤」在局内低生命条件下生效。
 
-const RUN_SCENE := "res://scenes/run/run.tscn"
+const RunSceneFixture = preload("res://tests/support/run_scene_fixture.gd")
 const BattleSettlement = preload("res://scripts/demo/battle_settlement.gd")
 const SEED := 11
 
@@ -13,7 +13,7 @@ var _run: RunController
 
 
 func before_test() -> void:
-	_run = scene_runner(RUN_SCENE).scene() as RunController
+	_run = scene_runner(auto_free(RunSceneFixture.instantiate())).scene() as RunController
 	_run.start_run(SEED)
 
 

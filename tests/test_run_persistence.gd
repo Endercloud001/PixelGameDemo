@@ -27,8 +27,132 @@ func after_test() -> void:
 
 func _spawn() -> void:
 	_run = RUN_SCENE.instantiate() as RunController
-	add_child(_run)
 	_run.set_save_root(_root)
+	add_child(_run)
+
+
+func test_clean_start_shows_title_without_creating_saves() -> void:
+	var title := _run.get_node_or_null("TitleView") as CanvasLayer
+	assert_bool(title != null and title.visible).is_true()
+	assert_bool(_run.get_node("RouteView").visible).is_false()
+	assert_object(_run.get_run_state()).is_null()
+	assert_array(Array(DirAccess.get_files_at(_root))).is_empty()
+
+
+func _menu_press(path: String) -> void:
+	for _tick in SaveMenuView.INPUT_GRACE_TICKS + 1:
+		await get_tree().physics_frame
+	_press(path)
+
+
+func _press(path: String) -> void:
+	var button := _run.get_node(path) as Control
+	var center := button.get_global_rect().get_center()
+	for pressed in [true, false]:
+		var event := InputEventMouseButton.new()
+		event.button_index = MOUSE_BUTTON_LEFT
+		event.pressed = pressed
+		event.position = center
+		event.global_position = event.position
+		_run.get_viewport().push_input(event, true)
+
+
+func _label_text(path: String) -> String:
+	return (_run.get_node(path) as Label).text
+
+
+func _card_order() -> Array[StringName]:
+	var names: Array[StringName] = []
+	for card in _run.get_node("SaveSlotView/Main/Cards").get_children():
+		names.append(card.name)
+	return names
+
+
+func _save_text(file_name: String, text: String) -> void:
+	var file := FileAccess.open(_root.path_join(file_name), FileAccess.WRITE)
+	file.store_string(text)
+	file.close()
+
+
+func test_empty_slot_seed_validation_and_physical_binding() -> void:
+	await _menu_press("TitleView/Main/StartButton")
+	assert_array(_card_order()).is_equal([&"Slot0", &"Slot1", &"Slot2"])
+	# Immediately repeating the input cannot advance another screen.
+	_press("SaveSlotView/Main/Cards/Slot2/PrimaryButton")
+	assert_bool(_run.get_node("SaveSlotView/Dialog").visible).is_false()
+	await _menu_press("SaveSlotView/Main/Cards/Slot2/PrimaryButton")
+	var input := _run.get_node("SaveSlotView/Dialog/SeedInput") as LineEdit
+	assert_str(input.text).is_equal("1")
+	for bad in ["", "-5", "+1", "1.5", "2147483648"]:
+		input.text = bad
+		await _menu_press("SaveSlotView/Dialog/ConfirmButton")
+		assert_str(_label_text("SaveSlotView/Dialog/Hint")).is_equal(RouteView.SEED_ERROR_TEXT)
+		assert_bool(_run.get_node("SaveSlotView/Dialog").visible).is_true()
+		assert_object(_run.get_run_state()).is_null()
+		assert_array(Array(DirAccess.get_files_at(_root))).is_empty()
+	input.text = "2147483647"
+	_press("SaveSlotView/Dialog/ConfirmButton")
+	assert_bool(_run.get_node("RouteView").visible).is_true()
+	assert_int(_run.get_run_state().seed_value).is_equal(2147483647)
+	assert_array(Array(DirAccess.get_files_at(_root))).is_equal(["run_slot_2.json"])
+
+
+func test_slots_sort_by_time_then_physical_index_and_abandon_requires_confirmation() -> void:
+	var timing := _run.get_timing_stats()
+	for slot_index in 3:
+		var state := RunState.new(slot_index + 10)
+		var record := RunSaveCodec.encode(slot_index, "run-%d" % slot_index, "map", 1, state, [], timing)
+		record["saved_at_unix"] = 200 if slot_index == 2 else 100
+		assert_int(RunSaveCodec.store(_root, slot_index).write(record)).is_equal(OK)
+	await _menu_press("TitleView/Main/StartButton")
+	assert_array(_card_order()).is_equal([&"Slot2", &"Slot0", &"Slot1"])
+	assert_str(_label_text("SaveSlotView/Main/Cards/Slot2/Status")).contains("种子：12")
+	assert_str(_label_text("SaveSlotView/Main/Cards/Slot2/Details")).contains("生命 30/30")
+	await _menu_press("SaveSlotView/Main/Cards/Slot2/AbandonButton")
+	assert_str(_label_text("SaveSlotView/Dialog/Hint")).contains("不结算 M")
+	await _menu_press("SaveSlotView/Dialog/CancelButton")
+	assert_int(RunSaveCodec.store(_root, 2).read().status).is_equal(SaveStore.Status.OK)
+	await _menu_press("SaveSlotView/Main/Cards/Slot2/AbandonButton")
+	var store := RunSaveCodec.store(_root, 2)
+	var replacement := store.read().envelope
+	replacement["payload"]["run_id"] = "different-run"
+	replacement["revision"] = 2
+	assert_int(store.write(replacement)).is_equal(OK)
+	await _menu_press("SaveSlotView/Dialog/ConfirmButton")
+	assert_str(store.read().envelope["payload"]["run_id"]).is_equal("different-run")
+	await _menu_press("SaveSlotView/Main/Cards/Slot2/AbandonButton")
+	await _menu_press("SaveSlotView/Dialog/ConfirmButton")
+	assert_array(_card_order()).is_equal([&"Slot0", &"Slot1", &"Slot2"])
+	assert_bool(FileAccess.file_exists(_root.path_join("run_slot_2.json"))).is_false()
+	assert_bool(FileAccess.file_exists(_root.path_join("run_slot_2.json.bak"))).is_false()
+	assert_bool(FileAccess.file_exists(_root.path_join("meta_save.json"))).is_false()
+	await _menu_press("SaveSlotView/Main/Cards/Slot1/PrimaryButton")
+	assert_int(_run.get_run_state().seed_value).is_equal(11)
+	assert_bool(_run.get_node("RouteView").visible).is_true()
+
+
+func test_locked_and_corrupt_slots_allow_only_safe_actions() -> void:
+	var future := RunSaveCodec.encode(2, "future", "map", 1, RunState.new(4), [], _run.get_timing_stats())
+	future["schema_version"] = SaveSchema.CURRENT_SCHEMA_VERSION + 1
+	var locked_json := JSON.stringify(future)
+	_save_text("run_slot_2.json", locked_json)
+	# A syntactically valid envelope can still have an unusable snapshot.
+	var invalid := RunSaveCodec.encode(1, "bad", "map", 1, RunState.new(4), [], _run.get_timing_stats())
+	invalid["payload"].erase("run_state")
+	_save_text("run_slot_1.json", JSON.stringify(invalid))
+	_save_text("run_slot_1.json.bak", "{")
+	await _menu_press("TitleView/Main/StartButton")
+	assert_array(_card_order()).is_equal([&"Slot1", &"Slot2", &"Slot0"])
+	assert_str(_label_text("SaveSlotView/Main/Cards/Slot2/Details")).is_equal(TitleView.FUTURE_TEXT)
+	assert_object(_run.get_node_or_null("SaveSlotView/Main/Cards/Slot2/PrimaryButton")).is_null()
+	assert_object(_run.get_node_or_null("SaveSlotView/Main/Cards/Slot2/AbandonButton")).is_null()
+	assert_str(_label_text("SaveSlotView/Main/Cards/Slot1/Details")).is_equal("存档损坏")
+	await _menu_press("SaveSlotView/Main/Cards/Slot1/PrimaryButton")
+	assert_array(_card_order()).is_equal([&"Slot2", &"Slot0", &"Slot1"])
+	assert_array(Array(DirAccess.get_files_at(_root))).is_equal(["run_slot_2.json"])
+	assert_str(FileAccess.get_file_as_string(_root.path_join("run_slot_2.json"))).is_equal(locked_json)
+	await _menu_press("SaveSlotView/Main/BackButton")
+	assert_bool(_run.get_node("TitleView").visible).is_true()
 
 
 func _read() -> Dictionary:
@@ -252,7 +376,7 @@ func test_rest_any_preserves_both_spent_actions_and_leaves_explicitly() -> void:
 	assert_bool(_run.is_awaiting_rest()).is_false()
 
 
-func test_lethal_choice_cancelled_and_terminal_receipt_handed_to_caller() -> void:
+func test_lethal_choice_and_terminal_receipt_survive_corrupt_meta_until_reset() -> void:
 	await _enter_event("blood_scale", 12)
 	var missing := _read()
 	missing["payload"]["run_state"]["current_event_state"].erase("event_id")
@@ -270,18 +394,64 @@ func test_lethal_choice_cancelled_and_terminal_receipt_handed_to_caller() -> voi
 	_expect_phase("event_choice")
 	_reload()
 	assert_bool(_run.get_event_view().is_confirming_lethal()).is_false()
+	_save_text("meta_save.json", "{")
+	_save_text("meta_save.json.bak", "{")
+	assert_int(_run.start_run(1, 2)).is_equal(OK)
+	assert_int(_run.resume_run(SLOT, _read())).is_equal(OK)
 	assert_bool(_run.submit_event_choice(0)).is_true()
 	assert_bool(_run.confirm_event_lethal()).is_true()
 	_expect_phase("terminal_receipt")
 	var receipt := _read()
 	assert_str(receipt["payload"]["outcome"]).is_equal("defeat")
 	assert_int(int(receipt["payload"]["meta_currency_earned"])).is_equal(0)
-	_run.free()
-	_spawn()
+	for _tick in RunController.RESTART_GRACE_TICKS + 1:
+		await get_tree().physics_frame
+	assert_str(_run.get_message_text()).contains("收据已暂存，待结算")
+	assert_bool(_run.restart_same_seed()).is_false()
+	assert_str(_run.get_message_text()).contains("该栏位暂不可用")
+	assert_bool(_run.return_to_title()).is_true()
 	assert_int(_run.resume_run(SLOT, receipt)).is_equal(ERR_BUSY)
 	assert_str(_run.get_resume_error()).is_equal("terminal_receipt")
 	assert_int(_run.start_run(11, SLOT)).is_equal(ERR_BUSY)
 	assert_dict(_read()).is_equal(receipt)
+	assert_str(_label_text("TitleView/Main/Notice")).is_equal(TitleView.CORRUPT_TEXT)
+	assert_bool(FileAccess.file_exists(_root.path_join("meta_save.json"))).is_false()
+	await _menu_press("TitleView/Main/StartButton")
+	assert_str(_label_text("SaveSlotView/Main/Cards/Slot1/Details")).is_equal("待结算")
+	assert_object(_run.get_node_or_null("SaveSlotView/Main/Cards/Slot1/PrimaryButton")).is_null()
+	assert_object(_run.get_node_or_null("SaveSlotView/Main/Cards/Slot2/PrimaryButton")).is_not_null()
+	await _menu_press("SaveSlotView/Main/BackButton")
+	await _menu_press("TitleView/Main/ResetButton")
+	await _menu_press("TitleView/ResetConfirmation/CancelButton")
+	assert_dict(_read()).is_equal(receipt)
+	assert_bool(FileAccess.file_exists(_root.path_join("meta_save.json"))).is_false()
+	await _menu_press("TitleView/Main/ResetButton")
+	await _menu_press("TitleView/ResetConfirmation/ConfirmButton")
+	assert_str(_label_text("TitleView/Main/Balance")).is_equal("累计 M：0")
+	assert_int(RunSaveCodec.store(_root, SLOT).read().status).is_equal(SaveStore.Status.EMPTY)
+	assert_int(RunSaveCodec.store(_root, 2).read().status).is_equal(SaveStore.Status.OK)
+	assert_str(MetaSaveStore.new(_root).read().envelope["payload"]["settled_run_ids_by_slot"][SLOT]) \
+		.is_equal(receipt["payload"]["run_id"])
+
+
+func test_future_meta_remains_read_only_and_does_not_block_slot_selection() -> void:
+	var record := {
+		"archive_kind": SaveSchema.META_SAVE,
+		"schema_version": SaveSchema.CURRENT_SCHEMA_VERSION + 1,
+		"revision": 1,
+		"saved_at_unix": 100,
+		"payload": {"meta_currency": 50},
+	}
+	var original := JSON.stringify(record)
+	_save_text("meta_save.json", original)
+	_run.free()
+	_spawn()
+	assert_str(_label_text("TitleView/Main/Notice")).is_equal(TitleView.FUTURE_TEXT)
+	assert_str(_label_text("TitleView/Main/Balance")).is_equal("累计 M：--")
+	assert_bool(_run.get_node("TitleView/Main/ResetButton").visible).is_false()
+	await _menu_press("TitleView/Main/StartButton")
+	assert_array(_card_order()).is_equal([&"Slot0", &"Slot1", &"Slot2"])
+	assert_str(FileAccess.get_file_as_string(_root.path_join("meta_save.json"))).is_equal(original)
 
 
 func test_event_result_reopens_until_closed_then_map_retains_settled_resources() -> void:
@@ -321,7 +491,7 @@ func test_weapon_reselect_reloads_without_reapplying_boss_rewards() -> void:
 	assert_bool(_run.select_node(1, 0)).is_true()
 
 
-func test_victory_persists_final_receipt_and_signals_the_settlement_caller() -> void:
+func test_victory_credits_meta_and_restarts_in_the_released_physical_slot() -> void:
 	assert_int(_run.start_run(11, SLOT)).is_equal(OK)
 	var receipts: Array[Dictionary] = []
 	_run.terminal_receipt_saved.connect(func(record: Dictionary) -> void: receipts.append(record))
@@ -338,15 +508,27 @@ func test_victory_persists_final_receipt_and_signals_the_settlement_caller() -> 
 			else:
 				assert_bool(_run.submit_node_option_leave()).is_true()
 			assert_int(_run.get_checkpoint_error()).is_equal(OK)
-	_expect_phase("terminal_receipt")
-	await get_tree().process_frame
+	for _tick in RunController.RESTART_GRACE_TICKS + 1:
+		await get_tree().physics_frame
 	assert_int(receipts.size()).is_equal(1)
-	var receipt := _read()
+	var receipt := receipts[0]
 	assert_str(receipt["payload"]["outcome"]).is_equal("victory")
 	assert_int(int(receipt["payload"]["meta_currency_earned"])).is_equal(12)
-	assert_str(receipts[0]["payload"]["run_id"]).is_equal(receipt["payload"]["run_id"])
+	assert_str(_run.get_message_text()).contains("本局获得 M：12")
+	assert_str(_run.get_message_text()).contains("累计 M：12")
+	assert_int(MetaSaveStore.new(_root).read().envelope["payload"]["meta_currency"]).is_equal(12)
+	assert_str(FileAccess.get_file_as_string(_root.path_join("meta_save.json"))) \
+		.is_equal(FileAccess.get_file_as_string(_root.path_join("meta_save.json.bak")))
 	_run.notification(Node.NOTIFICATION_APPLICATION_PAUSED)
-	assert_dict(_read()).is_equal(receipt)
+	assert_int(RunSaveCodec.store(_root, SLOT).read().status).is_equal(SaveStore.Status.EMPTY)
+	_run.notification(Node.NOTIFICATION_APPLICATION_RESUMED)
+	_press("Message/RestartSameSeedButton")
+	assert_str(_read()["payload"]["run_id"]).is_not_equal(receipt["payload"]["run_id"])
+	assert_int(_run.get_run_state().seed_value).is_equal(11)
+	assert_int(_run.get_run_state().currency).is_equal(RunState.INITIAL_CURRENCY)
+	_run.free()
+	_spawn()
+	assert_str(_label_text("TitleView/Main/Balance")).is_equal("累计 M：12")
 
 
 func test_pause_freezes_all_timers_and_close_backs_up_only_dirty_checkpoint() -> void:

@@ -3,7 +3,7 @@ extends GdUnitTestSuite
 ## 阶段 2 T6（#45）波次确定性配置：RunController 按种子、层与节点生成首层
 ## 1–2 怪组合，精英/Boss 使用专属原型；第 2、3 层保持单只占位敌人。
 
-const RUN_SCENE := "res://scenes/run/run.tscn"
+const RunSceneFixture = preload("res://tests/support/run_scene_fixture.gd")
 const SEED := 11
 
 
@@ -11,7 +11,7 @@ var _run: RunController
 
 
 func before_test() -> void:
-	_run = scene_runner(RUN_SCENE).scene() as RunController
+	_run = scene_runner(auto_free(RunSceneFixture.instantiate())).scene() as RunController
 	_run.start_run(SEED)
 
 

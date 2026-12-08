@@ -1,12 +1,12 @@
 extends GdUnitTestSuite
 
-const RUN_SCENE := "res://scenes/run/run.tscn"
+const RunSceneFixture = preload("res://tests/support/run_scene_fixture.gd")
 
 var _run: RunController
 
 
 func before_test() -> void:
-	_run = scene_runner(RUN_SCENE).scene() as RunController
+	_run = scene_runner(auto_free(RunSceneFixture.instantiate())).scene() as RunController
 
 
 func after_test() -> void:
@@ -142,7 +142,7 @@ func test_lethal_touch_confirmation_cancels_then_defeats_without_consuming_lock_
 	assert_int(state.last_stand_charges).is_equal(1)
 	assert_int(state.currency).is_equal(before_currency)
 	assert_bool(_run.restart_same_seed()).is_false()
-	assert_bool(_run.return_to_seed_input()).is_false()
+	assert_bool(_run.return_to_title()).is_false()
 
 	await _ticks(RunController.RESTART_GRACE_TICKS + 1)
 	assert_bool(_run.restart_same_seed()).is_true()
@@ -153,4 +153,4 @@ func test_lethal_touch_confirmation_cancels_then_defeats_without_consuming_lock_
 	assert_bool(_run.submit_event_choice(0)).is_true()
 	assert_bool(_run.confirm_event_lethal()).is_true()
 	await _ticks(RunController.RESTART_GRACE_TICKS + 1)
-	assert_bool(_run.return_to_seed_input()).is_true()
+	assert_bool(_run.return_to_title()).is_true()

@@ -54,6 +54,26 @@ def paint_viewport_points(
     return make_raw(screen_w, screen_h, pixels)
 
 
+class SaveMenuEntryTests(unittest.TestCase):
+    def test_starts_default_seed_in_first_empty_row_without_touching_existing_save(self):
+        mapping = subject.compute_viewport_mapping(320, 180)
+        first_row, second_row, _ = subject.EMPTY_SLOT_FILLS
+        # The first row's narrow resume button only matches the left edge.
+        mixed_slots = (*subject.restart_fill_sample_points(first_row)[:2],
+                       *subject.restart_fill_sample_points(second_row))
+        screens = [
+            paint_viewport_points(320, 180, mapping, subject.restart_fill_sample_points(rect), GREEN)
+            for rect in [subject.TITLE_START_FILL, subject.SEED_CONFIRM_FILL]
+        ]
+        screens.insert(1, paint_viewport_points(320, 180, mapping, mixed_slots, GREEN))
+        adb = Mock()
+        with patch.object(subject, "capture_raw", side_effect=screens), \
+                patch.object(subject, "tap_viewport") as tap, patch.object(subject.time, "sleep"):
+            subject.start_run_from_title(adb, mapping)
+        self.assertEqual([call.args[2:] for call in tap.call_args_list],
+                         [(160.0, 89.5), (244.0, 85.0), (108.0, 120.0)])
+
+
 class WmSizeTests(unittest.TestCase):
     def test_prefers_override_size(self):
         output = (

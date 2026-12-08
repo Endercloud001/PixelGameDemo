@@ -98,6 +98,11 @@ RESTART_FILL_INSET = 3.0
 # 多点采样中至少这么多比例命中才判为重开界面。
 RESTART_MIN_HIT_RATIO = 2.0 / 3.0
 
+# 取 TitleView / SaveSlotView 的绿色按钮填充区。宽取样可区分空栏位和已有档的窄读档按钮。
+TITLE_START_FILL = (95.0, 78.0, 225.0, 101.0)
+EMPTY_SLOT_FILLS = tuple((187.0, 34.0 + 41 * row, 301.0, 54.0 + 41 * row) for row in range(3))
+SEED_CONFIRM_FILL = (64.0, 109.0, 152.0, 131.0)
+
 # 场景原生色块。生命数值 HUD 会随剩余生命与锁血状态改变。
 ROOM_FLOOR_RGB = (85, 93, 111)
 NEXT_NODE_RGB = (89, 235, 250)
@@ -252,6 +257,37 @@ def is_restart_screen(raw: bytes, mapping: ViewportMapping) -> bool:
     points = restart_fill_sample_points()
     hits = restart_fill_hit_count(raw, mapping, points)
     return hits >= max(1, math.ceil(len(points) * RESTART_MIN_HIT_RATIO))
+
+
+def tap_save_menu_button(
+    adb: AdbClient,
+    mapping: ViewportMapping,
+    fills: Iterable[tuple[float, float, float, float]],
+    timeout: float = 10,
+) -> bool:
+    deadline = time.monotonic() + timeout
+    while True:
+        raw = capture_raw(adb)
+        for left, top, right, bottom in fills:
+            points = restart_fill_sample_points((left, top, right, bottom))
+            if restart_fill_hit_count(raw, mapping, points, tolerance=(10, 10, 10)) >= 5:
+                # The menu arms an eight-tick input grace each time it becomes visible.
+                time.sleep(0.25)
+                tap_viewport(adb, mapping, (left + right) / 2, (top + bottom) / 2)
+                return True
+        if time.monotonic() >= deadline:
+            return False
+        time.sleep(0.25)
+
+
+def start_run_from_title(adb: AdbClient, mapping: ViewportMapping) -> None:
+    for fills, description in (
+        ((TITLE_START_FILL,), "Start Game on the title screen"),
+        (EMPTY_SLOT_FILLS, "an empty save slot"),
+        ((SEED_CONFIRM_FILL,), "the default-seed confirmation"),
+    ):
+        if not tap_save_menu_button(adb, mapping, fills):
+            raise RuntimeError(f"Could not find {description}")
 
 
 def is_battle_screen(raw: bytes, mapping: ViewportMapping) -> bool:
@@ -1151,6 +1187,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     total_run_s = 0.0
     failure = None
     try:
+        start_run_from_title(adb, mapping)
+        run_start_t = time.monotonic()
         event_index = 0
         for index, entry in enumerate(ROUTE):
             floor_index = entry["floor_index"]

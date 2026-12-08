@@ -2,14 +2,14 @@ extends GdUnitTestSuite
 
 ## 种子 14 首层有双怪，前两间商店依次售卖休息处全选和商店折扣。
 const SEED := 14
-const RUN_SCENE := "res://scenes/run/run.tscn"
+const RunSceneFixture = preload("res://tests/support/run_scene_fixture.gd")
 const EVENT_IDS := ["pawn_step", "lost_knife", "second_stamp", "night_watch", "paper_bird", "odd_cup"]
 
 var _run: RunController
 
 
 func before_test() -> void:
-	_run = scene_runner(RUN_SCENE).scene() as RunController
+	_run = scene_runner(auto_free(RunSceneFixture.instantiate())).scene() as RunController
 
 
 func after_test() -> void:

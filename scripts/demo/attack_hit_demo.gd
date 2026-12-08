@@ -22,60 +22,9 @@ const JUMP_HOLD_TICKS := 18
 ## 64 px 只用来排除「原地不动也算过」，不改变演示路径。
 const MIN_HORIZONTAL_MOVE := 64.0
 
-## 导出包里必须能加载的运行时资源。路径均来自当前主场景的实际依赖链。
-const REQUIRED_RUNTIME_RESOURCES := [
-	"res://scenes/run/run.tscn",
-	"res://scenes/ui/route_view.tscn",
-	"res://scenes/ui/contract_view.tscn",
-	"res://data/contracts/vertical_slice_2.json",
-	"res://data/economy/economy_rules.json",
-	"res://data/economy/shop_rules.json",
-	"res://data/economy/shop_items.json",
-	"res://data/economy/events.json",
-	"res://scenes/ui/shop_view.tscn",
-	"res://scenes/ui/rest_view.tscn",
-	"res://scenes/ui/event_view.tscn",
-	"res://scenes/combat/enemy_projectile.tscn",
-	"res://scripts/ui/shop_view.gd",
-	"res://scripts/ui/rest_view.gd",
-	"res://scripts/ui/event_view.gd",
-	"res://scripts/combat/enemy_projectile.gd",
-	"res://scripts/data/data_validator.gd",
-	"res://scripts/data/economy_rules.gd",
-	"res://scripts/run/run_controller.gd",
-	"res://scripts/run/run_state.gd",
-	"res://scripts/run/route_generator.gd",
-	"res://scripts/build/contract_draft.gd",
-	"res://scripts/build/run_build.gd",
-	"res://scripts/ui/route_view.gd",
-	"res://scripts/ui/contract_view.gd",
-	"res://scripts/ui/ui_font.gd",
-	"res://assets/fonts/fusion-pixel-10px-ui.ttf",
-	"res://assets/fonts/fusion-pixel-8px-ui.ttf",
-	"res://scenes/rooms/room_01.tscn",
-	"res://scenes/actors/player.tscn",
-	"res://scenes/actors/enemy.tscn",
-	"res://scenes/ui/health_hud.tscn",
-	"res://scenes/demo/attack_hit_demo.tscn",
-	"res://scripts/actors/player.gd",
-	"res://scripts/actors/enemy.gd",
-	"res://scripts/actors/enemy_visual.gdshader",
-	"res://scripts/rooms/room.gd",
-	"res://scripts/combat/room_combat.gd",
-	"res://scripts/combat/longsword_slash.gd",
-	"res://scripts/combat/hitbox_resolver.gd",
-	"res://scripts/combat/hitbox_offsets.gd",
-	"res://scripts/camera/follow_camera.gd",
-	"res://scripts/debug/hitbox_overlay.gd",
-	"res://scripts/ui/health_hud.gd",
-	"res://scripts/movement/coyote_timer.gd",
-	"res://scripts/input/action_state.gd",
-	"res://scripts/input/device_input_source.gd",
-	"res://scripts/input/input_buffer.gd",
-	"res://scripts/input/input_source.gd",
-	"res://scripts/input/scripted_input_source.gd",
-	"res://BUILD_INFO.txt",
-]
+## 共享运行时清单：Windows 与 Android 导出校验的唯一真源。
+## 新增运行时资源或 res://data/ 下的 JSON 数据表时必须先登记到这里。
+const RUNTIME_MANIFEST_PATH := "res://data/runtime_manifest.json"
 
 ## 明确不应进入玩家产物的开发、测试与证据路径。
 const EXCLUDED_RUNTIME_PATHS := [
@@ -125,8 +74,12 @@ var _max_horizontal_delta := 0.0
 var _move_ticks := 0
 var _pack_checked := false
 var _pack_ok := true
+var _required_resources: Array[String] = []
+var _required_data_json: Array[String] = []
 var _missing_resources: Array[String] = []
+var _invalid_json: Array[String] = []
 var _leaked_paths: Array[String] = []
+var _json_verified := 0
 
 
 func _ready() -> void:
@@ -232,8 +185,8 @@ func _track_movement() -> void:
 		_move_ticks += 1
 
 
-## 导出版本里核对内嵌 PCK：主场景依赖齐全，tests/、reports/ 等开发路径不打包。
-## 源码运行（编辑器/headless --path）没有「包」可核对，显式跳过并打印 skip。
+## 导出版本里核对内嵌 PCK：从共享清单读取必需资源，实际读取并解析每张数据表，
+## tests/、reports/ 等开发路径不打包。源码运行没有「包」可核对，显式跳过。
 func _run_pack_checks() -> void:
 	if not OS.has_feature("template"):
 		print("SMOKE assert pack=skip reason=source_run")
@@ -241,10 +194,22 @@ func _run_pack_checks() -> void:
 
 	_pack_checked = true
 	_missing_resources.clear()
+	_invalid_json.clear()
 	_leaked_paths.clear()
-	for path in REQUIRED_RUNTIME_RESOURCES:
-		if not _runtime_path_exists(str(path)):
-			_missing_resources.append(str(path))
+	_json_verified = 0
+	if not _load_runtime_manifest():
+		_pack_ok = false
+		print("SMOKE assert pack=fail reason=manifest path=%s" % RUNTIME_MANIFEST_PATH)
+		print("SMOKE assert pack_json_verified=0")
+		return
+	for path in _required_resources:
+		if not _runtime_path_exists(path):
+			_missing_resources.append(path)
+	for path in _required_data_json:
+		if not _runtime_path_exists(path):
+			_missing_resources.append(path)
+		elif not _verify_json_entry(path):
+			_invalid_json.append(path)
 	for path in EXCLUDED_RUNTIME_PATHS:
 		if _runtime_path_exists(str(path)):
 			_leaked_paths.append(str(path))
@@ -252,16 +217,56 @@ func _run_pack_checks() -> void:
 	var main_scene_ok := str(
 		ProjectSettings.get_setting("application/run/main_scene", "")
 	) == "res://scenes/run/run.tscn"
-	_pack_ok = _missing_resources.is_empty() and _leaked_paths.is_empty() and main_scene_ok
-	print("SMOKE assert pack=%s required=%d excluded=%d missing=%s leaked=%s main_scene_ok=%s" % [
+	_pack_ok = (
+		_missing_resources.is_empty()
+		and _invalid_json.is_empty()
+		and _leaked_paths.is_empty()
+		and main_scene_ok
+	)
+	print("SMOKE assert pack=%s required=%d excluded=%d missing=%s leaked=%s main_scene_ok=%s json_required=%d" % [
 		"pass" if _pack_ok else "fail",
-		REQUIRED_RUNTIME_RESOURCES.size(),
+		_required_resources.size(),
 		EXCLUDED_RUNTIME_PATHS.size(),
 		str(_missing_resources),
 		str(_leaked_paths),
 		str(main_scene_ok),
+		_required_data_json.size(),
 	])
+	print("SMOKE assert pack_json_verified=%d" % _json_verified)
+	if not _invalid_json.is_empty():
+		print("SMOKE assert pack_invalid_json=%s" % str(_invalid_json))
 	_pack_ok = _verify_build_overlay() and _pack_ok
+
+
+## 读取共享清单；缺失或结构不合法时返回 false，由调用方把 pack 判为 fail。
+func _load_runtime_manifest() -> bool:
+	_required_resources.clear()
+	_required_data_json.clear()
+	var text := FileAccess.get_file_as_string(RUNTIME_MANIFEST_PATH)
+	if text.is_empty():
+		return false
+	var parsed: Variant = JSON.parse_string(text)
+	if not (parsed is Dictionary):
+		return false
+	var manifest: Dictionary = parsed
+	for path: Variant in manifest.get("required_resources", []):
+		_required_resources.append(str(path))
+	for path: Variant in manifest.get("required_data_json", []):
+		_required_data_json.append(str(path))
+	return not _required_resources.is_empty() and not _required_data_json.is_empty()
+
+
+## 实际读取并解析一张 JSON 数据表；空内容或非法 JSON 都算失败。
+func _verify_json_entry(path: String) -> bool:
+	var text := FileAccess.get_file_as_string(path)
+	if text.strip_edges().is_empty():
+		print("SMOKE json_invalid path=%s reason=empty" % path)
+		return false
+	if JSON.parse_string(text) == null:
+		print("SMOKE json_invalid path=%s reason=parse_error" % path)
+		return false
+	_json_verified += 1
+	return true
 
 
 func _verify_build_overlay() -> bool:

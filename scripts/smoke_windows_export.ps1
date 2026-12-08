@@ -337,10 +337,19 @@ if ($meleeHits -lt 1 -or $healthAfter -ge $healthBefore) {
 
 $packMatch = [regex]::Match(
     $text,
-    '(?m)^SMOKE assert pack=pass required=(\d+) excluded=(\d+) missing=\[\] leaked=\[\] main_scene_ok=true'
+    '(?m)^SMOKE assert pack=pass required=(\d+) excluded=(\d+) missing=\[\] leaked=\[\] main_scene_ok=true json_required=(\d+)'
 )
 if (-not $packMatch.Success) {
-    Fail "包内资源断言未通过（缺少 pack=pass / missing=[] / leaked=[] / main_scene_ok=true）"
+    Fail "包内资源断言未通过（缺少 pack=pass / missing=[] / leaked=[] / main_scene_ok=true / json_required）"
+}
+$packJsonRequired = [int]$packMatch.Groups[3].Value
+$jsonVerifiedMatch = [regex]::Match($text, '(?m)^SMOKE assert pack_json_verified=(\d+)\s*$')
+if (-not $jsonVerifiedMatch.Success) {
+    Fail "缺少 JSON 实际读取并解析的证据（SMOKE assert pack_json_verified=<n>）"
+}
+$jsonVerified = [int]$jsonVerifiedMatch.Groups[1].Value
+if ($packJsonRequired -le 0 -or $jsonVerified -ne $packJsonRequired) {
+    Fail "JSON 实解析数量不符：json_verified=$jsonVerified json_required=$packJsonRequired"
 }
 if ($text -notmatch '(?m)^SMOKE PASS\s*$') {
     Fail "缺少 SMOKE PASS"
@@ -390,6 +399,8 @@ $exeHash = Get-Sha256Hex $exePath
     "enemy_health=$healthBefore->$healthAfter",
     "pack_required=$($packMatch.Groups[1].Value)",
     "pack_excluded=$($packMatch.Groups[2].Value)",
+    "pack_json_required=$packJsonRequired",
+    "pack_json_verified=$jsonVerified",
     "verdict=PASS"
 ) | Set-Content -LiteralPath $summaryPath -Encoding UTF8
 

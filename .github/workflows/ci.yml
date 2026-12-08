@@ -42,6 +42,9 @@ jobs:
       - name: Check portable agent dispatch
         run: python -B -m unittest discover -s scripts/hooks -v
 
+      - name: Check offline Android evidence tooling
+        run: python -B -m unittest discover -s scripts/tools -v
+
       - name: Install Godot 4.3-stable (verified)
         run: ./scripts/ci/install_godot.ps1 -Destination "$env:RUNNER_TEMP/Godot 4.3-stable"
 

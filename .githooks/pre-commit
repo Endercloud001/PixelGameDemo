@@ -2,8 +2,9 @@
 set -eu
 
 # 归档文档只读守卫：放行 docs/archived/ 新增与纯重命名迁入，拦截正文改写/删除。
-# 两条检查都要执行，任一失败即拦截提交。
+# 三条检查与 CI 对齐，任一失败即拦截提交。
 status=0
 python -B scripts/hooks/check_archived_readonly.py --staged || status=1
 python -B -m unittest discover -s scripts/hooks -v || status=1
+python -B -m unittest discover -s scripts/tools -v || status=1
 exit "$status"

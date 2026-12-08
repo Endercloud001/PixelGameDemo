@@ -53,6 +53,56 @@ func _wait_until(condition: Callable) -> bool:
 	return condition.call()
 
 
+## 统一的清场等待契约：敌人全部淡出且进入指定胜利阶段才算清场。
+## 超时时打印剩余敌人数、各敌人状态与当前阶段，避免旧单敌助手静默拖长等待。
+func _wait_for_clear(room, settled: Callable) -> bool:
+	for i in MAX_WAIT_TICKS:
+		if _is_room_cleared(room) and bool(settled.call()):
+			return true
+		await get_tree().physics_frame
+	var cleared: bool = _is_room_cleared(room) and bool(settled.call())
+	if not cleared:
+		print("CLEAR_WAIT_TIMEOUT %s" % _clear_diagnostic(room))
+	return cleared
+
+
+## 终局 Boss 会在胜利回调里立即丢弃房间，此时已无敌人可清；房间释放即视为清场。
+func _is_room_cleared(room) -> bool:
+	return not is_instance_valid(room) or room.get_enemies().is_empty()
+
+
+func _clear_diagnostic(room) -> String:
+	if not is_instance_valid(room):
+		return "remaining=0 [room freed] phase=%s" % _phase_name()
+	var entries: Array[String] = []
+	for enemy in room.get_enemies():
+		entries.append("%s hp=%d/%d state=%s targetable=%s dying=%s" % [
+			enemy.get_kind(),
+			enemy.get_health(),
+			enemy.get_max_health(),
+			enemy.get_behavior_state(),
+			str(enemy.is_targetable()),
+			str(enemy.is_dying()),
+		])
+	return "remaining=%d [%s] phase=%s" % [
+		entries.size(), ", ".join(entries), _phase_name(),
+	]
+
+
+func _phase_name() -> String:
+	if _run == null:
+		return "no_run"
+	if _run.is_awaiting_contract():
+		return "awaiting_contract"
+	if _run.is_awaiting_weapon_reselect():
+		return "awaiting_weapon_reselect"
+	if _run.is_awaiting_restart():
+		return "awaiting_restart"
+	if _run.get_current_room() == null:
+		return "no_room"
+	return "battle"
+
+
 func _kill_enemy(room: BattleRoom) -> void:
 	# 首层普通战斗可能同场 1–2 只敌人；全部击杀后房间才会判定胜利。
 	for enemy in room.get_enemies():
@@ -60,13 +110,25 @@ func _kill_enemy(room: BattleRoom) -> void:
 		enemy.take_damage(enemy.get_max_health(), room.get_player().position)
 
 
+## 击杀本场全部敌人，并等待该节点类型对应的明确胜利结算阶段。
+func _clear_combat(room: BattleRoom, node_type: String, floor_index: int) -> bool:
+	_kill_enemy(room)
+	var settled: Callable = _run.is_awaiting_contract
+	if node_type == RouteGenerator.TYPE_BOSS:
+		if floor_index >= RouteGenerator.FLOOR_COUNT - 1:
+			settled = _run.is_awaiting_restart
+		else:
+			settled = _run.is_awaiting_weapon_reselect
+	return await _wait_for_clear(room, settled)
+
+
 func _enter_and_win(floor_index: int, node_index: int) -> BattleRoom:
 	assert_bool(_run.select_node(floor_index, node_index)).is_true()
 	var room := _run.get_current_room()
 	room.parameters.edit("enemy.death_fade_ticks", 2)
 	await get_tree().physics_frame
-	_kill_enemy(room)
-	assert_bool(await _wait_until(_run.is_awaiting_contract)).is_true()
+	var node_type: String = RouteGenerator.node_at(_run.get_route(), floor_index, node_index)["type"]
+	assert_bool(await _clear_combat(room, node_type, floor_index)).is_true()
 	return room
 
 
@@ -80,15 +142,10 @@ func _complete_full_run() -> void:
 				var room := _run.get_current_room()
 				room.parameters.edit("enemy.death_fade_ticks", 2)
 				await get_tree().physics_frame
-				_kill_enemy(room)
-				if node_type == RouteGenerator.TYPE_BOSS:
-					if f < RouteGenerator.FLOOR_COUNT - 1:
-						assert_bool(await _wait_until(_run.is_awaiting_weapon_reselect)).is_true()
-						assert_bool(_run.continue_weapon_reselect()).is_true()
-					else:
-						assert_bool(await _wait_until(_run.is_awaiting_restart)).is_true()
-				else:
-					assert_bool(await _wait_until(_run.is_awaiting_contract)).is_true()
+				assert_bool(await _clear_combat(room, node_type, f)).is_true()
+				if node_type == RouteGenerator.TYPE_BOSS and f < RouteGenerator.FLOOR_COUNT - 1:
+					assert_bool(_run.continue_weapon_reselect()).is_true()
+				elif node_type != RouteGenerator.TYPE_BOSS:
 					assert_bool(_run.choose_contract(0)).is_true()
 			else:
 				assert_bool(_run.submit_node_option_leave()).is_true()
@@ -218,7 +275,7 @@ func test_first_combat_grants_currency_after_fade_and_locks_until_contract_chose
 	assert_bool(_run.is_awaiting_contract()).is_false()
 	assert_int(state.currency).is_equal(99)
 
-	assert_bool(await _wait_until(_run.is_awaiting_contract)).is_true()
+	assert_bool(await _wait_for_clear(room, _run.is_awaiting_contract)).is_true()
 	assert_int(state.currency).is_equal(111)
 	assert_bool(_contract_view().visible).is_true()
 	assert_bool(_run.select_node(0, 1)).is_false()
@@ -279,6 +336,56 @@ func test_win_offers_three_contracts_and_claims_only_once() -> void:
 	assert_dict(state.snapshot()).is_equal(snapshot)
 
 
+## 首层同场两只敌人时，只击杀首只不得提前结算；全部淡出后才发契约与货币奖励。
+func test_multi_enemy_opening_settles_only_after_every_enemy_fades() -> void:
+	var seed := _seed_with_two_enemy_opening()
+	assert_int(seed).is_greater_equal(0)
+	_run.start_run(seed)
+	assert_bool(_run.select_node(0, 0)).is_true()
+	var room := _run.get_current_room()
+	room.parameters.edit("enemy.death_fade_ticks", 2)
+	await get_tree().physics_frame
+	var state := _run.get_run_state()
+	var enemies := room.get_enemies()
+	assert_int(enemies.size()).is_equal(2)
+	var currency_before := state.currency
+
+	var first := enemies[0]
+	first.notify_contact_landed()
+	first.take_damage(first.get_max_health(), room.get_player().position)
+	await _ticks(4)
+	assert_bool(_run.is_awaiting_contract()).is_false()
+	assert_bool(state.is_node_settled()).is_false()
+	assert_int(state.currency).is_equal(currency_before)
+	assert_int(room.get_enemies().size()).is_equal(1)
+	assert_object(_run.get_current_room()).is_not_null()
+	assert_bool(_contract_view().visible).is_false()
+
+	var second := room.get_enemies()[0]
+	second.notify_contact_landed()
+	second.take_damage(second.get_max_health(), room.get_player().position)
+	# 第二只仍在淡出：不能立刻弹出契约，也不能提前发奖励。
+	assert_bool(_run.is_awaiting_contract()).is_false()
+	assert_int(state.currency).is_equal(currency_before)
+	assert_bool(await _wait_for_clear(room, _run.is_awaiting_contract)).is_true()
+	assert_int(state.currency).is_equal(currency_before + RunState.COMBAT_CURRENCY_REWARD)
+	assert_bool(_contract_view().visible).is_true()
+	assert_str(state.pending_reward_id()).is_equal("reward_0")
+
+
+## 找到首层 (0, 0) 为双敌普通战斗的种子；找不到时由调用方断言失败。
+func _seed_with_two_enemy_opening() -> int:
+	for candidate in range(1, 200):
+		var route := RouteGenerator.generate(candidate)
+		if RouteGenerator.node_at(route, 0, 0).get("type") != RouteGenerator.TYPE_COMBAT:
+			continue
+		if RunController.battle_wave_kinds(
+			candidate, 0, 0, RouteGenerator.TYPE_COMBAT
+		).size() == 2:
+			return candidate
+	return -1
+
+
 func test_second_battle_reads_first_contract_marks_and_health() -> void:
 	assert_bool(_run.select_node(0, 0)).is_true()
 	var first := _run.get_current_room()
@@ -286,7 +393,7 @@ func test_second_battle_reads_first_contract_marks_and_health() -> void:
 	await get_tree().physics_frame
 	assert_bool(first.get_player().take_damage(1, first.get_enemy().global_position)).is_true()
 	_kill_enemy(first)
-	assert_bool(await _wait_until(_run.is_awaiting_contract)).is_true()
+	assert_bool(await _wait_for_clear(first, _run.is_awaiting_contract)).is_true()
 	assert_int(_run.get_run_state().health).is_equal(RunState.INITIAL_HEALTH - 1)
 	var chosen: Dictionary = _run.get_offered_contracts()[0]
 	assert_bool(_run.choose_contract(0)).is_true()
@@ -304,7 +411,7 @@ func test_second_battle_reads_first_contract_marks_and_health() -> void:
 	second.parameters.edit("enemy.death_fade_ticks", 2)
 	await get_tree().physics_frame
 	_kill_enemy(second)
-	assert_bool(await _wait_until(_run.is_awaiting_contract)).is_true()
+	assert_bool(await _wait_for_clear(second, _run.is_awaiting_contract)).is_true()
 	assert_int(_run.get_offered_contracts().size()).is_equal(3)
 	assert_str(_run.get_run_state().pending_reward_id()).is_equal("reward_1")
 	assert_bool(_run.choose_contract(2)).is_true()
@@ -499,15 +606,10 @@ func test_second_battle_ends_with_summary_merging_same_mark_id_and_restarts() ->
 			)
 			battle_room.parameters.edit("enemy.death_fade_ticks", 2)
 			await get_tree().physics_frame
-			_kill_enemy(battle_room)
-			if node_type == RouteGenerator.TYPE_BOSS:
-				if f < RouteGenerator.FLOOR_COUNT - 1:
-					assert_bool(await _wait_until(_run.is_awaiting_weapon_reselect)).is_true()
-					assert_bool(_run.continue_weapon_reselect()).is_true()
-				else:
-					assert_bool(await _wait_until(_run.is_awaiting_restart)).is_true()
-			else:
-				assert_bool(await _wait_until(_run.is_awaiting_contract)).is_true()
+			assert_bool(await _clear_combat(battle_room, node_type, f)).is_true()
+			if node_type == RouteGenerator.TYPE_BOSS and f < RouteGenerator.FLOOR_COUNT - 1:
+				assert_bool(_run.continue_weapon_reselect()).is_true()
+			elif node_type != RouteGenerator.TYPE_BOSS:
 				assert_bool(_run.choose_contract(0)).is_true()
 		else:
 			assert_bool(_run.select_node(f, n)).is_true()
@@ -786,13 +888,43 @@ func test_shop_node_buys_refreshes_and_only_leaves_on_explicit_leave() -> void:
 	assert_bool(_run.is_awaiting_shop()).is_true()
 	assert_bool(shop_view.is_refresh_enabled()).is_false()
 
-	_click_control(shop_view.get_leave_button())
+	# 购买与刷新后仍驻留商店，当前节点未结算；只有显式离开才回到地图。
+	assert_bool(_run.is_awaiting_shop()).is_true()
+	assert_bool(state.is_node_settled()).is_false()
+	assert_bool(shop_view.visible).is_true()
+	assert_bool(_route_view().visible).is_false()
+
+	var leave_center := shop_view.get_leave_button().get_global_rect().get_center()
+	_push_click(leave_center, true)
+	_push_click(leave_center, false)
 	assert_bool(_run.is_awaiting_shop()).is_false()
 	assert_bool(_run.is_awaiting_node_option()).is_false()
 	assert_bool(shop_view.visible).is_false()
 	assert_bool(_route_view().visible).is_true()
+	assert_bool(state.is_node_settled()).is_true()
+	assert_dict(state.current_position()).is_equal({"floor_index": 0, "node_index": 3})
 	assert_bool(_route_view().is_node_selectable(0, 4)).is_true()
 	assert_bool(_route_view().is_node_playable(0, 4)).is_true()
+
+	# 离开后的同一位置点击与下一节点点击/触控都必须被输入隔离吞掉，不能穿透到 (0, 4)。
+	var next_node_center := _route_view().get_node_rect(0, 4).get_global_rect().get_center()
+	_push_click(leave_center, true)
+	_push_click(leave_center, false)
+	_push_click(next_node_center, true)
+	_push_click(next_node_center, false)
+	_push_touch(next_node_center, true)
+	_push_touch(next_node_center, false)
+	assert_dict(state.current_position()).is_equal({"floor_index": 0, "node_index": 3})
+	assert_bool(_route_view().visible).is_true()
+	assert_that(_run.get_current_room()).is_null()
+
+	# 隔离期结束后，同一个触控点可以正常进入下一节点。
+	await _ticks(RouteView.INPUT_GRACE_TICKS)
+	_push_touch(next_node_center, true)
+	_push_touch(next_node_center, false)
+	assert_dict(state.current_position()).is_equal({"floor_index": 0, "node_index": 4})
+	assert_bool(_route_view().visible).is_false()
+	assert_object(_run.get_current_room()).is_not_null()
 
 	# 余额不足时购买按钮不可用，点击不扣费也不提前离开商店。
 	_run.start_run(SEED)
@@ -872,9 +1004,13 @@ func test_rest_without_benediction_heals_once_and_blocks_map_pointer_until_grace
 	_click_control(heal)
 	assert_bool(_run.is_awaiting_rest()).is_false()
 	assert_bool(rest.visible).is_false()
+	assert_bool(_route_view().visible).is_true()
+	assert_bool(state.is_node_settled()).is_true()
+	assert_bool(_run.is_awaiting_node_option()).is_false()
 	assert_int(state.health).is_equal(1 + RunState.rest_heal_amount(state.effective_max_health()))
 	assert_bool(_run.submit_node_option_primary()).is_false()
 
+	# 治疗点击回到地图后，同一瞬间的点击/触控不得穿透进入下一节点。
 	var next_node := _route_view().get_node_rect(0, rest_node + 1)
 	_touch_control(next_node)
 	_click_control(next_node)
@@ -1064,16 +1200,16 @@ func test_full_three_floor_24_node_run_verifies_hp_currency_boss_reselect_and_va
 					expected_hp = 50
 				elif node_type == RouteGenerator.TYPE_BOSS:
 					expected_hp = 90
-				assert_int(room.get_enemy().get_max_health()).is_equal(expected_hp)
+				for enemy in room.get_enemies():
+					assert_int(enemy.get_max_health()).is_equal(expected_hp)
 				room.parameters.edit("enemy.death_fade_ticks", 2)
 				await get_tree().physics_frame
-				_kill_enemy(room)
+				assert_bool(await _clear_combat(room, node_type, f)).is_true()
 
 				if node_type == RouteGenerator.TYPE_BOSS:
 					expected_currency += RunState.BOSS_CURRENCY_REWARD
 					expected_floors += 1
 					if f < RouteGenerator.FLOOR_COUNT - 1:
-						assert_bool(await _wait_until(_run.is_awaiting_weapon_reselect)).is_true()
 						assert_int(state.currency).is_equal(expected_currency)
 						assert_int(state.floors_cleared).is_equal(expected_floors)
 						assert_str(state.pending_reward_id()).is_empty()
@@ -1094,7 +1230,6 @@ func test_full_three_floor_24_node_run_verifies_hp_currency_boss_reselect_and_va
 						assert_bool(_route_view().visible).is_true()
 						assert_object((_route_view().get_node_rect(f + 1, 0) as ColorRect).color).is_equal(RouteView.NEXT_NODE_COLOR)
 					else:
-						assert_bool(await _wait_until(_run.is_awaiting_restart)).is_true()
 						assert_bool(_run.is_awaiting_weapon_reselect()).is_false()
 						assert_int(state.currency).is_equal(expected_currency)
 						assert_int(state.floors_cleared).is_equal(3)
@@ -1102,7 +1237,6 @@ func test_full_three_floor_24_node_run_verifies_hp_currency_boss_reselect_and_va
 					expected_currency += RunState.ELITE_CURRENCY_REWARD if node_type == RouteGenerator.TYPE_ELITE else RunState.COMBAT_CURRENCY_REWARD
 					if node_type == RouteGenerator.TYPE_ELITE:
 						expected_elites += 1
-					assert_bool(await _wait_until(_run.is_awaiting_contract)).is_true()
 					assert_int(state.currency).is_equal(expected_currency)
 					assert_int(state.elite_wins).is_equal(expected_elites)
 					assert_bool(_run.choose_contract(0)).is_true()
@@ -1290,15 +1424,10 @@ func _walk_deterministic_24_node_run(damage_first_combat: bool) -> Dictionary:
 					assert_bool(player.take_damage(1, room.get_enemy().global_position)).is_true()
 					took_first_combat_damage = true
 					await _ticks(2)
-				_kill_enemy(room)
-				if node_type == RouteGenerator.TYPE_BOSS:
-					if f < RouteGenerator.FLOOR_COUNT - 1:
-						assert_bool(await _wait_until(_run.is_awaiting_weapon_reselect)).is_true()
-						assert_bool(_run.continue_weapon_reselect()).is_true()
-					else:
-						assert_bool(await _wait_until(_run.is_awaiting_restart)).is_true()
-				else:
-					assert_bool(await _wait_until(_run.is_awaiting_contract)).is_true()
+				assert_bool(await _clear_combat(room, node_type, f)).is_true()
+				if node_type == RouteGenerator.TYPE_BOSS and f < RouteGenerator.FLOOR_COUNT - 1:
+					assert_bool(_run.continue_weapon_reselect()).is_true()
+				elif node_type != RouteGenerator.TYPE_BOSS:
 					offers.append(_offered_ids())
 					assert_bool(_run.choose_contract((f + n) % 3)).is_true()
 			elif node_type == RouteGenerator.TYPE_SHOP:

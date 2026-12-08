@@ -1,0 +1,267 @@
+#!/usr/bin/env python3
+"""派发基线与证据交接的确定性校验（阶段 2 复盘 P2-8 / P2-9）。
+
+只做机械判断：把目标 ref 解析为完整 40 位 SHA、核对工作树 HEAD、
+读取原型分支指针、分栏格式化测试门禁诊断。不做语义评审，不访问网络。
+"""
+
+from __future__ import annotations
+
+import hashlib
+import os
+import re
+import subprocess
+from pathlib import Path
+from typing import Sequence
+
+FULL_SHA_RE = re.compile(r"^[0-9a-f]{40}$")
+
+# 父进程可能带着 linked worktree 的 Git 环境；临时仓库校验必须隔离这些变量。
+_STRIPPED_GIT_ENV = frozenset(
+    {
+        "GIT_DIR",
+        "GIT_WORK_TREE",
+        "GIT_INDEX_FILE",
+        "GIT_COMMON_DIR",
+        "GIT_OBJECT_DIRECTORY",
+        "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+        "GIT_PREFIX",
+    }
+)
+
+
+class EvidenceGuardError(RuntimeError):
+    """确定性校验失败；调用方必须按失败处理，不能降级为警告。"""
+
+
+def _git_env() -> dict[str, str]:
+    return {key: value for key, value in os.environ.items() if key not in _STRIPPED_GIT_ENV}
+
+
+def _git(repo: str | Path, *args: str, binary: bool = False):
+    return subprocess.run(
+        ["git", "-C", str(repo), *args],
+        capture_output=True,
+        text=not binary,
+        encoding=None if binary else "utf-8",
+        errors=None if binary else "replace",
+        env=_git_env(),
+    )
+
+
+def _git_text(repo: str | Path, *args: str, description: str | None = None) -> str:
+    result = _git(repo, *args)
+    if result.returncode != 0:
+        label = description or f"git {' '.join(args)}"
+        raise EvidenceGuardError(
+            f"{label} 失败（{result.returncode}）：{result.stderr.strip()}"
+        )
+    return result.stdout.strip()
+
+
+def _git_bytes(repo: str | Path, *args: str) -> bytes:
+    result = _git(repo, *args, binary=True)
+    if result.returncode != 0:
+        raise EvidenceGuardError(
+            f"git {' '.join(args)} 失败（{result.returncode}）："
+            f"{result.stderr.decode('utf-8', errors='replace').strip()}"
+        )
+    return result.stdout
+
+
+def _require_full_sha(value: str, label: str) -> str:
+    if not isinstance(value, str) or not FULL_SHA_RE.match(value):
+        raise ValueError(f"{label} 必须是完整 40 位 SHA：{value!r}")
+    return value
+
+
+def resolve_expected_base(repo: str | Path, expected_ref: str) -> str:
+    """把目标 ref 解析为完整 40 位提交 SHA；短 SHA 与分支名不直接当基线。"""
+    if not isinstance(expected_ref, str) or not expected_ref.strip():
+        raise ValueError("expected_ref 不能为空")
+    sha = _git_text(
+        repo,
+        "rev-parse",
+        "--verify",
+        "--quiet",
+        f"{expected_ref}^{{commit}}",
+        description=f"解析基线 ref {expected_ref!r}",
+    )
+    return _require_full_sha(sha, f"基线 ref {expected_ref!r}")
+
+
+def _ahead_behind(repo: str | Path, remote_sha: str, local_sha: str) -> tuple[int, int]:
+    counts = _git_text(repo, "rev-list", "--left-right", "--count", f"{remote_sha}...{local_sha}").split()
+    if len(counts) != 2:
+        raise EvidenceGuardError(f"无法解析 ahead/behind：{counts!r}")
+    behind, ahead = int(counts[0]), int(counts[1])
+    return ahead, behind
+
+
+def verify_worktree_base(
+    repo: str | Path,
+    expected_sha: str,
+    remote_ref: str | None = None,
+    local_ref: str | None = None,
+) -> dict:
+    """校验工作树 HEAD 与预期基线 SHA 一致，并记录 local/remote ref 差异。"""
+    expected = _require_full_sha(expected_sha, "expected_sha")
+    head = _git_text(repo, "rev-parse", "HEAD")
+    if head != expected:
+        raise EvidenceGuardError(f"工作树 HEAD {head} 与预期基线 {expected} 不匹配")
+    record = {
+        "expected_sha": expected,
+        "head_sha": head,
+        "matches": True,
+        "local_ref": local_ref,
+        "local_sha": resolve_expected_base(repo, local_ref) if local_ref else head,
+        "remote_ref": remote_ref,
+        "remote_sha": None,
+        "diverged": None,
+        "ahead": None,
+        "behind": None,
+    }
+    if remote_ref:
+        record["remote_sha"] = resolve_expected_base(repo, remote_ref)
+        record["diverged"] = record["local_sha"] != record["remote_sha"]
+        record["ahead"], record["behind"] = _ahead_behind(
+            repo, record["remote_sha"], record["local_sha"]
+        )
+    return record
+
+
+def _is_ancestor(repo: str | Path, ancestor_sha: str, descendant_sha: str) -> bool:
+    result = _git(repo, "merge-base", "--is-ancestor", ancestor_sha, descendant_sha)
+    if result.returncode == 0:
+        return True
+    if result.returncode == 1:
+        return False
+    raise EvidenceGuardError(
+        f"git merge-base --is-ancestor 失败（{result.returncode}）：{result.stderr.strip()}"
+    )
+
+
+def check_prototype_pointer(
+    repo: str | Path,
+    branch_ref: str,
+    doc_path: str,
+    main_ref: str = "main",
+) -> dict:
+    """核验原型文档可从分支指针读取，并明确标记是否已合入主线。"""
+    if not isinstance(doc_path, str) or not doc_path.strip():
+        raise ValueError("doc_path 不能为空")
+    branch_sha = resolve_expected_base(repo, branch_ref)
+    content = _git_bytes(repo, "show", f"{branch_sha}:{doc_path}")
+    if not content.strip():
+        raise EvidenceGuardError(f"原型文档为空：{branch_ref}:{doc_path}")
+    main_sha = resolve_expected_base(repo, main_ref)
+    merged = _is_ancestor(repo, branch_sha, main_sha)
+    return {
+        "branch_ref": branch_ref,
+        "branch_sha": branch_sha,
+        "main_ref": main_ref,
+        "main_sha": main_sha,
+        "doc_path": doc_path,
+        "pointer": f"{branch_ref}:{doc_path}",
+        "doc_sha256": hashlib.sha256(content).hexdigest(),
+        "doc_bytes": len(content),
+        "merged_into_mainline": merged,
+        "status": "merged" if merged else "prototype_not_merged",
+    }
+
+
+def _require_non_negative_int(value, label: str) -> int:
+    if not isinstance(value, int) or isinstance(value, bool) or value < 0:
+        raise ValueError(f"{label} 必须是非负整数：{value!r}")
+    return value
+
+
+def evaluate_test_gate(
+    native_exit: int = 0,
+    entry_exit: int = 0,
+    junit_tests: int = 0,
+    junit_failures: int = 0,
+    junit_errors: int = 0,
+    junit_skipped: int = 0,
+) -> dict:
+    """把进程退出诊断与 JUnit 失败数作为两栏分别求值。"""
+    native_exit = _require_non_negative_int(native_exit, "native_exit")
+    entry_exit = _require_non_negative_int(entry_exit, "entry_exit")
+    junit_tests = _require_non_negative_int(junit_tests, "junit_tests")
+    junit_failures = _require_non_negative_int(junit_failures, "junit_failures")
+    junit_errors = _require_non_negative_int(junit_errors, "junit_errors")
+    junit_skipped = _require_non_negative_int(junit_skipped, "junit_skipped")
+    diagnostics_failed = native_exit != 0 or entry_exit != 0
+    junit_failed = junit_failures > 0 or junit_errors > 0
+    return {
+        "passed": not diagnostics_failed and not junit_failed,
+        "diagnostics": {
+            "native_exit": native_exit,
+            "entry_exit": entry_exit,
+            "failed": diagnostics_failed,
+        },
+        "junit": {
+            "tests": junit_tests,
+            "failures": junit_failures,
+            "errors": junit_errors,
+            "skipped": junit_skipped,
+            "failed": junit_failed,
+        },
+    }
+
+
+def format_test_gate_summary(
+    native_exit: int = 0,
+    entry_exit: int = 0,
+    junit_tests: int = 0,
+    junit_failures: int = 0,
+    junit_errors: int = 0,
+    junit_skipped: int = 0,
+) -> str:
+    """分栏输出诊断与 JUnit；非零诊断不隐去，退出码 0 的 JUnit 不改写。"""
+    record = evaluate_test_gate(
+        native_exit=native_exit,
+        entry_exit=entry_exit,
+        junit_tests=junit_tests,
+        junit_failures=junit_failures,
+        junit_errors=junit_errors,
+        junit_skipped=junit_skipped,
+    )
+    diagnostics = record["diagnostics"]
+    junit = record["junit"]
+    return "\n".join(
+        (
+            f"测试门禁：{'PASS' if record['passed'] else 'FAIL'}",
+            "  诊断（资源导入/进程退出）："
+            f"native_exit={diagnostics['native_exit']} "
+            f"entry_exit={diagnostics['entry_exit']} "
+            f"diagnostics_failed={'true' if diagnostics['failed'] else 'false'}",
+            "  JUnit："
+            f"tests={junit['tests']} failures={junit['failures']} "
+            f"errors={junit['errors']} skipped={junit['skipped']} "
+            f"junit_failed={'true' if junit['failed'] else 'false'}",
+        )
+    )
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    import argparse
+
+    parser = argparse.ArgumentParser(description="派发基线与证据交接的确定性校验。")
+    parser.add_argument("--repo", default=".", help="Git 仓库路径。")
+    parser.add_argument("--expected-ref", help="派发前要解析为完整 SHA 的目标 ref。")
+    parser.add_argument("--expected-sha", help="期望的工作树 HEAD SHA。")
+    parser.add_argument("--remote-ref", help="用于记录 local/remote 差异的远端 ref。")
+    args = parser.parse_args(argv)
+    if args.expected_ref:
+        print(resolve_expected_base(args.repo, args.expected_ref))
+    if args.expected_sha:
+        record = verify_worktree_base(
+            args.repo, args.expected_sha, remote_ref=args.remote_ref
+        )
+        print(record)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

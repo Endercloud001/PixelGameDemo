@@ -1,0 +1,36 @@
+{
+  "spec_doc": "docs/specs_and_tickets/stage-3-persistence.spec.md",
+  "note": "blocked_by_issues 一律为 GitHub issue 号（直接阻塞边，无传递边）。阶段 3 工单 T1-T5 对应 #62-#66。",
+  "tickets": [
+    {
+      "ticket": 1,
+      "issue": 62,
+      "title": "[阶段 3 T1] 持久化存储与原子写入底座（SaveStore、JSON 信封、Schema 迁移与故障回退）",
+      "blocked_by_issues": []
+    },
+    {
+      "ticket": 2,
+      "issue": 63,
+      "title": "[阶段 3 T2] 局外存档与三栏位终局幂等结算事务",
+      "blocked_by_issues": [62]
+    },
+    {
+      "ticket": 3,
+      "issue": 64,
+      "title": "[阶段 3 T3] RunState / RunController 局内检查点续跑核心与切后台生命周期",
+      "blocked_by_issues": [62]
+    },
+    {
+      "ticket": 4,
+      "issue": 65,
+      "title": "[阶段 3 T4] 简要主界面（TitleView）与 3 栏位选择层（SaveSlotView）端到端闭环",
+      "blocked_by_issues": [63, 64]
+    },
+    {
+      "ticket": 5,
+      "issue": 66,
+      "title": "[阶段 3 T5] 双端导出烟测、Android 24 节点与杀后台续跑适配及包体门禁验收",
+      "blocked_by_issues": [65]
+    }
+  ]
+}

@@ -1,6 +1,6 @@
 # Qliphoth 完整游戏开发路线图（草案）
 
-> 状态：路线草案 v0.6（2026-12-08），基线 `main` 的 `a5ff6e3`。**本文止于路线草案**：它是一张 Wayfinder 决策地图，不是 spec，不含工单，不授权任何实现。
+> 状态：路线草案 v0.7（2026-12-08），基线 `main` 的 `59149b2`。**本文止于路线草案**：它是一张 Wayfinder 决策地图，不是 spec，不含工单，不授权任何实现。
 > 标记约定（区分谁拍的板）：
 >
 > - 【用户已定】用户在本项目对话中明确给出的方向。
@@ -41,13 +41,13 @@
    → /code-review →（/pr）→ /retro
 ```
 
-**当前位置：阶段 3（持久化）G5 已发布 Issues `#62–#66`，文档 PR 合入 `main` 后立即启动 G6 实施（T1 `#62`）。** 阶段 1（`#33–#38`）与阶段 2（`#43–#49`）均已走完 G1–G8 并归档；并行 D5 弓原型已由用户拍板定案（见 §7 D5）。
+**当前位置：阶段 3（持久化）已走完 G1–G8 并归档；下一步建议先拍板跨阶段高优待议题（`320×180` 汉字清晰度），或启动阶段 4（武器与构筑广度）G1。** 阶段 1（`#33–#38`）、阶段 2（`#43–#49`）与阶段 3（`#62–#66`）均已走完 G1–G8 并归档；并行 D5 弓原型已由用户拍板定案（见 §7 D5）。
 
 > 进度更新（2026-12-08）：
 > - **阶段 1（占位三层 24 节点贯通）**：Issues `#33–#38` 已通过 [PR #39](https://github.com/Endercloud001/PixelGameDemo/pull/39) 合入 `main`，规格与工单迁入 [`../archived/stage-1/`](../archived/stage-1/) 冻结；阶段 1 复盘改进项已随 [PR #41](https://github.com/Endercloud001/PixelGameDemo/pull/41) 合入 `main@7bb04e9`。
 > - **阶段 2（首层加深/回填）**：G1 访谈与术语/ADR 收口（[阶段 2 访谈记录](../grilling/2026-12-08-stage2-grilling.md)、[GLOSSARY](../../GLOSSARY.md)、[ADR-0003](../ADRs/0003-json-data-and-validation.md)）、G4/G5 规格拆票（[PR #42](https://github.com/Endercloud001/PixelGameDemo/pull/42)、[PR #50](https://github.com/Endercloud001/PixelGameDemo/pull/50)）及 Issues `#43–#49`（[PR #51–#57](https://github.com/Endercloud001/PixelGameDemo/pulls?q=is%3Apr+is%3Aclosed)）已全部完成并关闭。并行 **D5 弓原型**已于 [PR #58](https://github.com/Endercloud001/PixelGameDemo/pull/58) 拍板定案（原型分支 `origin/prototype/d5-bow@17c5c6b` 保留供试玩，不合入 `main`）。
 > - **阶段 2 G8 复盘与候选硬化**：G8 复盘改进项（[复盘报告](../retro/retro_%2343-%2349_stage2_improvement.md)、`/grill` 独立子代理规则、远程植物冷却调整）已随 [PR #59](https://github.com/Endercloud001/PixelGameDemo/pull/59) 合入 `main`；候选产物 SHA 绑定与托管 Android 模拟器 24 节点烟测（`.github/workflows/android-candidate.yml`）已随 [PR #60](https://github.com/Endercloud001/PixelGameDemo/pull/60) 合入 `main@a5ff6e3`。阶段 2 规格、工单与映射已整体迁入 [`../archived/stage-2/`](../archived/stage-2/) 冻结。用例数、包体字节与真机采样以 CI、导出脚本与归档记录为准，本文不重复缓存。
-> - **阶段 3（持久化）G1/G3/G4/G5 收口**：独立子代理 G1 访谈（[阶段 3 访谈记录](../grilling/2026-12-08-stage3-grilling.md)，Q1–Q13）与两轮 G3 技术调研（[持久化与 Android 生命周期调研](../research/persistence_and_android_lifecycle_survey.md)、[二次可行性调研](../research/stage3_feasibility_review.md)）已全部完成并定稿，同步更新 [GLOSSARY](../../GLOSSARY.md#持久化) 与 [ADR-0004](../ADRs/0004-persistence-partition-and-atomic-save.md)；[阶段 3 规格](../specs_and_tickets/stage-3-persistence.spec.md) 与 [工单映射](../specs_and_tickets/stage-3-persistence.tickets.md)（Issues `#62–#66`）均已获用户确认并完成依赖边同步。
+> - **阶段 3（持久化）G1–G8 收口**：独立子代理 G1 访谈（[阶段 3 访谈记录](../grilling/2026-12-08-stage3-grilling.md)，Q1–Q13）、两轮 G3 技术调研（[持久化与 Android 生命周期调研](../research/persistence_and_android_lifecycle_survey.md)、[二次可行性调研](../research/stage3_feasibility_review.md)）、[GLOSSARY](../../GLOSSARY.md#持久化) 与 [ADR-0004](../ADRs/0004-persistence-partition-and-atomic-save.md) 随 [PR #67](https://github.com/Endercloud001/PixelGameDemo/pull/67) 合入；Issues `#62–#66`（[PR #68–#72](https://github.com/Endercloud001/PixelGameDemo/pulls?q=is%3Apr+is%3Aclosed)）已全部合入 `main@59149b2` 并关闭，完成 Windows 双进程冷启、MuMu 12（Android 15）与 GitHub Actions API 34 模拟器两次 `force-stop` 强杀冷启恢复及包体门禁验收。阶段 3 复盘见 [复盘报告](../retro/retro_%2362-%2366_stage3_persistence.md)，规格、工单与映射已整体迁入 [`../archived/stage-3/`](../archived/stage-3/) 冻结。
 
 ### 3.2 每个阶段都要过的闸门
 

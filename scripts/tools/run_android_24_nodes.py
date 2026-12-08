@@ -434,7 +434,7 @@ def measured_surfaceflinger_fps(record) -> dict | None:
     return record
 
 
-def _battle_fps_problems(battle: dict, index: int) -> list[str]:
+def _battle_fps_problems(battle: dict, index: int, require_complete_seconds: bool) -> list[str]:
     problems: list[str] = []
     fps = battle.get("fps")
     if not isinstance(fps, dict):
@@ -446,9 +446,10 @@ def _battle_fps_problems(battle: dict, index: int) -> list[str]:
             f"{SURFACEFLINGER_FPS_SOURCE}，不能用 refresh_ns 等替代"
         )
     complete_seconds = fps.get("complete_seconds")
-    if not _is_int(complete_seconds) or complete_seconds < 1:
+    minimum = int(require_complete_seconds)
+    if not _is_int(complete_seconds) or complete_seconds < minimum:
         problems.append(
-            f"battles[{index}].fps.complete_seconds 必须为正整数（至少一个完整秒）"
+            f"battles[{index}].fps.complete_seconds 必须为整数，最小为 {minimum}"
         )
     per_second = fps.get("per_second_fps")
     if not isinstance(per_second, list) or not all(_is_int(value) for value in per_second):
@@ -471,7 +472,7 @@ def _battle_fps_problems(battle: dict, index: int) -> list[str]:
     return problems
 
 
-def validate_evidence_report(evidence: dict) -> list[str]:
+def validate_evidence_report(evidence: dict, *, require_complete_seconds: bool = True) -> list[str]:
     """校验 P2-9 证据口径；返回问题列表，空列表表示可汇总。"""
     if not isinstance(evidence, dict):
         return ["evidence 必须是对象"]
@@ -499,7 +500,7 @@ def validate_evidence_report(evidence: dict) -> list[str]:
         if not isinstance(battle, dict):
             problems.append(f"battles[{index}] 必须是对象")
             continue
-        problems.extend(_battle_fps_problems(battle, index))
+        problems.extend(_battle_fps_problems(battle, index, require_complete_seconds))
     return problems
 
 
@@ -736,6 +737,16 @@ def detect_screen_size(adb: AdbClient) -> tuple[int, int]:
     return landscape_resolution(*parsed)
 
 
+def wait_for_map(adb: AdbClient, mapping: ViewportMapping, entry: dict, timeout: float) -> bool:
+    deadline = time.monotonic() + timeout
+    while True:
+        if is_map_at(capture_raw(adb), mapping, entry):
+            return True
+        if time.monotonic() >= deadline:
+            return False
+        time.sleep(0.25)
+
+
 def find_blast_layer(adb: AdbClient, component: str) -> str | None:
     marker = f"SurfaceView[{component}](BLAST)"
     for line in adb.shell("dumpsys", "SurfaceFlinger", "--list").splitlines():
@@ -845,6 +856,15 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--height", type=int, help="显式覆盖屏幕高度（默认 wm size 检测）。")
     parser.add_argument("--seed", type=int, default=1, choices=(1,), help="局内种子。")
     parser.add_argument("--device-label", default="", help="设备标签，如 'MuMu 12' 或手机型号。")
+    parser.add_argument("--expected-apk-sha256", help="要求设备已安装的 APK 与候选包 SHA-256 一致。")
+    parser.add_argument(
+        "--gameplay-only", action="store_true",
+        help="只判定设备上的玩法流程，保留采样且不应用 FPS/PSS 门槛。",
+    )
+    parser.add_argument(
+        "--emulator-keyboard", action="store_true",
+        help="战斗通过 Android Emulator 的 uinput 键盘保持组合键，节点与驻留界面仍由触摸操作。",
+    )
     parser.add_argument(
         "--package", default=DEFAULT_PACKAGE, help=f"Android 包名，默认 {DEFAULT_PACKAGE}。"
     )
@@ -885,15 +905,42 @@ def mumu_keyboard(adb: AdbClient) -> str | None:
 
 
 class BattleInput:
-    """MuMu 局部持键，离开战斗时释放所有按键。"""
+    """在模拟设备保持组合键，离开战斗时释放所有按键。"""
 
-    def __init__(self, adb: AdbClient, keyboard: str):
+    def __init__(self, adb: AdbClient, keyboard: str | None):
         self.keyboard = keyboard
         self.held: set[int] = set()
-        self.process = subprocess.Popen(
-            [*adb.base_command, "shell", "-T", "sh"],
-            stdin=subprocess.PIPE, text=True, encoding="ascii",
-        )
+        command = [*adb.base_command, "shell", "-T"]
+        command += ["sh"] if keyboard else ["uinput", "-"]
+        self.process = subprocess.Popen(command, stdin=subprocess.PIPE, text=True, encoding="ascii")
+        if not keyboard:
+            try:
+                self._register_virtual_keyboard(adb)
+            except Exception:
+                stop_process(self.process)
+                raise
+
+    def _register_virtual_keyboard(self, adb: AdbClient) -> None:
+        name = "PixelGameDemo Smoke Keyboard"
+        self._send_json({
+            "id": 1, "command": "register", "name": name,
+            "vid": 0x18D1, "pid": 0x1020, "bus": "usb",
+            "configuration": [
+                # API 34 uinput accepts numbers for UI_SET_EVBIT and UI_SET_KEYBIT.
+                {"type": 100, "data": [1]},
+                {"type": 101, "data": [16, 30, 32, 36, 57]},  # Q, A, D, J, Space
+            ],
+        })
+        deadline = time.monotonic() + 10
+        while time.monotonic() < deadline and self.process.poll() is None:
+            if name in adb.shell("getevent", "-p", timeout=5):
+                return
+            time.sleep(0.2)
+        raise RuntimeError("Android Emulator did not register the uinput keyboard")
+
+    def _send_json(self, payload: dict) -> None:
+        self.process.stdin.write(json.dumps(payload) + "\n")
+        self.process.stdin.flush()
 
     def update(self, direction: int, jump: bool, attack: bool) -> None:
         keys = set()
@@ -905,23 +952,69 @@ class BattleInput:
             keys.add(36)  # J
         if keys == self.held:
             return
-        commands = [f"sendevent {self.keyboard} 1 {key} 0" for key in self.held - keys]
-        commands += [f"sendevent {self.keyboard} 1 {key} 1" for key in keys - self.held]
-        commands.append(f"sendevent {self.keyboard} 0 0 0")
-        self.process.stdin.write("; ".join(commands) + "\n")
-        self.process.stdin.flush()
+        released = sorted(self.held - keys)
+        pressed = sorted(keys - self.held)
+        if self.keyboard:
+            commands = [f"sendevent {self.keyboard} 1 {key} 0" for key in released]
+            commands += [f"sendevent {self.keyboard} 1 {key} 1" for key in pressed]
+            commands.append(f"sendevent {self.keyboard} 0 0 0")
+            self.process.stdin.write("; ".join(commands) + "\n")
+            self.process.stdin.flush()
+        else:
+            events = [value for key in released for value in (1, key, 0)]
+            events.extend(value for key in pressed for value in (1, key, 1))
+            events.extend((0, 0, 0))
+            self._send_json({"id": 1, "command": "inject", "events": events})
         self.held = keys
 
     def close(self) -> None:
-        self.update(0, False, False)
-        self.process.stdin.close()
-        self.process.wait(timeout=5)
+        try:
+            self.update(0, False, False)
+        finally:
+            try:
+                self.process.stdin.close()
+            finally:
+                try:
+                    self.process.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    stop_process(self.process)
 
 
-def read_battle_log(process: subprocess.Popen, messages: queue.Queue) -> None:
-    for line in process.stdout:
-        if is_battle_log_line(line):
-            messages.put(line.strip())
+def stop_process(process: subprocess.Popen) -> None:
+    if process.poll() is None:
+        process.terminate()
+    try:
+        process.wait(timeout=5)
+    except subprocess.TimeoutExpired:
+        process.kill()
+        process.wait(timeout=5)
+
+
+def finish_sampling(adb: AdbClient, package: str, battle_input, log_process) -> tuple[int | None, str, list[str]]:
+    """ADB 断开时保留已有样本，并单独记录未能收集的尾部证据。"""
+    errors: list[str] = []
+
+    def attempt(label, operation, fallback=None):
+        try:
+            return operation()
+        except (RuntimeError, OSError, subprocess.SubprocessError) as error:
+            errors.append(f"{label}: {error}")
+            return fallback
+
+    if battle_input:
+        attempt("battle input cleanup", battle_input.close)
+    attempt("logcat stream cleanup", lambda: stop_process(log_process))
+    pss = attempt("final PSS", lambda: get_total_pss_kb(adb, package))
+    logcat = attempt("final logcat", lambda: adb.shell("logcat", "-d", "-s", "godot:*", "AndroidRuntime:E", "libc:F"), "")
+    return pss, logcat, errors
+
+
+def read_battle_log(process: subprocess.Popen, messages: queue.Queue, evidence: Path) -> None:
+    with evidence.open("w", encoding="utf-8") as stream:
+        for line in process.stdout:
+            stream.write(line)
+            if is_battle_log_line(line):
+                messages.put(line.strip())
 
 
 def fight(
@@ -987,7 +1080,10 @@ def fight(
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    args = build_parser().parse_args(argv)
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    if args.expected_apk_sha256 and not _SHA256_RE.fullmatch(args.expected_apk_sha256):
+        parser.error("--expected-apk-sha256 需要 64 位十六进制值")
 
     out_dir = Path(args.out_dir) if args.out_dir else default_out_dir()
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -1004,13 +1100,15 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.connect:
         log(f"adb connect {args.connect}: {adb.connect(args.connect)}")
     log(f"adb: {adb_path} (serial={serial or '<default>'})")
-    keyboard = mumu_keyboard(adb)
+    keyboard = None if args.emulator_keyboard else mumu_keyboard(adb)
     package_paths = adb.shell("pm", "path", args.package)
     base_apk = re.search(r"(?m)^package:(/[\w./~+=-]+/base\.apk)\s*$", package_paths)
     if not base_apk:
         raise RuntimeError(f"Could not locate installed base APK for {args.package}")
     apk_sha256 = adb.shell("sha256sum", base_apk.group(1)).split()[0]
     log(f"installed APK sha256: {apk_sha256}")
+    if args.expected_apk_sha256 and apk_sha256.lower() != args.expected_apk_sha256.lower():
+        raise RuntimeError(f"Installed APK does not match candidate SHA-256: {args.expected_apk_sha256}")
 
     if args.width and args.height:
         screen_w, screen_h = landscape_resolution(args.width, args.height)
@@ -1040,8 +1138,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         stdout=subprocess.PIPE, text=True, encoding="utf-8", errors="replace",
     )
     messages: queue.Queue = queue.Queue()
-    threading.Thread(target=read_battle_log, args=(log_process, messages), daemon=True).start()
-    battle_input = BattleInput(adb, keyboard) if keyboard else None
+    stream_path = out_dir / "godot-live.log"
+    log_reader = threading.Thread(target=read_battle_log, args=(log_process, messages, stream_path), daemon=True)
+    log_reader.start()
+    battle_input = BattleInput(adb, keyboard) if keyboard or args.emulator_keyboard else None
     time.sleep(0.6)
 
     run_start_t = time.monotonic()
@@ -1056,7 +1156,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             floor_index = entry["floor_index"]
             node_index = entry["node_index"]
             node_type = entry["type"]
-            if not is_map_at(capture_raw(adb), mapping, entry):
+            if not wait_for_map(adb, mapping, entry, timeout=25 if index == 0 else 5):
                 capture_png(adb, out_dir / f"unexpected_view_{floor_index}_{node_index}.png")
                 raise RuntimeError(f"Map did not unlock ({floor_index}, {node_index})")
             vx, vy = node_tap_viewport(floor_index, node_index)
@@ -1162,12 +1262,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         log(f"Gameplay gate: FAIL — {failure}")
     finally:
         collector.stop()
-        if battle_input:
-            battle_input.close()
-        log_process.terminate()
-        log_process.wait(timeout=5)
-    final_pss = get_total_pss_kb(adb, args.package)
-    logcat = adb.shell("logcat", "-d", "-s", "godot:*", "AndroidRuntime:E", "libc:F")
+    final_pss, logcat, sampling_errors = finish_sampling(adb, args.package, battle_input, log_process)
+    log_reader.join(timeout=5)
+    if not logcat and stream_path.is_file():
+        logcat = stream_path.read_text(encoding="utf-8")
     log_errors, log_warnings = classify_logcat(logcat)
     (out_dir / "logcat.txt").write_text(logcat, encoding="utf-8")
 
@@ -1202,12 +1300,13 @@ def main(argv: Sequence[str] | None = None) -> int:
         gate_checks.append(f"gameplay_error: {failure}")
     if len(battles_report) != 12:
         gate_checks.append(f"battles={len(battles_report)}，预期 12")
-    if min(all_complete_seconds, default=0) < 45:
+    if not args.gameplay_only and min(all_complete_seconds, default=0) < 45:
         gate_checks.append("最低完整秒 FPS 低于 45")
-    if not (0 < max(pss_values, default=0) * 1024 <= 250_000_000):
+    if not args.gameplay_only and not (0 < max(pss_values, default=0) * 1024 <= 250_000_000):
         gate_checks.append("PSS 缺失或超过 250 MB")
     if log_errors:
         gate_checks.append(f"logcat 错误 {len(log_errors)} 条")
+    gate_checks.extend(sampling_errors)
     passed = not gate_checks
     evidence = {
         # 3：新增 gate 结论、采样源分列与空值不回填契约。
@@ -1250,15 +1349,17 @@ def main(argv: Sequence[str] | None = None) -> int:
         "gameplay_error": failure,
         "log_errors": log_errors,
         "log_warnings": log_warnings,
-        "gate": {"passed": passed, "checks": gate_checks},
+        "sampling_errors": sampling_errors,
+        "gate": {"passed": passed, "checks": gate_checks, "performance_required": not args.gameplay_only},
         "godot_logcat": logcat,
     }
-    evidence_problems = validate_evidence_report(evidence)
+    evidence_problems = validate_evidence_report(evidence, require_complete_seconds=not args.gameplay_only)
     if evidence_problems:
         passed = False
         evidence["gate"] = {
             "passed": False,
             "checks": gate_checks + [f"证据口径: {problem}" for problem in evidence_problems],
+            "performance_required": not args.gameplay_only,
         }
     summary = summarize_evidence(evidence)
     evidence_path = out_dir / "android_evidence.json"

@@ -5,8 +5,8 @@ extends Node
 ## 统一结算 M 预览与分项计时，以及同种子重开货币归 99。
 
 const RUN_SCENE := preload("res://scenes/run/run.tscn")
+const BattleSettlement = preload("res://scripts/demo/battle_settlement.gd")
 const SEED := 42
-const MAX_WAIT_TICKS := 240
 
 var _run: RunController
 
@@ -28,80 +28,6 @@ func _fail(reason: String) -> void:
 func _wait_ticks(count: int) -> void:
 	for _i in count:
 		await get_tree().physics_frame
-
-
-## 统一的清场等待契约：敌人全部淡出且进入指定胜利阶段才算清场。
-## 超时时打印剩余敌人数、各敌人状态与当前阶段，避免旧单敌假设静默拖长等待。
-func _wait_for_clear(room, settled: Callable) -> bool:
-	for _i in MAX_WAIT_TICKS:
-		if _is_room_cleared(room) and bool(settled.call()):
-			return true
-		await get_tree().physics_frame
-	var cleared: bool = _is_room_cleared(room) and bool(settled.call())
-	if not cleared:
-		push_error("SMOKE_RUN CLEAR_TIMEOUT %s" % _clear_diagnostic(room))
-		print("SMOKE_RUN CLEAR_TIMEOUT %s" % _clear_diagnostic(room))
-	return cleared
-
-
-## 终局 Boss 会在胜利回调里立即丢弃房间，此时已无敌人可清；房间释放即视为清场。
-func _is_room_cleared(room) -> bool:
-	return not is_instance_valid(room) or room.get_enemies().is_empty()
-
-
-func _clear_diagnostic(room) -> String:
-	if not is_instance_valid(room):
-		return "remaining=0 [room freed] phase=%s" % _phase_name()
-	var entries: Array[String] = []
-	for enemy in room.get_enemies():
-		entries.append("%s hp=%d/%d state=%s targetable=%s dying=%s" % [
-			enemy.get_kind(),
-			enemy.get_health(),
-			enemy.get_max_health(),
-			enemy.get_behavior_state(),
-			str(enemy.is_targetable()),
-			str(enemy.is_dying()),
-		])
-	return "remaining=%d [%s] phase=%s" % [
-		entries.size(), ", ".join(entries), _phase_name(),
-	]
-
-
-func _phase_name() -> String:
-	if _run.is_awaiting_contract():
-		return "awaiting_contract"
-	if _run.is_awaiting_weapon_reselect():
-		return "awaiting_weapon_reselect"
-	if _run.is_awaiting_restart():
-		return "awaiting_restart"
-	if _run.is_awaiting_shop():
-		return "awaiting_shop"
-	if _run.is_awaiting_rest():
-		return "awaiting_rest"
-	if _run.is_awaiting_event():
-		return "awaiting_event"
-	if _run.get_current_room() == null:
-		return "no_room"
-	return "battle"
-
-
-func _kill_enemy(room: BattleRoom) -> void:
-	# 首层普通战斗可能同场 1–2 只敌人；全部击杀后房间才会判定胜利。
-	for enemy in room.get_enemies():
-		enemy.notify_contact_landed()
-		enemy.take_damage(enemy.get_max_health(), room.get_player().position)
-
-
-## 击杀本场全部敌人，并等待该节点类型对应的明确胜利结算阶段。
-func _clear_combat(room: BattleRoom, node_type: String, floor_index: int) -> bool:
-	_kill_enemy(room)
-	var settled: Callable = _run.is_awaiting_contract
-	if node_type == RouteGenerator.TYPE_BOSS:
-		if floor_index >= RouteGenerator.FLOOR_COUNT - 1:
-			settled = _run.is_awaiting_restart
-		else:
-			settled = _run.is_awaiting_weapon_reselect
-	return await _wait_for_clear(room, settled)
 
 
 ## 离开驻留节点后必须回到地图、当前节点已结算，且下一节点已开放。
@@ -206,7 +132,7 @@ func _run_smoke() -> void:
 						return
 					took_first_damage = true
 					await _wait_ticks(2)
-				if not await _clear_combat(room, node_type, f):
+				if not await BattleSettlement.win_node(room, _run, node_type, f):
 					_fail("did not clear combat at (%d, %d) type=%s" % [f, n, node_type])
 					return
 				if node_type == RouteGenerator.TYPE_BOSS:

@@ -30,6 +30,7 @@ Orca 返回 `ready` 后，由 worker 开工时报告任务 ID、实际模型及�
 - 派发记录至少保留 task/dispatch、精确 workspace 标识、实际模型及 effort、基线 SHA、当前 HEAD、未提交文件与最近证据路径。
 - `ready` 只表示派发状态，不等于开工或完成；以 worker 回执核对上述字段后才视为开工。
 - 恢复分类：参数错误先修参数（不误当余额不足切模型）；余额不足先停旧 worker，再按本会话已授权顺序在同一工作树接续；选择器失效先核对精确 workspace/selector 后重试；传输失败先核查 `worker-list`/`request-show` 并保持 `--spec-file` 不变，避免新建重复实现树。对应校验见 `scripts/tools/evidence_guard.py`。
+- 接续失败派发时，包装入口传 `--task <原 task_id> --retry-of <原 dispatch_id>`，Orca 据原派发恢复工作树。包装入口会拒绝同时指定 `--worktree` 或工作树创建参数。传输未知且 Orca 已给请求 ID 时，按 Orca 的回执使用 `--retry-request` 重放同一请求。
 
 ## 原型指针
 
@@ -40,6 +41,7 @@ Orca 返回 `ready` 后，由 worker 开工时报告任务 ID、实际模型及�
 
 - 派发只读评审前先核验评审员能读取工作树与 `gh`；失败时明确转入带 base/head SHA 的 diff、文件快照与 Issue 快照审查，并在回报注明来源 SHA。
 - 释放工作树前由主控核验 `reports/<run-id>/` 关键证据可读，并保留必要报告到主工作区可追溯位置。
+- PR 的 `review-snapshot-attempt-*` 产物包含实测合并候选的 diff、源码快照、base/head 和测试证据。需要补 Issue 快照或转移 worker 报告时，在主工作区运行 `python -B scripts/tools/evidence_guard.py --review-base <完整 SHA> --review-head <完整 SHA> --review-output reports/<交接目录> --attachment <Issue 快照或报告路径>`。逐个用 `--attachment` 添加验收文件。路径缺失、不可读或重名会阻止发布交接目录。评审记录引用 `review.json` 的 base/head，冲突解决后重新生成。
 - 不同 `installed_apk_sha256` 的设备成绩不得混算；设备、采样源、完整秒数量、警告列表与门禁结论必须随汇总保留。
 - 采样源分列：`Godot RenderingServer.frame_post_draw` 与 `surfaceflinger_fps` 不得合并；空 `surfaceflinger_fps` 或只有 `refresh_ns` 的记录保持空值，不换算成实测 FPS。
 - 测试门禁分栏记录资源导入/进程退出诊断（`native_exit`）与 JUnit 失败数：非零诊断不隐去，退出码 0 的 JUnit 报告不因诊断失败被改写。

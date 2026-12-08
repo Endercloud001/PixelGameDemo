@@ -7,10 +7,12 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import subprocess
 import sys
 import tempfile
 import unittest
+import zipfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -108,6 +110,33 @@ class BaseResolutionTests(GitFixture):
             guard.resolve_expected_base(self.repo, "  ")
         with self.assertRaises(guard.EvidenceGuardError):
             guard.resolve_expected_base(self.repo, "does-not-exist")
+
+
+class ReviewBundleTests(GitFixture):
+    def test_snapshot_uses_committed_head_and_copies_readable_evidence(self):
+        write(self.repo / "README.md", "candidate\n")
+        self.commit("candidate")
+        head = self.rev("HEAD")
+        write(self.repo / "README.md", "private worktree changes\n")
+        attachment = self.repo / "worker" / "issue.json"
+        write(attachment, '{"number": 59}\n')
+        transfer = self.repo / "reports" / "review"
+        guard.write_review_bundle(self.repo, self.base_sha, head, transfer, [attachment])
+        expected = hashlib.sha256(attachment.read_bytes()).hexdigest()
+        attachment.unlink()
+        record = json.loads((transfer / "review.json").read_text(encoding="utf-8"))
+        self.assertEqual((self.base_sha, head), (record["base_sha"], record["head_sha"]))
+        self.assertEqual({"evidence/issue.json": expected}, record["evidence_sha256"])
+        self.assertEqual(expected, hashlib.sha256((transfer / "evidence/issue.json").read_bytes()).hexdigest())
+        self.assertIn(b"+candidate", (transfer / "changes.diff").read_bytes())
+        with zipfile.ZipFile(transfer / "head.zip") as snapshot:
+            self.assertEqual(b"candidate\n", snapshot.read("README.md"))
+
+    def test_missing_attachment_does_not_publish_partial_snapshot(self):
+        output = self.repo / "reports" / "incomplete"
+        with self.assertRaises(FileNotFoundError):
+            guard.write_review_bundle(self.repo, self.base_sha, self.base_sha, output, [self.repo / "missing"])
+        self.assertFalse(output.exists())
 
 
 class PrototypePointerTests(GitFixture):

@@ -107,6 +107,8 @@ powershell -ExecutionPolicy Bypass -File scripts/export_android.ps1
 
 脚本会为新检出的工程安装 Gradle 构建模板，在本次导出中停用常驻 daemon，生成 `build/android/PixelGameDemo-debug.apk` 并输出字节数和 SHA-256。它检查包名 `org.pixelgamedemo.vs1`、最低 API 26（Android 8）、横屏、`arm64-v8a` 与 `x86_64`、debug 标记和签名，并核验默认场景、角色和触屏资源已打包。单独复查可调用 `scripts/verify_android_apk.ps1`。
 
+APK 内的 `assets/BUILD_INFO.txt` 记录构建时的 Git SHA 和工作区状态。同目录的 `PixelGameDemo-debug.apk.json` 可作下一次导出的 `-BaselinePath`，按 APK SHA-256 对比原始字节差和增长最大的压缩条目。候选导出用 `-RequireClean`，复查候选包时用 `-BuildSha <完整候选 SHA>`，校验器会与包内 SHA 比对。旧包没有构建记录时，独立复查会显示 `build_sha=unknown`。
+
 若脚本报告 Android 模板残缺，将现有 `android/` 改名备份后重跑命令，Godot 会重新解包。
 
 ```powershell
@@ -126,6 +128,8 @@ adb shell am start -n org.pixelgamedemo.vs1/com.godot.game.GodotApp
 - **Windows export gameplay smoke**：先做资源导入，再调用 `scripts/smoke_windows_export.ps1` 执行导出玩法与包内资源断言。
 
 工具链从 [Godot 官方 4.3-stable 发布页](https://github.com/godotengine/godot-builds/releases/tag/4.3-stable) 下载，按脚本中固定的官方 SHA-512 校验。导出作业将 Windows release 模板安装到编辑器的自包含目录。两项检查都通过绝对路径调用 Godot，JUnit 和证据日志保留 7 天，工作流权限仅为 `contents: read`。
+
+`Android candidate` 在影响运行时或导出链的 PR 和 `main` 推送上构建真实 debug APK，并下载最近一份可用的主线验包报告作为体积基线。没有历史报告时，首条 `main` 验包记录建立基线。API 34 x86_64 模拟器安装同一候选包后执行 24 节点触屏烟测，设备报告带 APK SHA-256 和分列的采样数据。FPS 和 PSS 的发布验收仍用目标设备运行取证脚本的默认模式。
 
 ### 派发校验
 

@@ -19,6 +19,9 @@ from require_agent_params import missing_agent_params
 
 EXIT_ORCA_UNAVAILABLE = 127
 MANAGED_OPTIONS = {"--agent", "--model", "--effort", "--terminal"}
+WORKTREE_CREATION_OPTIONS = {
+    "--worktree", "--name", "--repo", "--base-branch", "--setup", "--display-name", "--comment",
+}
 
 
 def main() -> int:
@@ -38,12 +41,15 @@ def main() -> int:
         parser.error("在 -- 后传入 Orca worker-start 的其余参数")
 
     worker_args = args.worker_args[1:]
+    worker_options = {argument.partition("=")[0] for argument in worker_args}
     for argument in worker_args:
         if argument.partition("=")[0] in MANAGED_OPTIONS:
             parser.error(
                 "受管参数 --agent/--model/--effort/--terminal 不能出现在 -- 之后，"
                 "本入口会启动新 worker"
             )
+    if "--retry-of" in worker_options and worker_options & WORKTREE_CREATION_OPTIONS:
+        parser.error("--retry-of 由 Orca 复用原派发工作树，不能指定工作树或创建参数")
 
     command = [
         os.environ.get("ORCA_CLI_COMMAND") or ("orca.exe" if os.name == "nt" else "orca"),

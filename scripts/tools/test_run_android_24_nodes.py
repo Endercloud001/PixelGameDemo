@@ -7,11 +7,13 @@
 from __future__ import annotations
 
 import json
+import subprocess
 import sys
 import tempfile
 import unittest
 from datetime import datetime, timezone
 from pathlib import Path
+from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -468,7 +470,37 @@ def make_evidence(battles=None, **overrides):
     return evidence
 
 
+class EmulatorKeyboardTests(unittest.TestCase):
+    def test_api_34_virtual_keyboard_registers_and_releases_combination(self):
+        adb = Mock(base_command=["adb"])
+        adb.shell.return_value = 'name: "PixelGameDemo Smoke Keyboard"'
+        process = Mock()
+        process.poll.return_value = None
+        with patch.object(subject.subprocess, "Popen", return_value=process) as start:
+            keyboard = subject.BattleInput(adb, None)
+            keyboard.update(1, True, True)
+            keyboard.close()
+        self.assertEqual(start.call_args.args[0], ["adb", "shell", "-T", "uinput", "-"])
+        register, press, release = [json.loads(call.args[0]) for call in process.stdin.write.call_args_list]
+        self.assertEqual(register["configuration"], [{"type": 100, "data": [1]}, {"type": 101, "data": [16, 30, 32, 36, 57]}])
+        self.assertEqual(press["events"], [1, 32, 1, 1, 36, 1, 1, 57, 1, 0, 0, 0])
+        self.assertEqual(release["events"], [1, 32, 0, 1, 36, 0, 1, 57, 0, 0, 0, 0])
+
+
 class EvidenceReportTests(unittest.TestCase):
+    def test_adb_disconnect_at_cleanup_still_returns_partial_evidence(self):
+        adb = Mock()
+        adb.shell.side_effect = subprocess.CalledProcessError(1, "adb")
+        battle_input = Mock()
+        battle_input.close.side_effect = OSError("input disconnected")
+        process = Mock()
+        process.poll.return_value = 1
+        pss, logcat, errors = subject.finish_sampling(adb, "test.package", battle_input, process)
+        self.assertIsNone(pss)
+        self.assertEqual("", logcat)
+        self.assertEqual(["battle input cleanup", "final PSS", "final logcat"], [error.split(":", 1)[0] for error in errors])
+        process.wait.assert_called_once_with(timeout=5)
+
     def test_valid_report_has_no_problems(self):
         self.assertEqual(subject.validate_evidence_report(make_evidence()), [])
 
@@ -528,6 +560,13 @@ class EvidenceReportTests(unittest.TestCase):
         battle["fps"].pop("complete_seconds")
         problems = subject.validate_evidence_report(make_evidence(battles=[battle]))
         self.assertTrue(any("complete_seconds" in problem for problem in problems))
+
+    def test_gameplay_only_preserves_zero_complete_seconds(self):
+        battle = make_battle()
+        battle["fps"].update(complete_seconds=0, per_second_fps=[])
+        evidence = make_evidence(battles=[battle])
+        self.assertTrue(subject.validate_evidence_report(evidence))
+        self.assertFalse(subject.validate_evidence_report(evidence, require_complete_seconds=False))
 
     def test_missing_log_warnings_fails(self):
         evidence = make_evidence()

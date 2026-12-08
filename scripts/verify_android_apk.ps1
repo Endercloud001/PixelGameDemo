@@ -235,8 +235,31 @@ $uncompressedEntriesBytes = [long]0
 $entries = [System.Collections.Generic.List[object]]::new()
 $mainScene = $null
 $jsonVerified = 0
+$resolvedBuildSha = 'unknown'
+$buildDirty = 'unknown'
+if ($BuildSha -and $BuildSha -cnotmatch '^[0-9a-f]{40}$') {
+    throw '-BuildSha requires an expected full 40-hex commit SHA.'
+}
 $archive = [IO.Compression.ZipFile]::OpenRead($apkFile.FullName)
 try {
+    $buildInfoPath = 'assets/BUILD_INFO.txt'
+    $buildInfoEntry = $archive.GetEntry($buildInfoPath)
+    if ($null -ne $buildInfoEntry) {
+        $buildInfo = Read-ApkEntryText $buildInfoEntry
+        $shaLines = [regex]::Matches($buildInfo, '(?m)^BUILD_SHA=([^\r\n]*)\r?$')
+        $dirtyLines = [regex]::Matches($buildInfo, '(?m)^BUILD_DIRTY=([^\r\n]*)\r?$')
+        if ($shaLines.Count -ne 1 -or $shaLines[0].Groups[1].Value -cnotmatch '^[0-9a-f]{40}$' -or
+            $dirtyLines.Count -ne 1 -or $dirtyLines[0].Groups[1].Value -cnotmatch '^(false|true)$') {
+            throw "Invalid APK provenance in $buildInfoPath."
+        }
+        $resolvedBuildSha = $shaLines[0].Groups[1].Value
+        $buildDirty = $dirtyLines[0].Groups[1].Value
+    } elseif ($BuildSha) {
+        throw "Missing APK provenance: $buildInfoPath"
+    }
+    if ($BuildSha -and $resolvedBuildSha -cne $BuildSha) {
+        throw "APK build SHA mismatch: expected=$BuildSha embedded=$resolvedBuildSha"
+    }
     # ADR-0002 install-size reference: the total uncompressed size of every APK
     # entry. The package uses extractNativeLibs=true, so this is much larger
     # than the raw artifact and is reported, not gated.
@@ -320,21 +343,6 @@ try {
 }
 $sha256Hex = $sha256Hex.ToUpperInvariant()
 
-function Resolve-BuildSha([string]$ExplicitBuildSha) {
-    if (-not [string]::IsNullOrWhiteSpace($ExplicitBuildSha)) {
-        return $ExplicitBuildSha.Trim()
-    }
-    $gitCmd = Get-Command -Name git -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
-    if ($null -eq $gitCmd) { return 'unknown' }
-    $repoRoot = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).ProviderPath
-    $sha = & $gitCmd.Path -C $repoRoot rev-parse --verify HEAD 2>$null
-    if ($LASTEXITCODE -ne 0 -or $sha -notmatch '^[0-9a-f]{40}$') { return 'unknown' }
-    $dirty = & $gitCmd.Path -C $repoRoot status --porcelain 2>$null
-    if ($LASTEXITCODE -eq 0 -and $dirty) { return "$sha-dirty" }
-    return $sha
-}
-$resolvedBuildSha = Resolve-BuildSha $BuildSha
-
 # 可选基线：先读取上一份基线计算 SHA、三口径增量与增长最大的条目 Top-5，
 # 再按需覆盖写入当前产物，让「没超限」也有归因，而不是只有一条硬门禁。
 $baseline = $null
@@ -388,8 +396,8 @@ if (-not [string]::IsNullOrWhiteSpace($BaselinePath)) {
             delta_uncompressed_bytes = [long]$_.uncompressed_bytes - $oldUncompressed
             delta_compressed_bytes = [long]$_.compressed_bytes - $oldCompressed
         }
-    } | Where-Object { $_.delta_uncompressed_bytes -gt 0 } |
-        Sort-Object -Property delta_uncompressed_bytes -Descending |
+    } | Where-Object { $_.delta_compressed_bytes -gt 0 } |
+        Sort-Object -Property @{ Expression = 'delta_compressed_bytes'; Descending = $true }, path |
         Select-Object -First 5)
 }
 
@@ -400,7 +408,9 @@ if (-not [string]::IsNullOrWhiteSpace($WriteBaselinePath)) {
     }
     [ordered]@{
         build_sha = $resolvedBuildSha
+        build_dirty = $buildDirty
         apk_sha256 = $sha256Hex
+        json_verified = $jsonVerified
         raw_bytes = [long]$apkFile.Length
         deflate_zip_bytes = $deflateZipBytes
         uncompressed_entries_bytes = $uncompressedEntriesBytes
@@ -429,6 +439,7 @@ Write-Output "deflate_zip_bytes=$deflateZipBytes"
 Write-Output "deflate_zip_note=AAB arm64 release download size is not measured by this script"
 Write-Output "uncompressed_entries_bytes=$uncompressedEntriesBytes"
 Write-Output "build_sha=$resolvedBuildSha"
+Write-Output "build_dirty=$buildDirty"
 Write-Output "sha256=$sha256Hex"
 if ($null -ne $baseline) {
     Write-Output "baseline_sha256=$baselineSha"

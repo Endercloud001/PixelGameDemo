@@ -8,9 +8,12 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import os
 import re
+import shutil
 import subprocess
+import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Sequence
@@ -175,6 +178,43 @@ def check_prototype_pointer(
     }
 
 
+def write_review_bundle(repo, base_sha, head_sha, output, attachments=()) -> Path:
+    """保存提交对象的快照和能实际读取的取证附件，输出目录应由主控持有。"""
+    base = resolve_expected_base(repo, _require_full_sha(base_sha, "base_sha"))
+    head = resolve_expected_base(repo, _require_full_sha(head_sha, "head_sha"))
+    if not _is_ancestor(repo, base, head):
+        raise EvidenceGuardError(f"评审 base {base} 不是候选 head {head} 的祖先")
+    output = Path(output).resolve()
+    if output.exists():
+        raise EvidenceGuardError(f"评审交接目录已存在：{output}")
+    output.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=output.parent) as temporary:
+        bundle = Path(temporary) / "bundle"
+        bundle.mkdir()
+        (bundle / "changes.diff").write_bytes(_git_bytes(repo, "diff", "--binary", base, head))
+        _git_text(repo, "archive", "--format=zip", f"--output={bundle / 'head.zip'}", head)
+        copied = {}
+        if attachments:
+            (bundle / "evidence").mkdir()
+        for attachment in attachments:
+            source = Path(attachment).resolve(strict=True)
+            target = bundle / "evidence" / source.name
+            if not source.is_file() or target.exists():
+                raise EvidenceGuardError(f"证据不是文件或文件名重复：{source}")
+            shutil.copyfile(source, target)
+            copied[target.relative_to(bundle).as_posix()] = hashlib.sha256(target.read_bytes()).hexdigest()
+        record = {
+            "base_sha": base,
+            "head_sha": head,
+            "diff": "changes.diff",
+            "snapshot": "head.zip",
+            "evidence_sha256": copied,
+        }
+        (bundle / "review.json").write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
+        bundle.rename(output)
+    return output
+
+
 def _require_non_negative_int(value, label: str) -> int:
     if not isinstance(value, int) or isinstance(value, bool) or value < 0:
         raise ValueError(f"{label} 必须是非负整数：{value!r}")
@@ -224,7 +264,7 @@ def classify_dispatch_error(
     combined = f"{stdout}\n{stderr}".lower()
     if returncode == 2 or any(
         token in combined
-        for token in ("unknown model option", "invalid_argument", "argument", "必须显式指定", "受管参数")
+        for token in ("unknown model option", "invalid_argument", "unrecognized arguments", "必须显式指定", "受管参数")
     ):
         return {"category": "parameter_error", "action": "fix_arguments"}
     if any(
@@ -330,6 +370,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--expected-ref", help="派发前要解析为完整 SHA 的目标 ref。")
     parser.add_argument("--expected-sha", help="期望的工作树 HEAD SHA。")
     parser.add_argument("--remote-ref", help="用于记录 local/remote 差异的远端 ref。")
+    parser.add_argument("--review-output", help="主工作区持有的快照交接目录。")
+    parser.add_argument("--review-base", help="最终候选基线的完整 SHA。")
+    parser.add_argument("--review-head", help="最终候选的完整 SHA。")
+    parser.add_argument("--attachment", action="append", default=[], help="附带可读取的 Issue 快照或验收文件，可重复。")
     args = parser.parse_args(argv)
     if args.expected_ref:
         print(resolve_expected_base(args.repo, args.expected_ref))
@@ -338,6 +382,10 @@ def main(argv: Sequence[str] | None = None) -> int:
             args.repo, args.expected_sha, remote_ref=args.remote_ref
         )
         print(record)
+    if args.review_output:
+        if not args.review_base or not args.review_head:
+            parser.error("--review-output 需要 --review-base 和 --review-head")
+        print(write_review_bundle(args.repo, args.review_base, args.review_head, args.review_output, args.attachment))
     return 0
 
 

@@ -111,14 +111,14 @@ var _run_completed: bool = false
 var _run_defeated: bool = false
 
 
-func _init(run_seed: int = 0) -> void:
-	reset(run_seed)
+func _init(run_seed: int = 0, saved_route: Array[Dictionary] = []) -> void:
+	reset(run_seed, saved_route)
 
 
 ## 回到一局开始前的初始状态，并记住新的种子。
-func reset(run_seed: int) -> void:
+func reset(run_seed: int, saved_route: Array[Dictionary] = []) -> void:
 	seed_value = run_seed
-	_route = RouteGenerator.generate(run_seed)
+	_route = RouteGenerator.generate(run_seed) if saved_route.is_empty() else saved_route
 	floor_index = -1
 	node_index = -1
 	health = EconomyRules.initial_health()
@@ -155,6 +155,14 @@ func reset(run_seed: int) -> void:
 
 
 ## 当前游标；未开始时两项均为 -1。
+func get_route() -> Array[Dictionary]:
+	return _route
+
+
+func current_node_type() -> String:
+	return _current_node_type
+
+
 func current_position() -> Dictionary:
 	return {"floor_index": floor_index, "node_index": node_index}
 
@@ -199,7 +207,11 @@ func grant_benediction(benediction_id: String) -> bool:
 ##
 ## 先按 RunBuild 的覆盖规则合并同 id 印记，再取倍率，保证与 Player 读入结果一致。
 func effective_max_health() -> int:
-	var merged := RunBuild.merge([], all_marks())
+	return max_health_for_marks(positive_marks, negative_marks)
+
+
+static func max_health_for_marks(positive: Array, negative: Array) -> int:
+	var merged := RunBuild.merge([], positive + negative)
 	var multiplier := float(RunBuild.multipliers(merged).get("player.max_health", 1.0))
 	return maxi(1, roundi(float(EconomyRules.initial_health()) * multiplier))
 
@@ -516,10 +528,11 @@ func event_lethal_choice_index() -> int:
 
 
 func event_choice_hp_cost(choice: Dictionary) -> int:
-	var cost: Dictionary = choice["cost"]
-	return int(cost.get("hp", 0)) + ceili(
-		effective_max_health() * float(cost.get("hp_ratio", 0.0))
-	)
+	return event_hp_cost(choice["cost"], effective_max_health())
+
+
+static func event_hp_cost(cost: Dictionary, max_health: int) -> int:
+	return int(cost.get("hp", 0)) + ceili(max_health * float(cost.get("hp_ratio", 0.0)))
 
 
 func event_choice_is_lethal(choice: Dictionary) -> bool:
@@ -1198,8 +1211,8 @@ func _restore_marks(data: Dictionary) -> void:
 
 
 ## 从 snapshot() 的结果重建一局状态。缺失的字段回落到初始值。
-static func from_snapshot(data: Dictionary) -> RunState:
-	var state := RunState.new(int(data.get("seed_value", 0)))
+static func from_snapshot(data: Dictionary, saved_route: Array[Dictionary] = []) -> RunState:
+	var state := RunState.new(int(data.get("seed_value", 0)), saved_route)
 
 	state.floor_index = int(data.get("floor_index", -1))
 	state.node_index = int(data.get("node_index", -1))

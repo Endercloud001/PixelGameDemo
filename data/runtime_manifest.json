@@ -1,6 +1,5 @@
 {
 	"version": 1,
-	"description": "Shared runtime manifest for Windows and Android export checks.",
 	"required_resources": [
 		"res://scenes/run/run.tscn",
 		"res://scenes/ui/route_view.tscn",

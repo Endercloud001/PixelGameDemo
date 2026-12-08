@@ -13,7 +13,8 @@ param(
     [long]$MaxBytes = 55000000,
     [switch]$SkipToolChecks,
     [string]$BaselinePath = '',
-    [string]$WriteBaselinePath = ''
+    [string]$WriteBaselinePath = '',
+    [string]$BuildSha = ''
 )
 
 $ErrorActionPreference = 'Stop'
@@ -31,6 +32,9 @@ try {
     $manifest = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json -ErrorAction Stop
 } catch {
     throw "Invalid runtime manifest '$manifestPath': $($_.Exception.Message)"
+}
+if ($manifest.version -ne 1) {
+    throw "Unsupported runtime manifest version '$($manifest.version)': $manifestPath"
 }
 $requiredResources = @($manifest.required_resources)
 $requiredDataJson = @($manifest.required_data_json)
@@ -316,6 +320,21 @@ try {
 }
 $sha256Hex = $sha256Hex.ToUpperInvariant()
 
+function Resolve-BuildSha([string]$ExplicitBuildSha) {
+    if (-not [string]::IsNullOrWhiteSpace($ExplicitBuildSha)) {
+        return $ExplicitBuildSha.Trim()
+    }
+    $gitCmd = Get-Command -Name git -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($null -eq $gitCmd) { return 'unknown' }
+    $repoRoot = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).ProviderPath
+    $sha = & $gitCmd.Path -C $repoRoot rev-parse --verify HEAD 2>$null
+    if ($LASTEXITCODE -ne 0 -or $sha -notmatch '^[0-9a-f]{40}$') { return 'unknown' }
+    $dirty = & $gitCmd.Path -C $repoRoot status --porcelain 2>$null
+    if ($LASTEXITCODE -eq 0 -and $dirty) { return "$sha-dirty" }
+    return $sha
+}
+$resolvedBuildSha = Resolve-BuildSha $BuildSha
+
 # 可选基线：先读取上一份基线计算 SHA、三口径增量与增长最大的条目 Top-5，
 # 再按需覆盖写入当前产物，让「没超限」也有归因，而不是只有一条硬门禁。
 $baseline = $null
@@ -346,6 +365,10 @@ if (-not [string]::IsNullOrWhiteSpace($BaselinePath)) {
         $previousCompressed[$previousPath] = [long]$previous.compressed_bytes
     }
     $baselineSha = [string]$baseline.apk_sha256
+    if ($baselineSha -notmatch '^[0-9A-Fa-f]{64}$') {
+        throw "Baseline apk_sha256 must be a 64-hex SHA-256 string (got '$baselineSha'): $BaselinePath"
+    }
+    $baselineSha = $baselineSha.ToUpperInvariant()
     $deltaRaw = [long]$apkFile.Length - [long]$baseline.raw_bytes
     $deltaDeflateZip = $deflateZipBytes - [long]$baseline.deflate_zip_bytes
     $deltaUncompressed = $uncompressedEntriesBytes - [long]$baseline.uncompressed_entries_bytes
@@ -376,6 +399,7 @@ if (-not [string]::IsNullOrWhiteSpace($WriteBaselinePath)) {
         New-Item -ItemType Directory -Force -Path $baselineDirectory | Out-Null
     }
     [ordered]@{
+        build_sha = $resolvedBuildSha
         apk_sha256 = $sha256Hex
         raw_bytes = [long]$apkFile.Length
         deflate_zip_bytes = $deflateZipBytes
@@ -404,6 +428,7 @@ Write-Output "headroom_bytes=$([long]$MaxBytes - [long]$apkFile.Length)"
 Write-Output "deflate_zip_bytes=$deflateZipBytes"
 Write-Output "deflate_zip_note=AAB arm64 release download size is not measured by this script"
 Write-Output "uncompressed_entries_bytes=$uncompressedEntriesBytes"
+Write-Output "build_sha=$resolvedBuildSha"
 Write-Output "sha256=$sha256Hex"
 if ($null -ne $baseline) {
     Write-Output "baseline_sha256=$baselineSha"

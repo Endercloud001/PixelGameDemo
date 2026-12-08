@@ -133,6 +133,7 @@ class VerifyAndroidApkTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, self.output(result))
         text = self.output(result)
         self.assertIn("headroom_bytes=", text)
+        self.assertIn("build_sha=", text)
         for metric in ("raw_bytes=", "deflate_zip_bytes=", "uncompressed_entries_bytes="):
             self.assertIn(metric, text)
         expected = len(load_manifest()["required_data_json"])
@@ -166,6 +167,7 @@ class VerifyAndroidApkTests(unittest.TestCase):
         self.assertTrue(baseline.is_file())
         saved = json.loads(baseline.read_text(encoding="utf-8-sig"))
         self.assertEqual(len(saved["apk_sha256"]), 64)
+        self.assertTrue(saved.get("build_sha"))
         self.assertIn("entries", saved)
 
         entries = build_apk_entries()
@@ -184,6 +186,24 @@ class VerifyAndroidApkTests(unittest.TestCase):
         self.assertGreater(int(self.value(text, "delta_raw_bytes")), 0)
         self.assertGreater(int(self.value(text, "delta_uncompressed_bytes")), 0)
         self.assertIn("growth_entry_1=assets/data/economy/events.json", text)
+
+    def test_baseline_rejects_missing_or_invalid_apk_sha256(self) -> None:
+        baseline = self.temp / "bad_baseline.json"
+        baseline.write_text(
+            json.dumps(
+                {
+                    "apk_sha256": "not-a-sha",
+                    "raw_bytes": 1,
+                    "deflate_zip_bytes": 1,
+                    "uncompressed_entries_bytes": 1,
+                    "entries": [],
+                }
+            ),
+            encoding="utf-8",
+        )
+        result = self.run_script(self.make_apk(), "-BaselinePath", str(baseline))
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("apk_sha256", self.output(result))
 
 
 if __name__ == "__main__":

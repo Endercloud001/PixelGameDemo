@@ -11,6 +11,7 @@ import hashlib
 import os
 import re
 import subprocess
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Sequence
 
@@ -34,8 +35,12 @@ class EvidenceGuardError(RuntimeError):
     """确定性校验失败；调用方必须按失败处理，不能降级为警告。"""
 
 
-def _git_env() -> dict[str, str]:
-    return {key: value for key, value in os.environ.items() if key not in _STRIPPED_GIT_ENV}
+def git_env() -> dict[str, str]:
+    """构建剥离父仓库 Git 变量的子进程环境，供本地与测试夹具共用。"""
+    env = {key: value for key, value in os.environ.items() if key not in _STRIPPED_GIT_ENV}
+    env["PYTHONUTF8"] = "1"
+    env["PYTHONIOENCODING"] = "utf-8"
+    return env
 
 
 def _git(repo: str | Path, *args: str, binary: bool = False):
@@ -45,7 +50,7 @@ def _git(repo: str | Path, *args: str, binary: bool = False):
         text=not binary,
         encoding=None if binary else "utf-8",
         errors=None if binary else "replace",
-        env=_git_env(),
+        env=git_env(),
     )
 
 
@@ -176,57 +181,130 @@ def _require_non_negative_int(value, label: str) -> int:
     return value
 
 
+@dataclass(frozen=True)
+class TestGateMetrics:
+    """测试门禁两栏原始计数：资源导入/进程退出诊断 vs JUnit 结果。"""
+
+    native_exit: int = 0
+    entry_exit: int = 0
+    junit_tests: int = 0
+    junit_failures: int = 0
+    junit_errors: int = 0
+    junit_skipped: int = 0
+
+    def __post_init__(self) -> None:
+        for field in (
+            "native_exit",
+            "entry_exit",
+            "junit_tests",
+            "junit_failures",
+            "junit_errors",
+            "junit_skipped",
+        ):
+            _require_non_negative_int(getattr(self, field), field)
+
+
+DISPATCH_RECORD_FIELDS = (
+    "task_id",
+    "dispatch_id",
+    "workspace",
+    "model",
+    "effort",
+    "base_sha",
+    "head_sha",
+    "dirty_files",
+    "evidence_path",
+)
+
+
+def classify_dispatch_error(
+    returncode: int, stderr: str = "", stdout: str = ""
+) -> dict:
+    """把派发失败分类为参数错误、余额不足、选择器失效或传输失败，避免误用余额降级策略。"""
+    combined = f"{stdout}\n{stderr}".lower()
+    if returncode == 2 or any(
+        token in combined
+        for token in ("unknown model option", "invalid_argument", "argument", "必须显式指定", "受管参数")
+    ):
+        return {"category": "parameter_error", "action": "fix_arguments"}
+    if any(
+        token in combined
+        for token in ("insufficient balance", "quota", "credit", "余额不足")
+    ):
+        return {"category": "insufficient_balance", "action": "stop_and_fallback"}
+    if any(
+        token in combined
+        for token in ("selector_not_found", "worktree not found", "unknown dispatch")
+    ):
+        return {"category": "selector_not_found", "action": "verify_selector_and_retry"}
+    if returncode == 127 or any(
+        token in combined
+        for token in (
+            "runtime_unavailable",
+            "timeout",
+            "timed out",
+            "unknown command",
+            "connection",
+            "无法启动 orca",
+        )
+    ):
+        return {"category": "transport_failure", "action": "inspect_state_before_retry"}
+    return {"category": "unknown_failure", "action": "inspect_logs"}
+
+
+def validate_dispatch_record(record: dict) -> list[str]:
+    """校验派发恢复记录是否包含必需的基线、工作树与证据指针。"""
+    if not isinstance(record, dict):
+        return ["派发记录必须是字典"]
+    errors: list[str] = []
+    for field in DISPATCH_RECORD_FIELDS:
+        if field not in record:
+            errors.append(f"缺少派发记录字段：{field}")
+    for field in ("task_id", "dispatch_id", "workspace", "model", "effort", "evidence_path"):
+        value = record.get(field)
+        if field in record and (not isinstance(value, str) or not value.strip()):
+            errors.append(f"{field} 必须是非空字符串")
+    for sha_field in ("base_sha", "head_sha"):
+        if sha_field in record:
+            value = record[sha_field]
+            if not isinstance(value, str) or not FULL_SHA_RE.match(value):
+                errors.append(f"{sha_field} 必须是完整 40 位 SHA")
+    if "dirty_files" in record and not isinstance(record["dirty_files"], list):
+        errors.append("dirty_files 必须是列表")
+    return errors
+
+
 def evaluate_test_gate(
-    native_exit: int = 0,
-    entry_exit: int = 0,
-    junit_tests: int = 0,
-    junit_failures: int = 0,
-    junit_errors: int = 0,
-    junit_skipped: int = 0,
+    metrics: TestGateMetrics | None = None,
+    **kwargs: int,
 ) -> dict:
     """把进程退出诊断与 JUnit 失败数作为两栏分别求值。"""
-    native_exit = _require_non_negative_int(native_exit, "native_exit")
-    entry_exit = _require_non_negative_int(entry_exit, "entry_exit")
-    junit_tests = _require_non_negative_int(junit_tests, "junit_tests")
-    junit_failures = _require_non_negative_int(junit_failures, "junit_failures")
-    junit_errors = _require_non_negative_int(junit_errors, "junit_errors")
-    junit_skipped = _require_non_negative_int(junit_skipped, "junit_skipped")
-    diagnostics_failed = native_exit != 0 or entry_exit != 0
-    junit_failed = junit_failures > 0 or junit_errors > 0
+    counts = metrics if metrics is not None else TestGateMetrics(**kwargs)
+    diagnostics_failed = counts.native_exit != 0 or counts.entry_exit != 0
+    junit_failed = counts.junit_failures > 0 or counts.junit_errors > 0
     return {
         "passed": not diagnostics_failed and not junit_failed,
         "diagnostics": {
-            "native_exit": native_exit,
-            "entry_exit": entry_exit,
+            "native_exit": counts.native_exit,
+            "entry_exit": counts.entry_exit,
             "failed": diagnostics_failed,
         },
         "junit": {
-            "tests": junit_tests,
-            "failures": junit_failures,
-            "errors": junit_errors,
-            "skipped": junit_skipped,
+            "tests": counts.junit_tests,
+            "failures": counts.junit_failures,
+            "errors": counts.junit_errors,
+            "skipped": counts.junit_skipped,
             "failed": junit_failed,
         },
     }
 
 
 def format_test_gate_summary(
-    native_exit: int = 0,
-    entry_exit: int = 0,
-    junit_tests: int = 0,
-    junit_failures: int = 0,
-    junit_errors: int = 0,
-    junit_skipped: int = 0,
+    metrics: TestGateMetrics | None = None,
+    **kwargs: int,
 ) -> str:
     """分栏输出诊断与 JUnit；非零诊断不隐去，退出码 0 的 JUnit 不改写。"""
-    record = evaluate_test_gate(
-        native_exit=native_exit,
-        entry_exit=entry_exit,
-        junit_tests=junit_tests,
-        junit_failures=junit_failures,
-        junit_errors=junit_errors,
-        junit_skipped=junit_skipped,
-    )
+    record = evaluate_test_gate(metrics=metrics, **kwargs)
     diagnostics = record["diagnostics"]
     junit = record["junit"]
     return "\n".join(

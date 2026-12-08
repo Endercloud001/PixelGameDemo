@@ -628,6 +628,23 @@ class OutputAndDiscoveryTests(unittest.TestCase):
         self.assertIn("--adb", result.stdout)
         self.assertIn("--out-dir", result.stdout)
 
+    def test_capture_failure_png_saves_bytes_and_swallows_adb_errors(self):
+        class FakeAdb:
+            def __init__(self, payload: bytes | Exception):
+                self.payload = payload
+
+            def run(self, *args, **kwargs):
+                if isinstance(self.payload, Exception):
+                    raise self.payload
+                return self.payload
+
+        with tempfile.TemporaryDirectory() as temp:
+            out_dir = Path(temp)
+            saved = subject.capture_failure_png(FakeAdb(b"\x89PNG\r\n\x1a\n"), out_dir, "unexpected_shop_0_2")
+            self.assertEqual(saved, out_dir / "unexpected_shop_0_2.png")
+            self.assertTrue(saved.is_file())
+            self.assertIsNone(subject.capture_failure_png(FakeAdb(OSError("adb offline")), out_dir, "fail"))
+
 
 if __name__ == "__main__":
     unittest.main()

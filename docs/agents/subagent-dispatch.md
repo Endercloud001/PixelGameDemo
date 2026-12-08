@@ -25,7 +25,7 @@ Orca 返回 `ready` 后，由 worker 开工时报告任务 ID、实际模型及�
 - 回执后校验新树 `HEAD` 等于记录的基线 SHA，并记录 local/remote ref 差异：本地 `main` 领先 `origin/main` 时，派发记录必须写明起点是哪一个 SHA。
 - 派发记录至少保留 task/dispatch、精确 workspace 标识、实际模型及 effort、基线 SHA、当前 HEAD、未提交文件与最近证据路径。
 - `ready` 只表示派发状态，不等于开工或完成；以 worker 回执核对上述字段后才视为开工。
-- 恢复分类：参数错误先修参数；余额不足先停旧 worker，再按本会话已授权顺序在同一工作树接续，不新建重复实现树。对应校验见 `scripts/tools/evidence_guard.py`。
+- 恢复分类：参数错误先修参数（不误当余额不足切模型）；余额不足先停旧 worker，再按本会话已授权顺序在同一工作树接续；选择器失效先核对精确 workspace/selector 后重试；传输失败先核查 `worker-list`/`request-show` 并保持 `--spec-file` 不变，避免新建重复实现树。对应校验见 `scripts/tools/evidence_guard.py`。
 
 ## 原型指针
 

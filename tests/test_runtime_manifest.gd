@@ -44,6 +44,9 @@ func test_manifest_lists_resources_and_data_json() -> void:
 	assert_bool(manifest.is_empty()).override_failure_message(
 		"data/runtime_manifest.json 缺失或不是 JSON 对象"
 	).is_false()
+	assert_int(int(manifest.get("version", 0))).override_failure_message(
+		"data/runtime_manifest.json 的 version 必须为 1"
+	).is_equal(1)
 	assert_bool((manifest.get("required_resources", []) as Array).is_empty()).override_failure_message(
 		"required_resources 不能为空"
 	).is_false()

@@ -249,6 +249,8 @@ func _load_runtime_manifest() -> bool:
 	if not (parsed is Dictionary):
 		return false
 	var manifest: Dictionary = parsed
+	if int(manifest.get("version", 0)) != 1:
+		return false
 	for path: Variant in manifest.get("required_resources", []):
 		_required_resources.append(str(path))
 	for path: Variant in manifest.get("required_data_json", []):

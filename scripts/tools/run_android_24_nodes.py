@@ -715,6 +715,16 @@ def capture_png(adb: AdbClient, path: Path) -> None:
     path.write_bytes(adb.run("exec-out", "screencap", "-p", binary=True))
 
 
+def capture_failure_png(adb: AdbClient, out_dir: Path, stem: str) -> Path | None:
+    """步骤异常或超时时尽力保留失败现场截图；截屏自身失败不覆盖原错误。"""
+    target = out_dir / f"{stem}.png"
+    try:
+        capture_png(adb, target)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return target
+
+
 def capture_raw(adb: AdbClient) -> bytes:
     return gzip.decompress(adb.run("exec-out", "screencap | gzip -1", binary=True))
 
@@ -1104,12 +1114,14 @@ def main(argv: Sequence[str] | None = None) -> int:
             elif node_type == "shop":
                 raw = capture_raw(adb)
                 if not is_shop_screen(raw, mapping):
+                    capture_failure_png(adb, out_dir, f"unexpected_shop_{floor_index}_{node_index}")
                     raise RuntimeError("ShopView service tiles not visible")
                 tap_viewport(adb, mapping, 257, 140)  # ShopView service 8
                 time.sleep(0.3)
             elif node_type == "rest":
                 raw = capture_raw(adb)
                 if not is_rest_screen(raw, mapping):
+                    capture_failure_png(adb, out_dir, f"unexpected_rest_{floor_index}_{node_index}")
                     raise RuntimeError("RestView background not visible")
                 tap_viewport(adb, mapping, 160, 82)  # RestView/Main/Heal
                 time.sleep(0.25)
@@ -1119,6 +1131,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             else:
                 raw = capture_raw(adb)
                 if not is_event_screen(raw, mapping):
+                    capture_failure_png(adb, out_dir, f"unexpected_event_{floor_index}_{node_index}")
                     raise RuntimeError("EventView screen not visible")
                 if event_index == 0:
                     tap_viewport(adb, mapping, 160, 96)  # 血秤：付货币恢复生命
@@ -1145,6 +1158,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     except (RuntimeError, OSError, subprocess.SubprocessError) as error:
         total_run_s = time.monotonic() - run_start_t
         failure = str(error)
+        capture_failure_png(adb, out_dir, "failure_screen")
         log(f"Gameplay gate: FAIL — {failure}")
     finally:
         collector.stop()

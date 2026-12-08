@@ -7,7 +7,6 @@
 from __future__ import annotations
 
 import hashlib
-import os
 import subprocess
 import sys
 import tempfile
@@ -18,23 +17,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import evidence_guard as guard  # noqa: E402
 
-_STRIPPED_ENV = {
-    "GIT_DIR",
-    "GIT_WORK_TREE",
-    "GIT_INDEX_FILE",
-    "GIT_COMMON_DIR",
-    "GIT_OBJECT_DIRECTORY",
-    "GIT_ALTERNATE_OBJECT_DIRECTORIES",
-    "GIT_PREFIX",
-}
-
-
-def git_env() -> dict[str, str]:
-    env = {key: value for key, value in os.environ.items() if key not in _STRIPPED_ENV}
-    env["PYTHONUTF8"] = "1"
-    env["PYTHONIOENCODING"] = "utf-8"
-    return env
-
 
 def run(command: list[str], cwd: Path | None = None):
     return subprocess.run(
@@ -44,7 +26,7 @@ def run(command: list[str], cwd: Path | None = None):
         text=True,
         encoding="utf-8",
         errors="replace",
-        env=git_env(),
+        env=guard.git_env(),
     )
 
 
@@ -223,6 +205,50 @@ class TestGateSummaryTests(unittest.TestCase):
             guard.evaluate_test_gate(native_exit=-1)
         with self.assertRaises(ValueError):
             guard.evaluate_test_gate(junit_failures=-1)
+
+
+class DispatchRecoveryTests(unittest.TestCase):
+    def test_classifies_all_four_dispatch_failure_categories(self):
+        self.assertEqual(
+            guard.classify_dispatch_error(2, "unknown model option")["category"],
+            "parameter_error",
+        )
+        self.assertEqual(
+            guard.classify_dispatch_error(1, "Error: Insufficient Balance")["category"],
+            "insufficient_balance",
+        )
+        self.assertEqual(
+            guard.classify_dispatch_error(1, '{"code":"selector_not_found"}')["category"],
+            "selector_not_found",
+        )
+        self.assertEqual(
+            guard.classify_dispatch_error(127, "无法启动 Orca")["category"],
+            "transport_failure",
+        )
+        self.assertEqual(
+            guard.classify_dispatch_error(1, "runtime_unavailable")["category"],
+            "transport_failure",
+        )
+
+    def test_validates_dispatch_record_fields_and_full_shas(self):
+        valid = {
+            "task_id": "task_1",
+            "dispatch_id": "ctx_1",
+            "workspace": "identity:wt2:local:123",
+            "model": "gpt-6.2-sol",
+            "effort": "medium",
+            "base_sha": "a" * 40,
+            "head_sha": "b" * 40,
+            "dirty_files": [],
+            "evidence_path": "reports/run-1/summary.txt",
+        }
+        self.assertEqual(guard.validate_dispatch_record(valid), [])
+        bad = dict(valid)
+        bad["base_sha"] = "short"
+        bad.pop("workspace")
+        errors = guard.validate_dispatch_record(bad)
+        self.assertTrue(any("workspace" in err for err in errors))
+        self.assertTrue(any("base_sha" in err for err in errors))
 
 
 if __name__ == "__main__":

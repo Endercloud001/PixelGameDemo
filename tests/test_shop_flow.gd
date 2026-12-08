@@ -2,7 +2,7 @@ extends GdUnitTestSuite
 
 ## 真实 run.tscn 的商店驻留交互接缝：购买、净化面板、刷新、离开、键鼠/触屏与触点隔离。
 
-const RUN_SCENE := "res://scenes/run/run.tscn"
+const RunSceneFixture = preload("res://tests/support/run_scene_fixture.gd")
 const BattleSettlement = preload("res://scripts/demo/battle_settlement.gd")
 ## 种子 1 第 1 层为 [combat, combat, shop, elite, ...]，进店前只需打两场战斗。
 const SEED := 1
@@ -11,7 +11,7 @@ var _run: RunController
 
 
 func before_test() -> void:
-	_run = scene_runner(RUN_SCENE).scene() as RunController
+	_run = scene_runner(auto_free(RunSceneFixture.instantiate())).scene() as RunController
 	_run.start_run(SEED)
 
 

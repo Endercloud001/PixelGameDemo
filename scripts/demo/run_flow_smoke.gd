@@ -2,13 +2,14 @@ extends Node
 
 ## 导出产物真实入口全流程烟测：在无源码目录的导出 EXE 中启动 res://scenes/run/run.tscn，
 ## 验证非法种子拦截、固定种子走完 3 层 24 节点（含普通/精英/商店/休息回血/事件/第 1-2 层重选壳/第 3 层通关）、
-## 统一结算 M 预览与分项计时，以及同种子重开货币归 99。
+## 验证结算 M 实际入账与分项计时，以及同种子重开货币归 99。
 
 const RUN_SCENE := preload("res://scenes/run/run.tscn")
 const BattleSettlement = preload("res://scripts/demo/battle_settlement.gd")
 const SEED := 42
 
 var _run: RunController
+var _save_root := ""
 
 
 func _ready() -> void:
@@ -28,6 +29,14 @@ func _fail(reason: String) -> void:
 func _wait_ticks(count: int) -> void:
 	for _i in count:
 		await get_tree().physics_frame
+
+
+func _exit_tree() -> void:
+	if _save_root.is_empty():
+		return
+	for file_name in DirAccess.get_files_at(_save_root):
+		DirAccess.remove_absolute(_save_root.path_join(file_name))
+	DirAccess.remove_absolute(_save_root)
 
 
 ## 离开驻留节点后必须回到地图、当前节点已结算，且下一节点已开放。
@@ -76,23 +85,37 @@ func _run_smoke() -> void:
 	if _run == null:
 		_fail("unable to instantiate res://scenes/run/run.tscn")
 		return
+	var temp := OS.get_environment("TEMP") if OS.get_name() == "Windows" else OS.get_environment("TMPDIR")
+	if temp.is_empty():
+		temp = OS.get_environment("TMP") if OS.get_name() == "Windows" else "/tmp"
+	if temp.is_empty():
+		_fail("temporary directory is unavailable")
+		return
+	_save_root = temp.replace("\\", "/").path_join("pixel-run-smoke-" + Crypto.new().generate_random_bytes(12).hex_encode())
+	_run.set_save_root(_save_root)
 	add_child(_run)
-	await get_tree().physics_frame
+	var title := _run.get_node("TitleView") as TitleView
+	var slots := _run.get_node("SaveSlotView") as SaveSlotView
+	if not title.visible:
+		_fail("startup did not show the title")
+		return
+	await _wait_ticks(SaveMenuView.INPUT_GRACE_TICKS + 1)
+	_click_control(title.get_node("Main/StartButton") as Control)
+	await _wait_ticks(SaveMenuView.INPUT_GRACE_TICKS + 1)
+	_click_control(slots.get_node("Main/Cards/Slot0/PrimaryButton") as Control)
+	await _wait_ticks(SaveMenuView.INPUT_GRACE_TICKS + 1)
 
-	var route_view := _run.get_node("RouteView") as RouteView
-	var seed_submit := route_view.get_node("SeedSubmit") as Control
-
-	# 1. 非法种子拦截：保持当前 seed=1 与状态不变。
-	route_view.set_seed_text("9999999999")
-	_click_control(seed_submit)
-	if _run.get_run_state().seed_value != 1:
-		_fail("invalid seed overwrote seed_value")
+	var input := slots.get_node("Dialog/SeedInput") as LineEdit
+	var confirm := slots.get_node("Dialog/ConfirmButton") as Control
+	input.text = "9999999999"
+	_click_control(confirm)
+	if _run.get_run_state() != null or DirAccess.dir_exists_absolute(_save_root):
+		_fail("invalid seed started a run or created a save")
 		return
 
-	# 2. 输入有效种子 42 开局。
-	route_view.set_seed_text(str(SEED))
-	_click_control(seed_submit)
-	if _run.get_run_state().seed_value != SEED:
+	input.text = str(SEED)
+	_click_control(confirm)
+	if _run.get_run_state() == null or _run.get_run_state().seed_value != SEED:
 		_fail("valid seed submission did not start seed %d" % SEED)
 		return
 	await _wait_ticks(3)
@@ -205,8 +228,17 @@ func _run_smoke() -> void:
 	if state.seen_event_ids.size() != 6:
 		_fail("expected six unique events during the 24-node run")
 		return
+	await get_tree().process_frame
 	var summary := _run.get_summary_text()
-	for expected in [RunController.VICTORY_TITLE, "M：%d" % state.meta_currency_preview(), "未写入存档", "阶段1占位基线/取证"]:
+	var earned := state.meta_currency_preview()
+	var balance := MetaSaveStore.new(_save_root).read()
+	if balance.status != SaveStore.Status.OK or balance.envelope["payload"]["meta_currency"] != earned:
+		_fail("settlement did not persist the amount earned")
+		return
+	if RunSaveCodec.store(_save_root, 0).read().status != SaveStore.Status.EMPTY:
+		_fail("settlement did not release slot 0")
+		return
+	for expected in [RunController.VICTORY_TITLE, "本局获得 M：%d" % earned, "累计 M：%d" % earned, "阶段1占位基线/取证"]:
 		if not summary.contains(expected):
 			_fail("summary missing '%s'" % expected)
 			return
@@ -232,13 +264,16 @@ func _run_smoke() -> void:
 		]
 	)
 
-	await _wait_ticks(RunController.RESTART_GRACE_TICKS)
-	if not _run.restart_same_seed():
+	await _wait_ticks(RunController.RESTART_GRACE_TICKS + 1)
+	_click_control(_run.get_node("Message/RestartSameSeedButton") as Control)
+	var restarted_save := RunSaveCodec.store(_save_root, 0).read()
+	if _run.is_awaiting_restart() or restarted_save.status != SaveStore.Status.OK:
 		_fail("restart_same_seed failed")
 		return
 	var reset_state := _run.get_run_state()
 	if (
 		reset_state.currency != EconomyRules.start_currency()
+		or reset_state.seed_value != SEED
 		or reset_state.health != EconomyRules.initial_health()
 		or not reset_state.selected_marks.is_empty()
 	):

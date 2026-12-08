@@ -1,4 +1,4 @@
-[gd_scene load_steps=9 format=3]
+[gd_scene load_steps=11 format=3]
 
 [ext_resource type="Script" path="res://scripts/run/run_controller.gd" id="1_run_controller"]
 [ext_resource type="PackedScene" path="res://scenes/ui/route_view.tscn" id="2_route_view"]
@@ -8,6 +8,8 @@
 [ext_resource type="PackedScene" path="res://scenes/ui/shop_view.tscn" id="6_shop_view"]
 [ext_resource type="PackedScene" path="res://scenes/ui/rest_view.tscn" id="7_rest_view"]
 [ext_resource type="PackedScene" path="res://scenes/ui/event_view.tscn" id="8_event_view"]
+[ext_resource type="Script" path="res://scripts/ui/title_view.gd" id="9_title_view"]
+[ext_resource type="Script" path="res://scripts/ui/save_slot_view.gd" id="10_save_slot_view"]
 
 [node name="Run" type="Control"]
 layout_mode = 3
@@ -18,6 +20,7 @@ mouse_filter = 2
 script = ExtResource("1_run_controller")
 
 [node name="RouteView" parent="." instance=ExtResource("2_route_view")]
+visible = false
 
 [node name="ContractView" parent="." instance=ExtResource("3_contract_view")]
 visible = false
@@ -38,6 +41,16 @@ visible = false
 visible = false
 
 [node name="RoomSlot" type="Node2D" parent="."]
+
+[node name="TitleView" type="CanvasLayer" parent="."]
+layer = 10
+visible = false
+script = ExtResource("9_title_view")
+
+[node name="SaveSlotView" type="CanvasLayer" parent="."]
+layer = 10
+visible = false
+script = ExtResource("10_save_slot_view")
 
 [node name="Message" type="CanvasLayer" parent="."]
 layer = 11
@@ -66,10 +79,10 @@ offset_left = 48.0
 offset_top = 142.0
 offset_right = 148.0
 offset_bottom = 164.0
-focus_neighbor_left = NodePath("../ChangeSeedButton")
-focus_neighbor_right = NodePath("../ChangeSeedButton")
-focus_next = NodePath("../ChangeSeedButton")
-focus_previous = NodePath("../ChangeSeedButton")
+focus_neighbor_left = NodePath("../ReturnTitleButton")
+focus_neighbor_right = NodePath("../ReturnTitleButton")
+focus_next = NodePath("../ReturnTitleButton")
+focus_previous = NodePath("../ReturnTitleButton")
 focus_mode = 2
 color = Color(0.1, 0.09, 0.13, 1)
 
@@ -89,7 +102,7 @@ text = "同种子重开"
 horizontal_alignment = 1
 vertical_alignment = 1
 
-[node name="ChangeSeedButton" type="ColorRect" parent="Message"]
+[node name="ReturnTitleButton" type="ColorRect" parent="Message"]
 visible = false
 offset_left = 172.0
 offset_top = 142.0
@@ -102,7 +115,7 @@ focus_previous = NodePath("../RestartSameSeedButton")
 focus_mode = 2
 color = Color(0.1, 0.09, 0.13, 1)
 
-[node name="Fill" type="ColorRect" parent="Message/ChangeSeedButton"]
+[node name="Fill" type="ColorRect" parent="Message/ReturnTitleButton"]
 offset_left = 1.0
 offset_top = 1.0
 offset_right = 99.0
@@ -110,10 +123,10 @@ offset_bottom = 21.0
 mouse_filter = 2
 color = Color(0.3, 0.42, 0.62, 1)
 
-[node name="Label" type="Label" parent="Message/ChangeSeedButton/Fill"]
+[node name="Label" type="Label" parent="Message/ReturnTitleButton/Fill"]
 offset_right = 98.0
 offset_bottom = 20.0
 mouse_filter = 2
-text = "返回改种子"
+text = "返回主界面"
 horizontal_alignment = 1
 vertical_alignment = 1

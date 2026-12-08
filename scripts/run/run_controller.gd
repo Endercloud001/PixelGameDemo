@@ -3,7 +3,7 @@ extends Control
 
 signal terminal_receipt_saved(save_record: Dictionary)
 
-## 一局流程：地图 → 战斗 → 契约 → 地图。败北或试玩结束后可同种子重开或返回改种子。
+## 一局流程：主界面 → 栏位选择 → 地图。结算后可同种子重开或返回主界面。
 ##
 ## 每场战斗都实例化新的房间；切换界面或房间时清掉旧触点与鼠标攻击按住，
 ## 菜单点击不会变成战斗里的攻击按下沿。
@@ -36,8 +36,6 @@ const SUMMARY_MARKS_TITLE := "累计印记："
 const SUMMARY_NO_MARKS := "无"
 const NORMAL_FRAME_COLOR := Color(0.1, 0.09, 0.13, 1)
 const FOCUS_FRAME_COLOR := Color(1.0, 0.95, 0.55, 1)
-
-@export var start_seed: int = 1
 
 var _catalog: Array = []
 var _route: Array = []
@@ -72,7 +70,11 @@ var _checkpoint_dirty := false
 var _lifecycle_write_attempted := false
 var _checkpoint_error: Error = OK
 var _resume_error := ""
+var _settlement: SettlementCoordinator
+var _settlement_text := ""
 
+@onready var _title_view: TitleView = $TitleView
+@onready var _slot_view: SaveSlotView = $SaveSlotView
 @onready var _route_view: RouteView = $RouteView
 @onready var _contract_view: ContractView = $ContractView
 @onready var _node_option_view: NodeOptionView = $NodeOptionView
@@ -86,7 +88,7 @@ var _resume_error := ""
 @onready var _message_background: ColorRect = $Message/Background
 @onready var _restart_same_seed_button: ColorRect = $Message/RestartSameSeedButton
 @onready var _restart_button_label: Label = $Message/RestartSameSeedButton/Fill/Label
-@onready var _change_seed_button: ColorRect = $Message/ChangeSeedButton
+@onready var _return_title_button: ColorRect = $Message/ReturnTitleButton
 
 
 func _ready() -> void:
@@ -99,7 +101,14 @@ func _ready() -> void:
 	EventCatalog.events()
 	_catalog = ContractDraft.load_catalog(ContractDraft.CATALOG_PATH)
 	_route_view.node_selected.connect(_on_node_selected)
-	_route_view.seed_submitted.connect(_on_seed_submitted)
+	_route_view.get_node("SeedInput").hide()
+	_route_view.get_node("SeedSubmit").hide()
+	_title_view.start_requested.connect(_show_slots)
+	_title_view.reset_confirmed.connect(_on_reset_meta_confirmed)
+	_slot_view.back_requested.connect(_show_title)
+	_slot_view.start_requested.connect(_on_new_slot_requested)
+	_slot_view.resume_requested.connect(_on_resume_slot_requested)
+	_slot_view.abandon_requested.connect(_on_abandon_slot_requested)
 	_contract_view.contract_chosen.connect(_on_contract_chosen)
 	_node_option_view.option_submitted.connect(_on_node_option_submitted)
 	_shop_view.purchase_requested.connect(_on_shop_purchase_requested)
@@ -115,14 +124,76 @@ func _ready() -> void:
 	_event_view.result_closed.connect(leave_event_result)
 	_weapon_reselect_view.continued.connect(_on_weapon_reselect_continued)
 	_restart_same_seed_button.gui_input.connect(_on_restart_same_seed_input)
-	_change_seed_button.gui_input.connect(_on_change_seed_input)
-	for button: ColorRect in [_restart_same_seed_button, _change_seed_button]:
+	_return_title_button.gui_input.connect(_on_return_title_input)
+	for button: ColorRect in [_restart_same_seed_button, _return_title_button]:
 		button.focus_entered.connect(_update_restart_button_focus_visual.bind(button))
 		button.focus_exited.connect(_update_restart_button_focus_visual.bind(button))
-	start_run(start_seed)
+	terminal_receipt_saved.connect(_on_terminal_receipt_saved)
+	_settlement = SettlementCoordinator.new(_save_root, {}, RunSaveCodec.validation_error)
+	_show_title()
 
 
-## Without a slot the existing scene entry point remains an in-memory run.
+func _show_title() -> void:
+	_settlement.reconcile()
+	_present_title()
+
+
+func _present_title(error_text: String = "") -> void:
+	_reset_run_views()
+	_run_state = null
+	_save_store = null
+	_slot_index = -1
+	_run_id = ""
+	_route = []
+	_title_view.show_title(_settlement.read_meta(), error_text)
+
+
+func _show_slots() -> void:
+	_title_view.hide()
+	_slot_view.show_slots(_settlement.reconcile())
+
+
+func _on_reset_meta_confirmed() -> void:
+	var error := _settlement.confirm_reset_meta()
+	_settlement.reconcile()
+	_present_title("" if error == OK else "重置失败，请重试")
+
+
+func _on_new_slot_requested(slot_index: int, seed_value: int) -> void:
+	var slots := _settlement.reconcile()
+	if slots[slot_index].status == SettlementCoordinator.SlotStatus.EMPTY:
+		var error := start_run(seed_value, slot_index)
+		if error == OK:
+			_route_view.arm_input_grace()
+			return
+		if _checkpoint_error != OK:
+			return
+	_slot_view.show_slots(_settlement.reconcile(), "该栏位暂不可用")
+
+
+func _on_resume_slot_requested(slot_index: int, run_id: String) -> void:
+	var slots := _settlement.reconcile()
+	var slot := slots[slot_index]
+	if slot.status == SettlementCoordinator.SlotStatus.RESUMABLE \
+			and slot.archive.envelope["payload"]["run_id"] == run_id \
+			and resume_run(slot_index, slot.archive.envelope) == OK:
+		return
+	_slot_view.show_slots(slots, "读取存档失败，请重试")
+
+
+func _on_abandon_slot_requested(slot_index: int, run_id: String) -> void:
+	var slots := _settlement.reconcile()
+	var slot := slots[slot_index]
+	var allowed := slot.status == SettlementCoordinator.SlotStatus.CORRUPT and run_id.is_empty()
+	if slot.status == SettlementCoordinator.SlotStatus.RESUMABLE:
+		allowed = slot.archive.envelope["payload"]["run_id"] == run_id
+	if allowed and _settlement.abandon_slot(slot_index) == OK:
+		_slot_view.show_slots(_settlement.reconcile())
+	else:
+		_slot_view.show_slots(_settlement.reconcile(), "清理失败，请重试")
+
+
+## An unbound run is available for gameplay fixtures.
 func start_run(seed_value: int, slot_index: int = -1) -> Error:
 	if _checkpoint_error != OK:
 		return _checkpoint_error
@@ -168,6 +239,9 @@ func _reset_run_views() -> void:
 	_lifecycle_write_attempted = false
 	_checkpoint_error = OK
 	_resume_error = ""
+	_settlement_text = ""
+	_title_view.hide()
+	_slot_view.hide()
 	_hide_run_views()
 	_message.visible = false
 	_set_restart_buttons_visible(false)
@@ -183,9 +257,11 @@ func _hide_run_views() -> void:
 	_weapon_reselect_view.visible = false
 
 
-## Inject before starting or resuming a bound slot.
+## Inject a separate archive directory before entering the scene.
 func set_save_root(path: String) -> void:
 	_save_root = path
+	if _settlement != null:
+		_settlement = SettlementCoordinator.new(_save_root, {}, RunSaveCodec.validation_error)
 
 
 ## A terminal receipt belongs to the settlement caller (ERR_BUSY).
@@ -595,29 +671,30 @@ func get_timing_stats() -> Dictionary:
 func restart_same_seed() -> bool:
 	if _checkpoint_error != OK or not _awaiting_restart or _restart_grace_ticks > 0:
 		return false
-	return start_run(_run_state.seed_value, _slot_index) == OK
+	if _slot_index >= 0:
+		var slot := _settlement.reconcile()[_slot_index]
+		_refresh_summary_balance()
+		if slot.status != SettlementCoordinator.SlotStatus.EMPTY:
+			_message_label.text += "\n该栏位暂不可用"
+			return false
+	var error := start_run(_run_state.seed_value, _slot_index)
+	if error != OK and _awaiting_restart:
+		_message_label.text = get_summary_text() + "\n该栏位暂不可用"
+	return error == OK
 
 
-func return_to_seed_input() -> bool:
+func return_to_title() -> bool:
 	if _checkpoint_error != OK or not _awaiting_restart or _restart_grace_ticks > 0:
 		return false
-	_awaiting_restart = false
-	_restart_grace_ticks = 0
-	_total_run_seconds = 0.0
-	_battle_seconds = 0.0
-	_non_battle_seconds = 0.0
-	_timing_frozen = _save_store != null
-	_message.visible = false
-	_set_restart_buttons_visible(false)
-	_discard_room()
-	_route_view.show_route(_route, _run_state.current_position(), PLAYABLE_TYPES, false)
+	_show_title()
 	return true
 
 
 func _physics_process(delta: float) -> void:
 	if _restart_grace_ticks > 0:
 		_restart_grace_ticks -= 1
-	if not _background_paused and not _timing_frozen and not _awaiting_restart and _checkpoint_error == OK:
+	if _run_state != null and not _background_paused and not _timing_frozen \
+			and not _awaiting_restart and _checkpoint_error == OK:
 		_total_run_seconds += delta
 		if _is_battle_tick_active():
 			_battle_seconds += delta
@@ -971,7 +1048,7 @@ func get_summary_text() -> String:
 			_run_state.effective_max_health(),
 			_run_state.currency,
 		],
-		"局外货币 M：%d（本局计算值/预览，未写入存档）" % _run_state.meta_currency_preview(),
+		"本局获得 M：%d" % _run_state.meta_currency_preview(),
 		"阶段1占位基线/取证 总 %.2fs | 战斗 %.2fs | 非战斗 %.2fs" % [
 			_total_run_seconds,
 			_battle_seconds,
@@ -979,12 +1056,35 @@ func get_summary_text() -> String:
 		],
 		marks_line,
 	]
+	if not _settlement_text.is_empty():
+		lines.insert(3, _settlement_text)
 	return "\n".join(lines)
 
 
 func _show_summary() -> void:
+	if _save_store != null:
+		_settlement_text = "待结算"
 	_present_summary()
 	_checkpoint(RunSaveCodec.TERMINAL_RECEIPT)
+
+
+func _on_terminal_receipt_saved(record: Dictionary) -> void:
+	var receipt: Dictionary = record["payload"]
+	_settlement.settle(receipt)
+	if receipt["run_id"] != _run_id or not _awaiting_restart:
+		return
+	_refresh_summary_balance()
+
+
+func _refresh_summary_balance() -> void:
+	var meta := _settlement.read_meta()
+	_settlement_text = "累计 M：--  收据已暂存，待结算"
+	if meta.status == SaveStore.Status.OK:
+		var payload: Dictionary = meta.envelope["payload"]
+		_settlement_text = "累计 M：%d" % payload["meta_currency"]
+		if payload["settled_run_ids_by_slot"][_slot_index] != _run_id:
+			_settlement_text += "  收据已暂存，待结算"
+	_message_label.text = get_summary_text()
 
 
 func _present_summary() -> void:
@@ -1008,13 +1108,13 @@ func _show_message(text: String, show_restart_buttons: bool = false) -> void:
 
 func _set_restart_buttons_visible(buttons_visible: bool) -> void:
 	_restart_same_seed_button.visible = buttons_visible
-	_change_seed_button.visible = buttons_visible
+	_return_title_button.visible = buttons_visible
 	if buttons_visible:
 		_restart_same_seed_button.grab_focus()
 		_update_restart_button_focus_visual(_restart_same_seed_button)
-		_update_restart_button_focus_visual(_change_seed_button)
+		_update_restart_button_focus_visual(_return_title_button)
 	else:
-		for button: ColorRect in [_restart_same_seed_button, _change_seed_button]:
+		for button: ColorRect in [_restart_same_seed_button, _return_title_button]:
 			if button.has_focus():
 				button.release_focus()
 			_update_restart_button_focus_visual(button)
@@ -1022,11 +1122,6 @@ func _set_restart_buttons_visible(buttons_visible: bool) -> void:
 
 func _update_restart_button_focus_visual(button: ColorRect) -> void:
 	button.color = FOCUS_FRAME_COLOR if button.has_focus() else NORMAL_FRAME_COLOR
-
-
-func _on_seed_submitted(seed_value: int) -> void:
-	if _slot_index < 0 or _timing_frozen:
-		start_run(seed_value, _slot_index)
 
 
 func _on_restart_same_seed_input(event: InputEvent) -> void:
@@ -1038,10 +1133,10 @@ func _on_restart_same_seed_input(event: InputEvent) -> void:
 			restart_same_seed()
 
 
-func _on_change_seed_input(event: InputEvent) -> void:
+func _on_return_title_input(event: InputEvent) -> void:
 	if _is_button_activate(event):
 		get_viewport().set_input_as_handled()
-		return_to_seed_input()
+		return_to_title()
 
 
 ## 停住房间推进，菜单期间的按键与触点不会进入玩家输入。

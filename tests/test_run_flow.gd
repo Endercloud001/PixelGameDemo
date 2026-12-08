@@ -2,23 +2,29 @@ extends GdUnitTestSuite
 
 ## 真实入口的流程集成测试：地图 → 战斗 → 契约 → 地图，房间不做替身。
 
-const RUN_SCENE := "res://scenes/run/run.tscn"
+const RunSceneFixture = preload("res://tests/support/run_scene_fixture.gd")
 const BattleSettlement = preload("res://scripts/demo/battle_settlement.gd")
 ## 第 1 层为「战斗、战斗、事件、商店……」，可连续走两场战斗再遇到事件。
 const SEED := 11
 const MAX_WAIT_TICKS := 240
 
 var _run: RunController
+var _save_root: String
 
 
 func before_test() -> void:
-	_run = scene_runner(RUN_SCENE).scene() as RunController
+	_save_root = RunSceneFixture.scratch_root()
+	_run = scene_runner(auto_free(RunSceneFixture.instantiate(_save_root))).scene() as RunController
 	_run.start_run(SEED)
 
 
 func after_test() -> void:
 	Input.action_release("attack_mouse")
 	_run = null
+	if DirAccess.dir_exists_absolute(_save_root):
+		for file_name in DirAccess.get_files_at(_save_root):
+			assert_int(DirAccess.remove_absolute(_save_root.path_join(file_name))).is_equal(OK)
+		assert_int(DirAccess.remove_absolute(_save_root)).is_equal(OK)
 
 
 func _route_view() -> RouteView:
@@ -458,7 +464,7 @@ func test_defeat_waits_for_explicit_button_then_restarts_with_the_same_seed() ->
 	assert_bool(_run.is_awaiting_contract()).is_false()
 
 	var restart_btn := _run.get_node("Message/RestartSameSeedButton") as Control
-	var change_btn := _run.get_node("Message/ChangeSeedButton") as Control
+	var change_btn := _run.get_node("Message/ReturnTitleButton") as Control
 	assert_bool(restart_btn.visible).is_true()
 	assert_bool(change_btn.visible).is_true()
 
@@ -587,46 +593,31 @@ func test_second_battle_ends_with_summary_merging_same_mark_id_and_restarts() ->
 	assert_int(reset_state.pity_offset_permille).is_equal(RunState.INITIAL_PITY_OFFSET_PERMILLE)
 
 
-func test_invalid_seed_submission_keeps_current_run_state_and_route_intact() -> void:
-	await _enter_and_win(0, 0)
-	assert_bool(_run.choose_contract(0)).is_true()
-	var state := _run.get_run_state()
-	var expected_snapshot := state.snapshot()
-	var expected_route := _run.get_route().duplicate(true)
-	var submit_btn := _route_view().get_node("SeedSubmit") as Control
-
-	for bad in ["", "-5", "2147483648"]:
-		_route_view().set_seed_text(bad)
-		_click_control(submit_btn)
-		assert_bool(_route_view().visible).is_true()
-		assert_str(_route_view().get_hint_text()).is_not_empty()
-		assert_dict(_run.get_run_state().snapshot()).is_equal(expected_snapshot)
-		assert_array(_run.get_route()).is_equal(expected_route)
-
-	_route_view().set_seed_text("42")
-	_click_control(submit_btn)
-	assert_int(_run.get_run_state().seed_value).is_equal(42)
-	assert_int(_run.get_run_state().currency).is_equal(RunState.INITIAL_CURRENCY)
-	assert_int(_run.get_run_state().floor_index).is_equal(-1)
-	assert_int(_run.get_run_state().node_index).is_equal(-1)
-	assert_array(_run.get_route()).is_equal(RouteGenerator.generate(42))
+func _start_slot_from_title(seed_value: int) -> void:
+	var title := _run.get_node("TitleView") as TitleView
+	var slots := _run.get_node("SaveSlotView") as SaveSlotView
+	assert_bool(title.visible).is_true()
+	await _ticks(SaveMenuView.INPUT_GRACE_TICKS + 1)
+	_click_control(title.get_node("Main/StartButton") as Control)
+	await _ticks(SaveMenuView.INPUT_GRACE_TICKS + 1)
+	_click_control(slots.get_node("Main/Cards/Slot0/PrimaryButton") as Control)
+	await _ticks(SaveMenuView.INPUT_GRACE_TICKS + 1)
+	(slots.get_node("Dialog/SeedInput") as LineEdit).text = str(seed_value)
+	_click_control(slots.get_node("Dialog/ConfirmButton") as Control)
 
 
-func test_return_to_seed_input_from_defeat_and_summary_allows_changing_seed() -> void:
+func test_return_to_title_from_summary_allows_starting_a_different_seed() -> void:
 	_run.start_run(1)
 	await _complete_full_run()
 	assert_bool(_run.is_awaiting_restart()).is_true()
 
 	await _ticks(RunController.RESTART_GRACE_TICKS)
-	var change_btn := _run.get_node("Message/ChangeSeedButton") as Control
-	_touch_control(change_btn)
+	_touch_control(_run.get_node("Message/ReturnTitleButton") as Control)
 	assert_bool(_run.is_awaiting_restart()).is_false()
 	assert_str(_run.get_message_text()).is_empty()
-	assert_bool(_route_view().visible).is_true()
-	assert_str(_route_view().get_seed_text()).is_equal("1")
+	assert_bool(_route_view().visible).is_false()
 
-	_route_view().set_seed_text("7")
-	_click_control(_route_view().get_node("SeedSubmit") as Control)
+	await _start_slot_from_title(7)
 	assert_int(_run.get_run_state().seed_value).is_equal(7)
 	assert_int(_run.get_run_state().currency).is_equal(RunState.INITIAL_CURRENCY)
 	assert_bool(_run.select_node(0, 0)).is_true()
@@ -646,7 +637,7 @@ func test_keyboard_focus_navigation_and_activation_on_defeat_and_summary() -> vo
 	assert_bool(await _wait_until(_run.is_awaiting_restart)).is_true()
 
 	var restart_btn := _run.get_node("Message/RestartSameSeedButton") as ColorRect
-	var change_btn := _run.get_node("Message/ChangeSeedButton") as ColorRect
+	var change_btn := _run.get_node("Message/ReturnTitleButton") as ColorRect
 	assert_bool(restart_btn.has_focus()).is_true()
 	assert_object(restart_btn.color).is_equal(RunController.FOCUS_FRAME_COLOR)
 	assert_object(change_btn.color).is_equal(RunController.NORMAL_FRAME_COLOR)
@@ -666,7 +657,7 @@ func test_keyboard_focus_navigation_and_activation_on_defeat_and_summary() -> vo
 	assert_bool(_run.is_awaiting_restart()).is_false()
 	_assert_initial_state(_run.get_run_state())
 
-	# 再次走到结算页，用 Tab 导航到「返回改种子」并用 Space 激活。
+	# 再次走到结算页，用 Tab 导航到「返回主界面」并用 Space 激活。
 	_run.start_run(1)
 	await _complete_full_run()
 	assert_bool(_run.is_awaiting_restart()).is_true()
@@ -681,10 +672,9 @@ func test_keyboard_focus_navigation_and_activation_on_defeat_and_summary() -> vo
 	_push_key(KEY_SPACE)
 	assert_bool(_run.is_awaiting_restart()).is_false()
 	assert_str(_run.get_message_text()).is_empty()
-	assert_bool(_route_view().visible).is_true()
+	assert_bool(_route_view().visible).is_false()
 
-	_route_view().set_seed_text("19")
-	_click_control(_route_view().get_node("SeedSubmit") as Control)
+	await _start_slot_from_title(19)
 	assert_int(_run.get_run_state().seed_value).is_equal(19)
 	assert_int(_run.get_run_state().currency).is_equal(RunState.INITIAL_CURRENCY)
 	assert_bool(_run.select_node(0, 0)).is_true()
@@ -782,7 +772,7 @@ func test_ui_labels_use_pixel_fonts_at_native_sizes() -> void:
 
 	_assert_label_font(_run.get_node("Message/Label") as Label, UiFont.FONT_10, UiFont.SIZE_NORMAL)
 	_assert_label_font(_run.get_node("Message/RestartSameSeedButton/Fill/Label") as Label, UiFont.FONT_10, UiFont.SIZE_NORMAL)
-	_assert_label_font(_run.get_node("Message/ChangeSeedButton/Fill/Label") as Label, UiFont.FONT_10, UiFont.SIZE_NORMAL)
+	_assert_label_font(_run.get_node("Message/ReturnTitleButton/Fill/Label") as Label, UiFont.FONT_10, UiFont.SIZE_NORMAL)
 
 
 func test_shop_node_buys_refreshes_and_only_leaves_on_explicit_leave() -> void:
@@ -1254,8 +1244,7 @@ func test_unified_victory_summary_shows_m_preview_and_frozen_split_timings() -> 
 	assert_str(summary).contains("生命：%d/%d" % [state.health, state.effective_max_health()])
 	assert_str(summary).contains("货币：%d" % state.currency)
 	assert_str(summary).contains("M：%d" % state.meta_currency_preview())
-	assert_str(summary).contains("本局计算值/预览")
-	assert_str(summary).contains("未写入存档")
+	assert_str(summary).contains("本局获得 M")
 	assert_str(summary).contains("阶段1占位基线/取证")
 
 	var frozen_timings := _run.get_timing_stats()
@@ -1299,8 +1288,7 @@ func test_defeat_after_shop_spend_shows_unified_summary_and_resets_timings_on_bo
 	assert_str(summary).contains("生命：0/%d" % RunState.INITIAL_HEALTH)
 	assert_str(summary).contains("货币：%d" % expected_balance)
 	assert_str(summary).contains("M：0")
-	assert_str(summary).contains("本局计算值/预览")
-	assert_str(summary).contains("未写入存档")
+	assert_str(summary).contains("本局获得 M")
 	assert_str(summary).contains("阶段1占位基线/取证")
 
 	var frozen_timings := _run.get_timing_stats()
@@ -1315,7 +1303,7 @@ func test_defeat_after_shop_spend_shows_unified_summary_and_resets_timings_on_bo
 	assert_float(float(restarted_timings["non_battle_seconds"])).is_equal(0.0)
 	_assert_initial_state(_run.get_run_state())
 
-	# 入口 2：返回改种子开启新局，计时与状态归零。
+	# 入口 2：返回主界面后选种开局，计时与状态归零。
 	assert_bool(_run.select_node(0, 0)).is_true()
 	room = _run.get_current_room()
 	room.parameters.edit("stop.heavy_ticks", 1)
@@ -1326,9 +1314,8 @@ func test_defeat_after_shop_spend_shows_unified_summary_and_resets_timings_on_bo
 	assert_bool(player.take_damage(player.get_health(), room.get_enemy().global_position)).is_true()
 	assert_bool(await _wait_until(_run.is_awaiting_restart)).is_true()
 	await _ticks(RunController.RESTART_GRACE_TICKS)
-	assert_bool(_run.return_to_seed_input()).is_true()
-	_route_view().set_seed_text("29")
-	_click_control(_route_view().get_node("SeedSubmit") as Control)
+	assert_bool(_run.return_to_title()).is_true()
+	await _start_slot_from_title(29)
 	var new_seed_timings := _run.get_timing_stats()
 	assert_float(float(new_seed_timings["total_seconds"])).is_equal(0.0)
 	assert_float(float(new_seed_timings["battle_seconds"])).is_equal(0.0)
@@ -1390,8 +1377,7 @@ func _walk_deterministic_24_node_run(damage_first_combat: bool) -> Dictionary:
 
 
 func test_same_seed_full_run_replays_route_variant_and_contracts_and_rest_heals_damaged() -> void:
-	_route_view().set_seed_text("42")
-	_click_control(_route_view().get_node("SeedSubmit") as Control)
+	assert_int(_run.start_run(42)).is_equal(OK)
 	assert_int(_run.get_run_state().seed_value).is_equal(42)
 
 	var first := await _walk_deterministic_24_node_run(true)

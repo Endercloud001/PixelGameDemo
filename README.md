@@ -41,7 +41,7 @@
 
 工具链版本：**Godot 4.3.stable**，**gdUnit4 4.3.1**（以 `addons/gdUnit4` 入库）。
 
-- 用 Godot 4.3 打开本目录下的 `project.godot`，按 **F5** 进入当前主流程（阶段 2 首层加深与三层 24 节点贯通）入口 `res://scenes/run/run.tscn`；单房间手感回归用 `res://scenes/rooms/room_01.tscn` 单独启动。桌面窗口默认 960×540（`project.godot` 的窗口尺寸覆盖，即逻辑视口的 3 倍），可自由缩放，像素按整数倍放大保持锐利。
+- 用 Godot 4.3 打开本目录下的 `project.godot`，按 **F5** 从 `res://scenes/run/run.tscn` 打开主界面。点击「开始游戏」查看 3 个存档栏位，选择空栏位输入种子开局，或选择已有存档续跑。单房间手感回归用 `res://scenes/rooms/room_01.tscn` 单独启动。桌面窗口默认 960×540（`project.godot` 的窗口尺寸覆盖，即逻辑视口的 3 倍），可自由缩放，像素按整数倍放大保持锐利。
 - 运行全部自动化测试（headless，不需要窗口）：
 
   ```powershell
@@ -85,7 +85,7 @@ powershell -ExecutionPolicy Bypass -File scripts/export_windows.ps1
 
 Godot 不在 PATH 时用 `-Godot <Godot 可执行文件路径>` 指定。
 
-双击 `PixelGameDemo.exe` 进入当前主流程入口 `res://scenes/run/run.tscn`（种子输入 → 三层 24 节点 → 胜败结算与重开）；原单房间仍可用 `godot --path . res://scenes/rooms/room_01.tscn` 单独启动。PCK 内嵌在 EXE 中，旁置 `BUILD_INFO.txt` 供试玩前核对完整 Git SHA、UTC 构建时间、Godot 版本和平台。按 F2 可查看包内记录与判定框。预设见 `export_presets.cfg`。`addons/`、`tests/`、`reports/`、`docs/` 不进入产物，运行时 GDScript 随包导出，`build/` 已被忽略。
+双击 `PixelGameDemo.exe` 进入当前主流程入口 `res://scenes/run/run.tscn`（主界面 → 栏位选种或续跑 → 三层 24 节点 → 终局入账与同种子重开）；原单房间仍可用 `godot --path . res://scenes/rooms/room_01.tscn` 单独启动。PCK 内嵌在 EXE 中，旁置 `BUILD_INFO.txt` 供试玩前核对完整 Git SHA、UTC 构建时间、Godot 版本和平台。按 F2 可查看包内记录与判定框。预设见 `export_presets.cfg`。`addons/`、`tests/`、`reports/`、`docs/` 不进入产物，运行时 GDScript 随包导出，`build/` 已被忽略。
 
 实测字节数不在本文写死：本地按 `scripts/export_windows.ps1` 的输出核对，CI 的 `scripts/smoke_windows_export.ps1` 按 [ADR-0002](docs/ADRs/0002-package-size-metrics.md) 断言 EXE 原始产物 `≤ 90 MB`（10⁶ 字节口径）。阶段 1 的基线字节、下载体积与门禁解释记录在 [`docs/archived/stage-1/`](docs/archived/stage-1/) 历史快照中；官方默认 export template 本身已占大部分体积，30 MB 级下载体积属模板裁剪后的 stretch，不是原始 EXE 的硬门禁。
 

@@ -6,22 +6,27 @@
 
 from __future__ import annotations
 
+import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 HOOKS_DIR = Path(__file__).resolve().parent
 CHECK = HOOKS_DIR / "check_archived_readonly.py"
 ROOT = HOOKS_DIR.parents[1]
+PRE_COMMIT = ROOT / ".githooks" / "pre-commit"
 SYNC = ROOT / "scripts" / "sync_issue_deps.py"
 DEFAULT_SOURCE = (
     ROOT / "docs" / "archived" / "vs1-vs2" / "vertical-slice-1.tickets.json"
 )
 
 ARCHIVED_FILE = "docs/archived/vs1-vs2/old.md"
+CHINESE_ARCHIVED_FILE = "docs/archived/中文目录/旧档.md"
 BIG_TEXT = "".join(f"line {i}\n" for i in range(40))
 
 
@@ -37,13 +42,22 @@ _STRIPPED_ENV_KEYS = {
 }
 
 
+def child_env(overrides: dict | None = None) -> dict:
+    """构造子进程环境：统一剥离会指向父仓库的 Git 变量。
+
+    这是本文件唯一的子进程环境构造入口，任何用例都不得自行拼装环境，否则
+    hook 触发时继承的 ``GIT_DIR`` 等变量会让临时仓库的 git 命令落到父仓库。
+    """
+    child = {k: v for k, v in os.environ.items() if k not in _STRIPPED_ENV_KEYS}
+    # 固定 UTF-8，避免中文输出在管道里按本地代码页解码失败；用例可覆盖。
+    child["PYTHONUTF8"] = "1"
+    child["PYTHONIOENCODING"] = "utf-8"
+    if overrides:
+        child.update(overrides)
+    return child
+
+
 def run(cmd: list[str], cwd: Path | None = None, env: dict | None = None):
-    child_env = {k: v for k, v in os.environ.items() if k not in _STRIPPED_ENV_KEYS}
-    # Windows 控制台默认用本地代码页；固定 UTF-8，避免中文输出在管道里解码失败。
-    child_env["PYTHONUTF8"] = "1"
-    child_env["PYTHONIOENCODING"] = "utf-8"
-    if env:
-        child_env.update(env)
     return subprocess.run(
         cmd,
         cwd=str(cwd) if cwd else None,
@@ -51,7 +65,7 @@ def run(cmd: list[str], cwd: Path | None = None, env: dict | None = None):
         text=True,
         encoding="utf-8",
         errors="replace",
-        env=child_env,
+        env=child_env(env),
     )
 
 
@@ -74,7 +88,9 @@ class ArchivedGuardCase(unittest.TestCase):
 
     def setUp(self) -> None:
         self._tmp = tempfile.TemporaryDirectory()
-        self.repo = Path(self._tmp.name)
+        self.root = Path(self._tmp.name)
+        self.repo = self.root / "repo"
+        self.repo.mkdir()
         git(self.repo, "init", "-q", "-b", "main")
         git(self.repo, "config", "user.name", "Archived Guard Test")
         git(self.repo, "config", "user.email", "archived-guard@example.com")
@@ -98,6 +114,7 @@ class ArchivedGuardCase(unittest.TestCase):
     def seed_base(self) -> None:
         write(self.repo / "README.md", "base\n")
         write(self.repo / ARCHIVED_FILE, BIG_TEXT)
+        write(self.repo / CHINESE_ARCHIVED_FILE, BIG_TEXT)
         self.commit("base")
 
     # 1. 新增归档文件放行
@@ -218,13 +235,7 @@ class ArchivedGuardCase(unittest.TestCase):
         git(self.repo, "checkout", "-q", "-b", "feature")
         write(self.repo / "README.md", "updated\n")
         self.commit("update readme")
-        child_env = {
-            k: v
-            for k, v in os.environ.items()
-            if k not in _STRIPPED_ENV_KEYS and k != "PYTHONUTF8"
-        }
-        child_env["PYTHONIOENCODING"] = "cp1252"
-        result = subprocess.run(
+        result = run(
             [
                 sys.executable,
                 "-B",
@@ -236,14 +247,104 @@ class ArchivedGuardCase(unittest.TestCase):
                 "--head",
                 "feature",
             ],
-            capture_output=True,
-            env=child_env,
+            env={"PYTHONIOENCODING": "cp1252", "PYTHONUTF8": "0"},
         )
+        self.assertEqual(0, result.returncode, result.stderr)
+
+    # 12. cp1252 控制台下中文路径与中文诊断完整输出
+    def test_cp1252_console_prints_chinese_path_and_diagnostic(self) -> None:
+        self.seed_base()
+        write(self.repo / CHINESE_ARCHIVED_FILE, BIG_TEXT + "改过\n")
+        git(self.repo, "add", "-A")
+        result = run(
+            [sys.executable, "-B", str(CHECK), "--repo", str(self.repo), "--staged"],
+            env={"PYTHONIOENCODING": "cp1252", "PYTHONUTF8": "0"},
+        )
+        self.assertEqual(1, result.returncode, result.stderr)
+        self.assertIn("中文目录", result.stderr)
+        self.assertIn("拦截", result.stderr)
+
+    # 13. 唯一环境入口剥离全部父仓库 Git 变量
+    def test_child_env_strips_inherited_git_variables(self) -> None:
+        probe = (
+            "import json, os, sys; "
+            "print(json.dumps({k: os.environ.get(k) for k in sys.argv[1:]}))"
+        )
+        poisoned = {key: str(self.repo / "poison") for key in _STRIPPED_ENV_KEYS}
+        with patch.dict(os.environ, poisoned):
+            result = run([sys.executable, "-c", probe, *sorted(_STRIPPED_ENV_KEYS)])
+        self.assertEqual(0, result.returncode, result.stderr)
         self.assertEqual(
-            0,
-            result.returncode,
-            result.stderr.decode("utf-8", errors="replace"),
+            {key: None for key in _STRIPPED_ENV_KEYS}, json.loads(result.stdout)
         )
+
+    # 14. 真实 linked worktree 提交 hook 不受父仓库环境影响
+    def test_linked_worktree_hook_keeps_parent_head_and_index_untouched(self) -> None:
+        self.seed_base()
+        linked = self.root / "linked"
+        git(self.repo, "worktree", "add", "-q", "-b", "linked", str(linked))
+        self.install_pre_commit(linked)
+        parent_head = git(self.repo, "rev-parse", "HEAD").stdout
+        parent_index = (self.repo / ".git" / "index").read_bytes()
+        # 模拟 git 触发 hook 时注入的仓库环境：linked 的 gitdir 与索引都在父仓库 .git 下。
+        hook_env = {
+            "GIT_DIR": self.rev_parse(linked, "--git-dir"),
+            "GIT_INDEX_FILE": self.rev_parse(linked, "--git-path", "index"),
+            "GIT_WORK_TREE": str(linked),
+            "GIT_COMMON_DIR": self.rev_parse(linked, "--git-common-dir"),
+            "GIT_PREFIX": "",
+        }
+
+        # 1. 正常提交放行，HEAD 与索引更新在 linked worktree 自身。
+        write(linked / "README.md", "linked change\n")
+        git(linked, "add", "-A")
+        allowed = run(
+            ["git", "-C", str(linked), "commit", "-q", "-m", "linked commit"],
+            env=hook_env,
+        )
+        self.assertEqual(0, allowed.returncode, allowed.stderr)
+        self.assertIn("[archived-readonly] 通过", allowed.stderr)
+        linked_head = git(linked, "rev-parse", "HEAD").stdout
+        self.assertNotEqual(parent_head, linked_head)
+        self.assertEqual("", git(linked, "diff", "--cached", "--name-status").stdout)
+
+        # 2. 修改归档文档被真实 hook 拦截，HEAD 不前进且改动保留在 linked 索引。
+        write(linked / ARCHIVED_FILE, BIG_TEXT + "改过\n")
+        git(linked, "add", "-A")
+        blocked = run(
+            ["git", "-C", str(linked), "commit", "-q", "-m", "bad"],
+            env=hook_env,
+        )
+        self.assertNotEqual(0, blocked.returncode, blocked.stdout)
+        self.assertIn("[archived-readonly] 拦截", blocked.stderr)
+        self.assertIn(ARCHIVED_FILE, blocked.stderr)
+        self.assertEqual(linked_head, git(linked, "rev-parse", "HEAD").stdout)
+        self.assertIn(
+            f"M\t{ARCHIVED_FILE}",
+            git(linked, "diff", "--cached", "--name-status").stdout,
+        )
+
+        # 3. 父仓库 HEAD 与索引丝毫未变。
+        self.assertEqual(parent_head, git(self.repo, "rev-parse", "HEAD").stdout)
+        self.assertEqual(parent_index, (self.repo / ".git" / "index").read_bytes())
+        self.assertEqual("", git(self.repo, "status", "--porcelain").stdout)
+
+    def rev_parse(self, worktree: Path, *args: str) -> str:
+        output = git(
+            worktree, "rev-parse", "--path-format=absolute", *args
+        ).stdout
+        return output.strip()
+
+    def install_pre_commit(self, worktree: Path) -> None:
+        """复制真实 pre-commit 与守卫脚本；不复制测试，避免 hook 递归运行本用例。"""
+        (worktree / ".githooks").mkdir()
+        hook = worktree / ".githooks" / "pre-commit"
+        shutil.copyfile(PRE_COMMIT, hook)
+        hook.chmod(0o755)
+        (worktree / "scripts" / "hooks").mkdir(parents=True)
+        shutil.copyfile(CHECK, worktree / "scripts" / "hooks" / CHECK.name)
+        (worktree / "scripts" / "tools").mkdir()
+        git(worktree, "config", "core.hooksPath", ".githooks")
 
 
 class SyncIssueDepsCase(unittest.TestCase):

@@ -129,7 +129,7 @@ func _build_card(row: int, slot_index: int, result: SettlementCoordinator.SlotRe
 		SlotStatus.CORRUPT:
 			details.text = "存档损坏"
 			_button(card, "PrimaryButton", Rect2(176, 8, 116, 22),
-				"清理该栏位", abandon_requested.emit.bind(slot_index, ""))
+				"清理该栏位", abandon_requested.emit.bind(slot_index, ""), SECONDARY_FILL)
 		SlotStatus.FUTURE_VERSION:
 			details.text = TitleView.FUTURE_TEXT
 		SlotStatus.IO_ERROR:

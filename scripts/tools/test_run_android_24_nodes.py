@@ -7,13 +7,14 @@
 from __future__ import annotations
 
 import json
+import queue
 import subprocess
 import sys
 import tempfile
 import unittest
 from datetime import datetime, timezone
 from pathlib import Path
-from unittest.mock import Mock, patch
+from unittest.mock import Mock, call, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -72,6 +73,87 @@ class SaveMenuEntryTests(unittest.TestCase):
             subject.start_run_from_title(adb, mapping)
         self.assertEqual([call.args[2:] for call in tap.call_args_list],
                          [(160.0, 89.5), (244.0, 85.0), (108.0, 120.0)])
+
+    def test_resume_requires_narrow_green_button_next_to_abandon(self):
+        mapping = subject.compute_viewport_mapping(960, 540)
+        resume = subject.FIRST_RESUME_FILL
+        empty = subject.EMPTY_SLOT_FILLS[0]
+
+        def fill_rect(rect, rgb):
+            left, top, right, bottom = map(int, rect)
+            return {
+                subject.viewport_to_pixel(x, y, mapping): rgb
+                for x in range(left, right)
+                for y in range(top, bottom)
+            }
+
+        # A wide green button also covers all six narrow sampling points.
+        wide = make_raw(960, 540, fill_rect(empty, GREEN))
+        self.assertIsNone(subject.find_save_menu_button(wide, mapping, (resume,)))
+        self.assertEqual(subject.find_save_menu_button(wide, mapping, (empty,)), (244, 44))
+
+        pixels = fill_rect(resume, GREEN)
+        pixels[subject.viewport_to_pixel(*subject.FIRST_SLOT_RIGHT_PROBE, mapping)] = subject.SLOT_ABANDON_RGB
+        narrow = make_raw(960, 540, pixels)
+        self.assertEqual(subject.find_save_menu_button(narrow, mapping, (resume,)), (212, 44))
+        self.assertIsNone(subject.find_save_menu_button(narrow, mapping, (empty,)))
+
+        cleanup = make_raw(960, 540, fill_rect(empty, subject.SLOT_ABANDON_RGB))
+        self.assertIsNone(subject.find_save_menu_button(cleanup, mapping, (resume, empty)))
+
+
+class ForceStopResumeTests(unittest.TestCase):
+    def test_cold_resume_orders_adb_title_resume_and_map_checks(self):
+        adb, mapping = Mock(), subject.compute_viewport_mapping(320, 180)
+        entry = subject.ROUTE[1]
+        with patch.object(subject, "tap_save_menu_button", return_value=True) as tap, \
+                patch.object(subject, "wait_for_map", return_value=True) as wait:
+            adb.attach_mock(tap, "tap_button")
+            adb.attach_mock(wait, "wait_for_map")
+            subject.force_stop_cold_resume(adb, mapping, "app.pkg", "app.pkg/App", entry)
+        self.assertEqual(adb.mock_calls, [
+            call.shell("am", "force-stop", "app.pkg"),
+            call.shell("am", "start", "-W", "-n", "app.pkg/App"),
+            call.tap_button(adb, mapping, (subject.TITLE_START_FILL,), timeout=25),
+            call.tap_button(adb, mapping, (subject.FIRST_RESUME_FILL,)),
+            call.wait_for_map(adb, mapping, entry, timeout=10),
+        ])
+
+    def test_second_force_stop_follows_first_battle_entry_and_both_use_same_node(self):
+        adb, mapping = Mock(), subject.compute_viewport_mapping(320, 180)
+        entry = subject.ROUTE[1]
+        record = subject.force_stop_record(True)
+        messages = queue.Queue()
+        messages.put("stale battle state from killed process")
+        order = Mock()
+        with patch.object(subject, "force_stop_cold_resume", order.resume), \
+                patch.object(subject, "enter_battle", order.enter):
+            subject.verify_force_stop_resume(adb, mapping, "app.pkg", "app.pkg/App", entry, record, messages)
+        self.assertTrue(messages.empty())
+        self.assertEqual(order.mock_calls, [
+            call.resume(adb, mapping, "app.pkg", "app.pkg/App", entry),
+            call.enter(adb, mapping, entry),
+            call.resume(adb, mapping, "app.pkg", "app.pkg/App", entry),
+            call.enter(adb, mapping, entry),
+        ])
+        self.assertEqual(record["completed_steps"], ["non_combat_checkpoint", "battle_rollback"])
+        self.assertEqual(record["active_step"], "complete_reentered_battle")
+        self.assertFalse(record["passed"])
+
+    def test_evidence_gate_requires_both_force_stops_and_battle_completion(self):
+        self.assertFalse(subject.build_parser().parse_args([]).verify_force_stop_resume)
+        self.assertTrue(subject.build_parser().parse_args(["--verify-force-stop-resume"]).verify_force_stop_resume)
+        disabled = subject.force_stop_record(False)
+        self.assertIsNone(disabled["passed"])
+        self.assertEqual(disabled["method"], "adb shell am force-stop")
+        record = subject.force_stop_record(True)
+        self.assertEqual(record["checkpoint"], {"floor_index": 0, "node_index": 1})
+        evidence = make_evidence(schema_version=4, force_stop_resume=record)
+        self.assertIn("force_stop_resume 尚未通过", subject.validate_evidence_report(evidence))
+        record.update(passed=True, completed_steps=["non_combat_checkpoint"])
+        self.assertIn("force_stop_resume 的强杀方式、检查点或步骤不一致", subject.validate_evidence_report(evidence))
+        record["completed_steps"].append("battle_rollback")
+        self.assertEqual(subject.validate_evidence_report(evidence), [])
 
 
 class WmSizeTests(unittest.TestCase):

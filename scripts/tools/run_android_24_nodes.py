@@ -22,7 +22,7 @@
 `surfaceflinger_fps` 或只有 `refresh_ns` 的记录不会回填成实测 FPS。
 
 用法：
-    python scripts/tools/run_android_24_nodes.py --connect 127.0.0.1:7555
+    python scripts/tools/run_android_24_nodes.py --connect 127.0.0.1:7555 --verify-force-stop-resume
     python scripts/tools/run_android_24_nodes.py --serial <序列号> --seed 1
     python scripts/tools/run_android_24_nodes.py --help
 """
@@ -101,7 +101,12 @@ RESTART_MIN_HIT_RATIO = 2.0 / 3.0
 # 取 TitleView / SaveSlotView 的绿色按钮填充区。宽取样可区分空栏位和已有档的窄读档按钮。
 TITLE_START_FILL = (95.0, 78.0, 225.0, 101.0)
 EMPTY_SLOT_FILLS = tuple((187.0, 34.0 + 41 * row, 301.0, 54.0 + 41 * row) for row in range(3))
+FIRST_RESUME_FILL = (187.0, 34.0, 237.0, 54.0)
+FIRST_SLOT_RIGHT_PROBE = (288.0, 39.0)
+SLOT_ABANDON_RGB = (77, 107, 158)
 SEED_CONFIRM_FILL = (64.0, 109.0, 152.0, 131.0)
+FORCE_STOP_STEPS = ("non_combat_checkpoint", "battle_rollback")
+FORCE_STOP_ROUTE_INDEX = 1
 
 # 场景原生色块。生命数值 HUD 会随剩余生命与锁血状态改变。
 ROOM_FLOOR_RGB = (85, 93, 111)
@@ -259,6 +264,25 @@ def is_restart_screen(raw: bytes, mapping: ViewportMapping) -> bool:
     return hits >= max(1, math.ceil(len(points) * RESTART_MIN_HIT_RATIO))
 
 
+def find_save_menu_button(
+    raw: bytes,
+    mapping: ViewportMapping,
+    fills: Iterable[tuple[float, float, float, float]],
+) -> tuple[float, float] | None:
+    for rect in fills:
+        points = restart_fill_sample_points(rect)
+        if restart_fill_hit_count(raw, mapping, points, tolerance=(10, 10, 10)) < 5:
+            continue
+        # A wide green button also covers the narrow button's entire sampling rectangle.
+        if rect == FIRST_RESUME_FILL and not at_color(
+            raw, mapping, *FIRST_SLOT_RIGHT_PROBE, SLOT_ABANDON_RGB, tolerance=10,
+        ):
+            continue
+        left, top, right, bottom = rect
+        return (left + right) / 2, (top + bottom) / 2
+    return None
+
+
 def tap_save_menu_button(
     adb: AdbClient,
     mapping: ViewportMapping,
@@ -267,14 +291,12 @@ def tap_save_menu_button(
 ) -> bool:
     deadline = time.monotonic() + timeout
     while True:
-        raw = capture_raw(adb)
-        for left, top, right, bottom in fills:
-            points = restart_fill_sample_points((left, top, right, bottom))
-            if restart_fill_hit_count(raw, mapping, points, tolerance=(10, 10, 10)) >= 5:
-                # The menu arms an eight-tick input grace each time it becomes visible.
-                time.sleep(0.25)
-                tap_viewport(adb, mapping, (left + right) / 2, (top + bottom) / 2)
-                return True
+        button = find_save_menu_button(capture_raw(adb), mapping, fills)
+        if button is not None:
+            # The menu arms an eight-tick input grace each time it becomes visible.
+            time.sleep(0.25)
+            tap_viewport(adb, mapping, *button)
+            return True
         if time.monotonic() >= deadline:
             return False
         time.sleep(0.25)
@@ -288,6 +310,59 @@ def start_run_from_title(adb: AdbClient, mapping: ViewportMapping) -> None:
     ):
         if not tap_save_menu_button(adb, mapping, fills):
             raise RuntimeError(f"Could not find {description}")
+
+
+def force_stop_cold_resume(
+    adb: AdbClient, mapping: ViewportMapping, package: str, component: str, entry: dict,
+) -> None:
+    adb.shell("am", "force-stop", package)
+    adb.shell("am", "start", "-W", "-n", component)
+    if not tap_save_menu_button(adb, mapping, (TITLE_START_FILL,), timeout=25):
+        raise RuntimeError("Cold start did not show Start Game on the title screen")
+    if not tap_save_menu_button(adb, mapping, (FIRST_RESUME_FILL,)):
+        raise RuntimeError("Cold start did not show a resumable save in the first row")
+    if not wait_for_map(adb, mapping, entry, timeout=10):
+        raise RuntimeError("Read Save did not return to the map with the expected next node")
+
+
+def enter_battle(adb: AdbClient, mapping: ViewportMapping, entry: dict) -> None:
+    floor, node = entry["floor_index"], entry["node_index"]
+    tap_viewport(adb, mapping, *node_tap_viewport(floor, node))
+    deadline = time.monotonic() + 5
+    while not is_battle_screen(capture_raw(adb), mapping):
+        if time.monotonic() >= deadline:
+            raise RuntimeError(f"Battle did not start at ({floor}, {node})")
+        time.sleep(0.25)
+
+
+def verify_force_stop_resume(
+    adb: AdbClient, mapping: ViewportMapping, package: str, component: str,
+    entry: dict, record: dict, messages: queue.Queue,
+) -> None:
+    """Both cold boots must restore the same map checkpoint before we fight the node."""
+    for step in FORCE_STOP_STEPS:
+        record["active_step"] = step
+        force_stop_cold_resume(adb, mapping, package, component, entry)
+        # Drop battle state left by the killed process before the next room emits any.
+        while True:
+            try:
+                messages.get_nowait()
+            except queue.Empty:
+                break
+        enter_battle(adb, mapping, entry)
+        record["completed_steps"].append(step)
+    record["active_step"] = "complete_reentered_battle"
+
+
+def force_stop_record(enabled: bool) -> dict:
+    return {
+        "enabled": enabled,
+        "method": "adb shell am force-stop",
+        "checkpoint": {key: ROUTE[FORCE_STOP_ROUTE_INDEX][key] for key in ("floor_index", "node_index")},
+        "completed_steps": [],
+        "active_step": None,
+        "passed": None if not enabled else False,
+    }
 
 
 def is_battle_screen(raw: bytes, mapping: ViewportMapping) -> bool:
@@ -528,6 +603,28 @@ def validate_evidence_report(evidence: dict, *, require_complete_seconds: bool =
     gate = evidence.get("gate")
     if not isinstance(gate, dict) or not isinstance(gate.get("passed"), bool):
         problems.append("缺少 gate.passed 门禁结论")
+    # Earlier reports remain valid for historical comparisons.
+    if "force_stop_resume" in evidence or evidence.get("schema_version") == 4:
+        resume = evidence.get("force_stop_resume")
+        if not isinstance(resume, dict) or type(resume.get("enabled")) is not bool:
+            problems.append("缺少 force_stop_resume 记录")
+        else:
+            expected = force_stop_record(resume["enabled"])
+            steps = resume.get("completed_steps")
+            if (
+                resume.get("method") != expected["method"]
+                or resume.get("checkpoint") != expected["checkpoint"]
+                or not isinstance(steps, list)
+                or steps != list(FORCE_STOP_STEPS[:len(steps)])
+                or (
+                    resume["enabled"] and type(resume.get("passed")) is not bool
+                    or not resume["enabled"] and (steps or resume.get("passed") is not None)
+                )
+                or (resume.get("passed") is True and steps != list(FORCE_STOP_STEPS))
+            ):
+                problems.append("force_stop_resume 的强杀方式、检查点或步骤不一致")
+            if isinstance(gate, dict) and gate.get("passed") and resume["enabled"] and resume.get("passed") is not True:
+                problems.append("force_stop_resume 尚未通过")
     battles = evidence.get("battles")
     if not isinstance(battles, list) or not battles:
         problems.append("battles 为空，无法汇总实测 FPS")
@@ -806,6 +903,7 @@ class PerfCollector:
         self.package = package
         self.stop_event = threading.Event()
         self.frames_ns: set[int] = set()
+        self.layer_latest_ns: int | None = None
         self.refresh_ns = 0
         self.pss_samples: list[tuple[float, int]] = []
         self.lock = threading.Lock()
@@ -820,15 +918,20 @@ class PerfCollector:
 
     def snapshot_latest_ns(self) -> int | None:
         with self.lock:
-            return max(self.frames_ns) if self.frames_ns else None
+            return self.layer_latest_ns
+
+    def rebind_layer(self, layer: str) -> None:
+        with self.lock:
+            self.layer = layer
+            self.layer_latest_ns = None
 
     def _loop(self) -> None:
         last_pss = 0.0
         while not self.stop_event.is_set():
             try:
-                output = self.adb.shell(
-                    "dumpsys", "SurfaceFlinger", "--latency", f"'{self.layer}'"
-                )
+                with self.lock:
+                    layer = self.layer
+                output = self.adb.shell("dumpsys", "SurfaceFlinger", "--latency", f"'{layer}'")
                 lines = [line.strip() for line in output.splitlines() if line.strip()]
                 if lines:
                     refresh_ns = int(lines[0])
@@ -843,6 +946,8 @@ class PerfCollector:
                         if refresh_ns > 0:
                             self.refresh_ns = refresh_ns
                         self.frames_ns.update(new_frames)
+                        if layer == self.layer and new_frames:
+                            self.layer_latest_ns = max(new_frames)
             except Exception as error:  # 掉线或瞬时命令失败不终止采样
                 print(f"SF poll error: {error}")
 
@@ -862,7 +967,7 @@ class PerfCollector:
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description=(
-            "PixelGameDemo 阶段 2：真机 / MuMu 模拟器 24 节点贯通与性能取证。"
+            "PixelGameDemo：真机 / MuMu 模拟器 24 节点贯通与性能取证。"
             "默认写入 reports/android-<UTC 时间戳>/。"
         ),
         epilog=(
@@ -896,6 +1001,10 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--gameplay-only", action="store_true",
         help="只判定设备上的玩法流程，保留采样且不应用 FPS/PSS 门槛。",
+    )
+    parser.add_argument(
+        "--verify-force-stop-resume", action="store_true",
+        help="在首层第二节点验证地图和战中强杀冷启读档，使用空栏开始测试。",
     )
     parser.add_argument(
         "--emulator-keyboard", action="store_true",
@@ -1186,6 +1295,7 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     total_run_s = 0.0
     failure = None
+    force_stop_resume = force_stop_record(args.verify_force_stop_resume)
     try:
         start_run_from_title(adb, mapping)
         run_start_t = time.monotonic()
@@ -1199,15 +1309,21 @@ def main(argv: Sequence[str] | None = None) -> int:
                 raise RuntimeError(f"Map did not unlock ({floor_index}, {node_index})")
             vx, vy = node_tap_viewport(floor_index, node_index)
             log(f"Entering ({floor_index}, {node_index}) [{node_type}]...")
-            tap_viewport(adb, mapping, vx, vy)
-            time.sleep(0.45)
-
+            verify_resume_here = args.verify_force_stop_resume and index == FORCE_STOP_ROUTE_INDEX
             if node_type in ("combat", "elite", "boss"):
+                if verify_resume_here:
+                    log("Verifying adb force-stop on the map and in battle")
+                    verify_force_stop_resume(
+                        adb, mapping, args.package, component, entry, force_stop_resume, messages,
+                    )
+                    resumed_layer = find_blast_layer(adb, component)
+                    if not resumed_layer:
+                        raise RuntimeError("Could not find SurfaceFlinger BLAST layer after cold resume")
+                    collector.rebind_layer(resumed_layer)
+                else:
+                    enter_battle(adb, mapping, entry)
                 battle_wall_start = time.monotonic()
                 sf_start = collector.snapshot_latest_ns()
-                if not is_battle_screen(capture_raw(adb), mapping):
-                    capture_png(adb, out_dir / f"battle_not_started_{floor_index}_{node_index}.png")
-                    raise RuntimeError(f"Battle did not start at ({floor_index}, {node_index})")
                 try:
                     attempts = fight(
                         adb, mapping, 70 if node_type == "boss" else 45,
@@ -1240,6 +1356,11 @@ def main(argv: Sequence[str] | None = None) -> int:
                 if node_type in ("combat", "elite"):
                     tap_viewport(adb, mapping, 56, 96)  # Contract Card 0
                     time.sleep(0.35)
+                    if verify_resume_here:
+                        if not wait_for_map(adb, mapping, ROUTE[index + 1], timeout=10):
+                            raise RuntimeError("Reentered battle did not settle and unlock the following node")
+                        force_stop_resume.update(active_step=None, passed=True)
+                        log("Both force-stop cold resumes and battle completion passed")
                 elif node_type == "boss" and floor_index < 2:
                     tap_viewport(adb, mapping, 160, 128)  # WeaponReselectView Continue
                     time.sleep(0.35)
@@ -1249,7 +1370,11 @@ def main(argv: Sequence[str] | None = None) -> int:
                     summary_log = adb.shell("logcat", "-d", "-s", "godot:*")
                     if not is_restart_screen(raw, mapping) or "RUN_SUMMARY seed=1 completed=true" not in summary_log:
                         raise RuntimeError("Did not reach victory summary screen after Floor 3 Boss")
-            elif node_type == "shop":
+                continue
+
+            tap_viewport(adb, mapping, vx, vy)
+            time.sleep(0.45)
+            if node_type == "shop":
                 raw = capture_raw(adb)
                 if not is_shop_screen(raw, mapping):
                     capture_failure_png(adb, out_dir, f"unexpected_shop_{floor_index}_{node_index}")
@@ -1336,6 +1461,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     gate_checks: list[str] = []
     if failure is not None:
         gate_checks.append(f"gameplay_error: {failure}")
+    if args.verify_force_stop_resume and not force_stop_resume["passed"]:
+        gate_checks.append("force_stop_resume 未完成")
     if len(battles_report) != 12:
         gate_checks.append(f"battles={len(battles_report)}，预期 12")
     if not args.gameplay_only and min(all_complete_seconds, default=0) < 45:
@@ -1347,8 +1474,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     gate_checks.extend(sampling_errors)
     passed = not gate_checks
     evidence = {
-        # 3：新增 gate 结论、采样源分列与空值不回填契约。
-        "schema_version": 3,
+        "schema_version": 4,
         "generated_at_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "script": "scripts/tools/run_android_24_nodes.py",
         "device": args.device_label or serial or "default adb device",
@@ -1384,6 +1510,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             else None
         ),
         "battles": battles_report,
+        "force_stop_resume": force_stop_resume,
         "gameplay_error": failure,
         "log_errors": log_errors,
         "log_warnings": log_warnings,

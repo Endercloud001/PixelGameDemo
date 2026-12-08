@@ -179,7 +179,8 @@ func test_plant_telegraphs_for_the_windup_then_fires_one_slow_projectile() -> vo
 	_arm_wave([Enemy.KIND_PLANT], [500.0])
 	var plant := _room.get_enemy()
 	assert_str(plant.get_kind()).is_equal(Enemy.KIND_PLANT)
-	_player.position = Vector2(200.0, GROUND_Y)
+	# 拉开距离，避免首发弹道命中玩家后触发顿帧。
+	_player.position = Vector2(60.0, GROUND_Y)
 	_drive([])
 
 	var saw_windup := false
@@ -202,6 +203,14 @@ func test_plant_telegraphs_for_the_windup_then_fires_one_slow_projectile() -> vo
 	assert_float(projectile.velocity.x).is_less(0.0)
 	assert_float(absf(projectile.velocity.x)).is_less_equal(Enemy.PLANT_PROJECTILE_SPEED + 0.01)
 	assert_int(projectile.damage).is_equal(Enemy.PLANT_PROJECTILE_DAMAGE)
+
+	# 首射后先走完 180 个冷却 tick，再于下一 tick 开始蓄力。
+	var ticks_since_first_shot := 0
+	while ticks_since_first_shot < 181 and not plant.is_telegraphing():
+		await _advance(1)
+		ticks_since_first_shot += 1
+	assert_int(ticks_since_first_shot).is_equal(181)
+	assert_str(plant.get_behavior_state()).is_equal(Enemy.BEHAVIOR_WINDUP)
 
 
 func test_projectile_pool_has_a_hard_cap_of_eight_and_recovers_on_exit() -> void:

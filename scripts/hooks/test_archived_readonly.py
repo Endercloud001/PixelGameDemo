@@ -336,7 +336,7 @@ class ArchivedGuardCase(unittest.TestCase):
         return output.strip()
 
     def install_pre_commit(self, worktree: Path) -> None:
-        """复制真实 pre-commit 与守卫脚本；不复制测试，避免 hook 递归运行本用例。"""
+        """复制真实 pre-commit 与守卫脚本，并放入最小桩单测避免 Python 3.12+ 空发现退出码 5 与递归。"""
         (worktree / ".githooks").mkdir()
         hook = worktree / ".githooks" / "pre-commit"
         shutil.copyfile(PRE_COMMIT, hook)
@@ -344,6 +344,14 @@ class ArchivedGuardCase(unittest.TestCase):
         (worktree / "scripts" / "hooks").mkdir(parents=True)
         shutil.copyfile(CHECK, worktree / "scripts" / "hooks" / CHECK.name)
         (worktree / "scripts" / "tools").mkdir()
+        stub = (
+            "import unittest\n\n"
+            "class StubCase(unittest.TestCase):\n"
+            "    def test_ok(self) -> None:\n"
+            "        self.assertTrue(True)\n"
+        )
+        write(worktree / "scripts" / "hooks" / "test_stub.py", stub)
+        write(worktree / "scripts" / "tools" / "test_stub.py", stub)
         git(worktree, "config", "core.hooksPath", ".githooks")
 
 

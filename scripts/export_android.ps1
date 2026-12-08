@@ -10,7 +10,7 @@ $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $false
 $projectRoot = Split-Path -Parent $PSScriptRoot
 $godotPath = (Get-Command -Name $Godot -CommandType Application | Select-Object -First 1).Path
-$version = & $godotPath --version
+$version = (& $godotPath --version | Out-String).Trim()
 if ($LASTEXITCODE -ne 0 -or "$version" -notmatch '^4\.3\.stable(?:\.|$)') {
     throw "Android export requires Godot 4.3.stable. Found '$version'."
 }

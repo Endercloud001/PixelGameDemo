@@ -157,6 +157,11 @@ static func _validate_cross_ids(supplements: Array, benedictions: Array) -> Arra
 	return errors
 
 
+static func validate_slot_item(item: Dictionary, is_supplement: bool) -> bool:
+	var effects := SUPPLEMENT_EFFECTS if is_supplement else BENEDICTION_EFFECTS
+	return _validate_item(item, "shop_state.slots", 0, effects, is_supplement).is_empty()
+
+
 static func _validate_item(
 	entry: Variant,
 	table: String,

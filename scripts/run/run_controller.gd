@@ -1,6 +1,8 @@
 class_name RunController
 extends Control
 
+signal terminal_receipt_saved(save_record: Dictionary)
+
 ## 一局流程：地图 → 战斗 → 契约 → 地图。败北或试玩结束后可同种子重开或返回改种子。
 ##
 ## 每场战斗都实例化新的房间；切换界面或房间时清掉旧触点与鼠标攻击按住，
@@ -58,6 +60,18 @@ var _total_run_seconds: float = 0.0
 var _battle_seconds: float = 0.0
 var _non_battle_seconds: float = 0.0
 var _timing_frozen := false
+var _background_paused := false
+var _advancing_node := false
+var _save_root := "user://"
+var _save_store: SaveStore
+var _slot_index := -1
+var _run_id := ""
+var _resume_phase := RunSaveCodec.MAP
+var _revision := 0
+var _checkpoint_dirty := false
+var _lifecycle_write_attempted := false
+var _checkpoint_error: Error = OK
+var _resume_error := ""
 
 @onready var _route_view: RouteView = $RouteView
 @onready var _contract_view: ContractView = $ContractView
@@ -69,7 +83,9 @@ var _timing_frozen := false
 @onready var _room_slot: Node2D = $RoomSlot
 @onready var _message: CanvasLayer = $Message
 @onready var _message_label: Label = $Message/Label
+@onready var _message_background: ColorRect = $Message/Background
 @onready var _restart_same_seed_button: ColorRect = $Message/RestartSameSeedButton
+@onready var _restart_button_label: Label = $Message/RestartSameSeedButton/Fill/Label
 @onready var _change_seed_button: ColorRect = $Message/ChangeSeedButton
 
 
@@ -106,10 +122,35 @@ func _ready() -> void:
 	start_run(start_seed)
 
 
-func start_run(seed_value: int) -> void:
-	_discard_room()
-	_route = RouteGenerator.generate(seed_value)
+## Without a slot the existing scene entry point remains an in-memory run.
+func start_run(seed_value: int, slot_index: int = -1) -> Error:
+	if _checkpoint_error != OK:
+		return _checkpoint_error
+	if slot_index < -1 or slot_index > 2:
+		return ERR_INVALID_PARAMETER
+	if slot_index >= 0 and (seed_value < 0 or seed_value > RouteView.MAX_SEED):
+		return ERR_INVALID_PARAMETER
+	var store := RunSaveCodec.store(_save_root, slot_index) if slot_index >= 0 else null
+	var previous: SaveStore.ReadResult = store.read() if store != null else null
+	var error := _start_slot_error(previous)
+	if error != OK and previous.status != SaveStore.Status.IO_ERROR:
+		return error
+	_reset_run_views()
+	_slot_index = slot_index
+	_save_store = store
+	_revision = _start_slot_revision(previous) if error == OK else -1
+	_run_id = Crypto.new().generate_random_bytes(16).hex_encode()
 	_run_state = RunState.new(seed_value)
+	_route = _run_state.get_route()
+	_route_view.set_seed_text(str(seed_value))
+	_resume_phase = RunSaveCodec.MAP
+	_show_map()
+	_checkpoint(RunSaveCodec.MAP)
+	return _checkpoint_error
+
+
+func _reset_run_views() -> void:
+	_discard_room()
 	_offered = []
 	_awaiting_contract = false
 	_awaiting_node_option = false
@@ -123,16 +164,160 @@ func start_run(seed_value: int) -> void:
 	_battle_seconds = 0.0
 	_non_battle_seconds = 0.0
 	_timing_frozen = false
+	_checkpoint_dirty = false
+	_lifecycle_write_attempted = false
+	_checkpoint_error = OK
+	_resume_error = ""
+	_hide_run_views()
+	_message.visible = false
+	_set_restart_buttons_visible(false)
+
+
+func _hide_run_views() -> void:
+	_route_view.visible = false
 	_contract_view.visible = false
 	_node_option_view.visible = false
 	_shop_view.visible = false
 	_rest_view.visible = false
 	_event_view.visible = false
 	_weapon_reselect_view.visible = false
-	_message.visible = false
-	_set_restart_buttons_visible(false)
-	_route_view.set_seed_text(str(seed_value))
-	_show_map()
+
+
+## Inject before starting or resuming a bound slot.
+func set_save_root(path: String) -> void:
+	_save_root = path
+
+
+## A terminal receipt belongs to the settlement caller (ERR_BUSY).
+## On any failure the running scene remains intact.
+func resume_run(slot_index: int, save_record: Dictionary) -> Error:
+	if _checkpoint_error != OK:
+		return _checkpoint_error
+	var decoded := RunSaveCodec.decode(save_record, slot_index)
+	if decoded["error"] != OK:
+		_resume_error = decoded["field"]
+		return decoded["error"]
+	var payload: Dictionary = decoded["payload"]
+	_reset_run_views()
+	_slot_index = slot_index
+	_save_store = RunSaveCodec.store(_save_root, slot_index)
+	_revision = decoded["revision"]
+	_run_id = payload["run_id"]
+	_resume_phase = payload["resume_phase"]
+	_run_state = decoded["state"]
+	_route = _run_state.get_route()
+	_offered = payload["offered_contracts"]
+	var timing: Dictionary = payload["timing"]
+	_total_run_seconds = timing["total_seconds"]
+	_battle_seconds = timing["battle_seconds"]
+	_non_battle_seconds = timing["non_battle_seconds"]
+	_route_view.set_seed_text(str(_run_state.seed_value))
+	_show_checkpoint()
+	return OK
+
+
+func _show_checkpoint() -> void:
+	match _resume_phase:
+		RunSaveCodec.MAP:
+			_present_map(true)
+		RunSaveCodec.CONTRACT_DRAFT:
+			_awaiting_contract = true
+			_contract_view.show_contracts(_offered)
+		RunSaveCodec.SHOP, RunSaveCodec.REST, RunSaveCodec.EVENT_CHOICE, \
+				RunSaveCodec.EVENT_LETHAL_CONFIRM, RunSaveCodec.EVENT_RESULT:
+			_show_node_option(_run_state.current_node_type())
+		RunSaveCodec.WEAPON_RESELECT:
+			_awaiting_weapon_reselect = true
+			_weapon_reselect_view.show_reselect(_run_state)
+		RunSaveCodec.TERMINAL_RECEIPT:
+			_present_summary()
+
+
+func get_resume_error() -> String:
+	return _resume_error
+
+
+func get_checkpoint_error() -> Error:
+	return _checkpoint_error
+
+
+func retry_checkpoint() -> Error:
+	if _checkpoint_error == OK:
+		return OK
+	return _flush_checkpoint()
+
+
+func _checkpoint(phase: String) -> void:
+	_resume_phase = phase
+	if _save_store == null:
+		return
+	_checkpoint_dirty = true
+	_lifecycle_write_attempted = false
+	_flush_checkpoint()
+
+
+func _flush_checkpoint() -> Error:
+	var error := _write_checkpoint()
+	var was_blocked := _checkpoint_error != OK
+	_checkpoint_error = error
+	if error != OK:
+		_hide_run_views()
+		_show_message("保存失败（%d）" % error)
+		_message_background.mouse_filter = Control.MOUSE_FILTER_STOP
+		_restart_button_label.text = "重试"
+		_restart_same_seed_button.show()
+		_restart_same_seed_button.grab_focus()
+	elif was_blocked:
+		_message_background.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_restart_button_label.text = "同种子重开"
+		_message.hide()
+		_set_restart_buttons_visible(false)
+		_show_checkpoint()
+	return error
+
+
+func _write_checkpoint() -> Error:
+	# Retry the initial read if the archive was inaccessible when the run was created.
+	if _revision < 0:
+		var previous := _save_store.read()
+		var read_error := _start_slot_error(previous)
+		if read_error != OK:
+			return read_error
+		_revision = _start_slot_revision(previous)
+	var terminal := _resume_phase == RunSaveCodec.TERMINAL_RECEIPT
+	var record := RunSaveCodec.encode(
+		_slot_index, _run_id, _resume_phase, _revision + 1,
+		_run_state, _offered, get_timing_stats(), get_summary_text() if terminal else "",
+	)
+	var error := _save_store.write(record)
+	if error == OK:
+		_revision += 1
+		_checkpoint_dirty = false
+		if terminal:
+			terminal_receipt_saved.emit.call_deferred(record)
+	return error
+
+
+static func _start_slot_error(previous: SaveStore.ReadResult) -> Error:
+	if previous == null:
+		return OK
+	match previous.status:
+		SaveStore.Status.OK:
+			if previous.envelope["payload"]["resume_phase"] == RunSaveCodec.TERMINAL_RECEIPT:
+				return ERR_BUSY
+		SaveStore.Status.IO_ERROR:
+			return previous.error
+		SaveStore.Status.FUTURE_VERSION:
+			return ERR_UNAVAILABLE
+		SaveStore.Status.CORRUPT:
+			return ERR_FILE_CORRUPT
+	return OK
+
+
+static func _start_slot_revision(previous: SaveStore.ReadResult) -> int:
+	if previous != null and previous.status == SaveStore.Status.OK:
+		return previous.envelope["revision"]
+	return 0
 
 
 ## 首层普通战斗按 `hash("seed:battle:floor:node")` 确定性生成 1–2 怪组合；
@@ -172,6 +357,8 @@ static func _kind_list(kinds: Array) -> Array[String]:
 
 ## 只放行地图相邻规则允许、且本轮可进入的节点。
 func select_node(floor_index: int, node_index: int) -> bool:
+	if _checkpoint_error != OK:
+		return false
 	var entry := RouteGenerator.node_at(_route, floor_index, node_index)
 	if entry.is_empty() or not PLAYABLE_TYPES.has(entry.get("type")):
 		return false
@@ -182,7 +369,7 @@ func select_node(floor_index: int, node_index: int) -> bool:
 
 
 func choose_contract(index: int) -> bool:
-	if not _awaiting_contract:
+	if _checkpoint_error != OK or not _awaiting_contract:
 		return false
 	return _contract_view.choose(index) and not _awaiting_contract
 
@@ -232,38 +419,41 @@ func get_event_view() -> EventView:
 
 
 func submit_event_choice(index: int) -> bool:
-	if not _awaiting_event:
+	if _checkpoint_error != OK or not _awaiting_event:
 		return false
 	match _run_state.submit_event_choice(index):
 		RunState.EventChoiceStatus.CONFIRM_LETHAL:
 			_event_view.show_lethal_confirmation(index)
+			_checkpoint(RunSaveCodec.EVENT_LETHAL_CONFIRM)
 		RunState.EventChoiceStatus.SETTLED:
 			var choice: Dictionary = _run_state.event_choices()[index]
 			if choice["is_free"] and not _run_state.event_result_has_effects():
 				_finish_event()
 			else:
 				_event_view.show_result()
+				_checkpoint(RunSaveCodec.EVENT_RESULT)
 		_:
 			return false
 	return true
 
 
 func cancel_event_lethal() -> bool:
-	if not _awaiting_event or not _run_state.cancel_event_lethal():
+	if _checkpoint_error != OK or not _awaiting_event or not _run_state.cancel_event_lethal():
 		return false
 	_event_view.show_choices()
+	_checkpoint(RunSaveCodec.EVENT_CHOICE)
 	return true
 
 
 func confirm_event_lethal() -> bool:
-	if not _awaiting_event or not _run_state.confirm_event_lethal():
+	if _checkpoint_error != OK or not _awaiting_event or not _run_state.confirm_event_lethal():
 		return false
 	_finish_event()
 	return true
 
 
 func leave_event_result() -> bool:
-	if not _awaiting_event or not _run_state.has_event_result():
+	if _checkpoint_error != OK or not _awaiting_event or not _run_state.has_event_result():
 		return false
 	_finish_event()
 	return true
@@ -285,7 +475,7 @@ func is_awaiting_weapon_reselect() -> bool:
 
 
 func continue_weapon_reselect() -> bool:
-	if not _awaiting_weapon_reselect:
+	if _checkpoint_error != OK or not _awaiting_weapon_reselect:
 		return false
 	return _weapon_reselect_view.submit_continue() and not _awaiting_weapon_reselect
 
@@ -315,20 +505,22 @@ func submit_node_option_leave() -> bool:
 
 
 func submit_rest_heal() -> bool:
-	return _awaiting_rest and _finish_rest_submission(_run_state.commit_rest_heal())
+	return _checkpoint_error == OK and _awaiting_rest and _finish_rest_submission(_run_state.commit_rest_heal())
 
 
 func submit_rest_enhance(mark_index: int) -> bool:
-	return _awaiting_rest and _finish_rest_submission(_run_state.commit_rest_enhance(mark_index))
+	return _checkpoint_error == OK and _awaiting_rest and _finish_rest_submission(_run_state.commit_rest_enhance(mark_index))
 
 
 func submit_rest_leave() -> bool:
-	return _awaiting_rest and _finish_rest_submission(_run_state.commit_node_leave())
+	return _checkpoint_error == OK and _awaiting_rest and _finish_rest_submission(_run_state.commit_node_leave())
 
 
 func _finish_rest_submission(accepted: bool) -> bool:
 	if _run_state.is_node_option_pending():
 		_rest_view.refresh_view()
+		if accepted:
+			_checkpoint(RunSaveCodec.REST)
 	else:
 		_awaiting_rest = false
 		_awaiting_node_option = false
@@ -356,18 +548,19 @@ func submit_shop_refresh() -> bool:
 
 ## 商店操作共用前置校验、失败解锁与成功回灌；离开需要额外收尾，单独处理。
 func _submit_shop_action(action: Callable) -> bool:
-	if not _awaiting_shop:
+	if _checkpoint_error != OK or not _awaiting_shop:
 		return false
 	if not action.call():
 		_shop_view.unlock()
 		return false
 	_shop_view.refresh_view()
+	_checkpoint(RunSaveCodec.SHOP)
 	return true
 
 
 ## 主动离开商店并结算节点。只有这一步会解除 RunState 选项阶段锁。
 func submit_shop_leave() -> bool:
-	if not _awaiting_shop:
+	if _checkpoint_error != OK or not _awaiting_shop:
 		return false
 	if not _run_state.commit_node_leave():
 		_shop_view.unlock()
@@ -380,7 +573,7 @@ func submit_shop_leave() -> bool:
 
 
 func get_offered_contracts() -> Array:
-	return _offered.duplicate()
+	return _offered.duplicate(true)
 
 
 func is_awaiting_restart() -> bool:
@@ -400,21 +593,20 @@ func get_timing_stats() -> Dictionary:
 
 
 func restart_same_seed() -> bool:
-	if not _awaiting_restart or _restart_grace_ticks > 0:
+	if _checkpoint_error != OK or not _awaiting_restart or _restart_grace_ticks > 0:
 		return false
-	start_run(_run_state.seed_value)
-	return true
+	return start_run(_run_state.seed_value, _slot_index) == OK
 
 
 func return_to_seed_input() -> bool:
-	if not _awaiting_restart or _restart_grace_ticks > 0:
+	if _checkpoint_error != OK or not _awaiting_restart or _restart_grace_ticks > 0:
 		return false
 	_awaiting_restart = false
 	_restart_grace_ticks = 0
 	_total_run_seconds = 0.0
 	_battle_seconds = 0.0
 	_non_battle_seconds = 0.0
-	_timing_frozen = false
+	_timing_frozen = _save_store != null
 	_message.visible = false
 	_set_restart_buttons_visible(false)
 	_discard_room()
@@ -425,12 +617,35 @@ func return_to_seed_input() -> bool:
 func _physics_process(delta: float) -> void:
 	if _restart_grace_ticks > 0:
 		_restart_grace_ticks -= 1
-	if not _timing_frozen and not _awaiting_restart:
+	if not _background_paused and not _timing_frozen and not _awaiting_restart and _checkpoint_error == OK:
 		_total_run_seconds += delta
 		if _is_battle_tick_active():
 			_battle_seconds += delta
 		else:
 			_non_battle_seconds += delta
+			if _save_store != null:
+				_checkpoint_dirty = true
+
+
+func _notification(what: int) -> void:
+	match what:
+		NOTIFICATION_APPLICATION_PAUSED:
+			_background_paused = true
+			_save_on_lifecycle_event()
+		NOTIFICATION_APPLICATION_RESUMED:
+			_background_paused = false
+			_lifecycle_write_attempted = false
+		NOTIFICATION_WM_CLOSE_REQUEST:
+			_save_on_lifecycle_event()
+
+
+func _save_on_lifecycle_event() -> void:
+	if _save_store == null or not _checkpoint_dirty or _lifecycle_write_attempted:
+		return
+	if _advancing_node or _run_state.is_battle_in_progress():
+		return
+	_lifecycle_write_attempted = true
+	_flush_checkpoint()
 
 
 func _is_battle_tick_active() -> bool:
@@ -443,8 +658,13 @@ func _is_battle_tick_active() -> bool:
 
 
 func _on_node_selected(floor_index: int, node_index: int) -> void:
+	if _checkpoint_error != OK or _advancing_node:
+		return
 	var type: String = RouteGenerator.node_at(_route, floor_index, node_index).get("type", "")
-	if not PLAYABLE_TYPES.has(type) or not _run_state.advance_to(floor_index, node_index, type):
+	_advancing_node = true
+	var accepted := PLAYABLE_TYPES.has(type) and _run_state.advance_to(floor_index, node_index, type)
+	if not accepted:
+		_advancing_node = false
 		if (
 			not _run_state.is_battle_in_progress()
 			and not _awaiting_contract
@@ -459,12 +679,24 @@ func _on_node_selected(floor_index: int, node_index: int) -> void:
 		_enter_battle(type)
 	else:
 		_enter_node_option(type)
+	_advancing_node = false
 
 
 func _enter_node_option(node_type: String) -> void:
 	if not _run_state.begin_node_option():
 		_show_map()
 		return
+	_show_node_option(node_type)
+	match node_type:
+		RouteGenerator.TYPE_SHOP:
+			_checkpoint(RunSaveCodec.SHOP)
+		RouteGenerator.TYPE_REST:
+			_checkpoint(RunSaveCodec.REST)
+		RouteGenerator.TYPE_EVENT:
+			_checkpoint(RunSaveCodec.EVENT_CHOICE)
+
+
+func _show_node_option(node_type: String) -> void:
 	_awaiting_node_option = true
 	_awaiting_shop = false
 	_awaiting_rest = false
@@ -509,7 +741,7 @@ func _on_shop_leave_requested() -> void:
 
 
 func _on_node_option_submitted(action: String) -> void:
-	if not _awaiting_node_option:
+	if _checkpoint_error != OK or not _awaiting_node_option:
 		return
 	if _awaiting_shop:
 		# 旧 NodeOptionView 接口若被外部误用于商店，仍走驻留商店的真实结算。
@@ -635,6 +867,7 @@ func _on_battle_won() -> void:
 	if _run_state.is_weapon_reselect_pending():
 		_awaiting_weapon_reselect = true
 		_weapon_reselect_view.show_reselect(_run_state)
+		_checkpoint(RunSaveCodec.WEAPON_RESELECT)
 		return
 	if _run_state.is_run_completed():
 		_discard_room()
@@ -647,10 +880,11 @@ func _on_battle_won() -> void:
 	_run_state.apply_pity_update(ContractDraft.next_offset(_run_state.pity_offset_permille, _offered))
 	_awaiting_contract = true
 	_contract_view.show_contracts(_offered)
+	_checkpoint(RunSaveCodec.CONTRACT_DRAFT)
 
 
 func _on_contract_chosen(contract_id: String) -> void:
-	if not _awaiting_contract:
+	if _checkpoint_error != OK or not _awaiting_contract:
 		return
 	for contract: Dictionary in _offered:
 		if contract.get("id") != contract_id:
@@ -666,7 +900,7 @@ func _on_contract_chosen(contract_id: String) -> void:
 
 
 func _on_weapon_reselect_continued() -> void:
-	if not _awaiting_weapon_reselect:
+	if _checkpoint_error != OK or not _awaiting_weapon_reselect:
 		return
 	if not _run_state.commit_weapon_reselect():
 		_weapon_reselect_view.unlock()
@@ -690,11 +924,18 @@ func _on_battle_lost() -> void:
 
 
 func _show_map(arm_grace: bool = false) -> void:
+	if _is_slice_end():
+		_show_summary()
+		return
+	_present_map(arm_grace)
+	if arm_grace:
+		_checkpoint(RunSaveCodec.MAP)
+
+
+func _present_map(arm_grace: bool = false) -> void:
 	_route_view.show_route(_route, _run_state.current_position(), PLAYABLE_TYPES)
 	if arm_grace:
 		_route_view.arm_input_grace()
-	if _is_slice_end():
-		_show_summary()
 
 
 ## 下一个可走节点本轮不可玩（或已无节点）时，本轮试玩到此结束。
@@ -742,6 +983,11 @@ func get_summary_text() -> String:
 
 
 func _show_summary() -> void:
+	_present_summary()
+	_checkpoint(RunSaveCodec.TERMINAL_RECEIPT)
+
+
+func _present_summary() -> void:
 	_timing_frozen = true
 	_clear_room_input()
 	_route_view.visible = false
@@ -779,13 +1025,17 @@ func _update_restart_button_focus_visual(button: ColorRect) -> void:
 
 
 func _on_seed_submitted(seed_value: int) -> void:
-	start_run(seed_value)
+	if _slot_index < 0 or _timing_frozen:
+		start_run(seed_value, _slot_index)
 
 
 func _on_restart_same_seed_input(event: InputEvent) -> void:
 	if _is_button_activate(event):
 		get_viewport().set_input_as_handled()
-		restart_same_seed()
+		if _checkpoint_error != OK:
+			retry_checkpoint()
+		else:
+			restart_same_seed()
 
 
 func _on_change_seed_input(event: InputEvent) -> void:

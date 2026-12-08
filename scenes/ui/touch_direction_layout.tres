@@ -4,7 +4,7 @@
 
 [resource]
 script = ExtResource("1_layout")
-move_left_button = Rect2(10, 129, 36, 36)
-jump_button = Rect2(49, 129, 36, 36)
-move_right_button = Rect2(88, 129, 36, 36)
-attack_button = Rect2(273, 109, 36, 36)
+move_left_button = Rect2(20, 258, 72, 72)
+jump_button = Rect2(98, 258, 72, 72)
+move_right_button = Rect2(176, 258, 72, 72)
+attack_button = Rect2(546, 218, 72, 72)

@@ -14,8 +14,8 @@
 [node name="Run" type="Control"]
 layout_mode = 3
 anchors_preset = 0
-offset_right = 320.0
-offset_bottom = 180.0
+offset_right = 640.0
+offset_bottom = 360.0
 mouse_filter = 2
 script = ExtResource("1_run_controller")
 
@@ -57,16 +57,16 @@ layer = 11
 visible = false
 
 [node name="Background" type="ColorRect" parent="Message"]
-offset_right = 320.0
-offset_bottom = 180.0
+offset_right = 640.0
+offset_bottom = 360.0
 mouse_filter = 2
 color = Color(0.07, 0.06, 0.09, 1)
 
 [node name="Label" type="Label" parent="Message"]
-offset_left = 8.0
-offset_top = 4.0
-offset_right = 312.0
-offset_bottom = 138.0
+offset_left = 16.0
+offset_top = 8.0
+offset_right = 624.0
+offset_bottom = 276.0
 mouse_filter = 2
 horizontal_alignment = 1
 vertical_alignment = 1
@@ -75,10 +75,10 @@ clip_text = true
 
 [node name="RestartSameSeedButton" type="ColorRect" parent="Message"]
 visible = false
-offset_left = 48.0
-offset_top = 142.0
-offset_right = 148.0
-offset_bottom = 164.0
+offset_left = 96.0
+offset_top = 284.0
+offset_right = 296.0
+offset_bottom = 328.0
 focus_neighbor_left = NodePath("../ReturnTitleButton")
 focus_neighbor_right = NodePath("../ReturnTitleButton")
 focus_next = NodePath("../ReturnTitleButton")
@@ -87,16 +87,16 @@ focus_mode = 2
 color = Color(0.1, 0.09, 0.13, 1)
 
 [node name="Fill" type="ColorRect" parent="Message/RestartSameSeedButton"]
-offset_left = 1.0
-offset_top = 1.0
-offset_right = 99.0
-offset_bottom = 21.0
+offset_left = 2.0
+offset_top = 2.0
+offset_right = 198.0
+offset_bottom = 42.0
 mouse_filter = 2
 color = Color(0.24, 0.48, 0.34, 1)
 
 [node name="Label" type="Label" parent="Message/RestartSameSeedButton/Fill"]
-offset_right = 98.0
-offset_bottom = 20.0
+offset_right = 196.0
+offset_bottom = 40.0
 mouse_filter = 2
 text = "同种子重开"
 horizontal_alignment = 1
@@ -104,10 +104,10 @@ vertical_alignment = 1
 
 [node name="ReturnTitleButton" type="ColorRect" parent="Message"]
 visible = false
-offset_left = 172.0
-offset_top = 142.0
-offset_right = 272.0
-offset_bottom = 164.0
+offset_left = 344.0
+offset_top = 284.0
+offset_right = 544.0
+offset_bottom = 328.0
 focus_neighbor_left = NodePath("../RestartSameSeedButton")
 focus_neighbor_right = NodePath("../RestartSameSeedButton")
 focus_next = NodePath("../RestartSameSeedButton")
@@ -116,16 +116,16 @@ focus_mode = 2
 color = Color(0.1, 0.09, 0.13, 1)
 
 [node name="Fill" type="ColorRect" parent="Message/ReturnTitleButton"]
-offset_left = 1.0
-offset_top = 1.0
-offset_right = 99.0
-offset_bottom = 21.0
+offset_left = 2.0
+offset_top = 2.0
+offset_right = 198.0
+offset_bottom = 42.0
 mouse_filter = 2
 color = Color(0.3, 0.42, 0.62, 1)
 
 [node name="Label" type="Label" parent="Message/ReturnTitleButton/Fill"]
-offset_right = 98.0
-offset_bottom = 20.0
+offset_right = 196.0
+offset_bottom = 40.0
 mouse_filter = 2
 text = "返回主界面"
 horizontal_alignment = 1

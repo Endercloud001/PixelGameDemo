@@ -1,7 +1,7 @@
 class_name ShopView
 extends CanvasLayer
 
-## 320×180 的商店驻留界面：状态栏 + 2×3 货架 + 净化/刷新/离开 + 负印自选面板。
+## 640×360 的商店驻留界面：状态栏 + 2×3 货架 + 净化/刷新/离开 + 负印自选面板。
 ##
 ## 购买、净化、刷新后只发出一次请求，由 RunController 调用 RunState 结算并回灌
 ## refresh_view()；只有「离开」才真正结束商店节点。所有可点区域都拦截鼠标与触点，
@@ -14,16 +14,16 @@ signal leave_requested
 
 const SLOT_COUNT := 6
 const SLOT_COLUMNS := 3
-const SLOT_SIZE := Vector2(100, 50)
-const SLOT_ORIGIN := Vector2(4, 26)
-const SLOT_STEP := Vector2(104, 52)
-const SERVICE_SIZE := Vector2(98, 20)
-const SERVICE_Y := 130.0
-const SERVICE_STEP_X := 102.0
+const SLOT_SIZE := Vector2(200, 100)
+const SLOT_ORIGIN := Vector2(8, 52)
+const SLOT_STEP := Vector2(208, 104)
+const SERVICE_SIZE := Vector2(196, 40)
+const SERVICE_Y := 260.0
+const SERVICE_STEP_X := 204.0
 const SERVICE_PURIFY := 6
 const SERVICE_REFRESH := 7
 const SERVICE_LEAVE := 8
-const BORDER := 1.0
+const BORDER := 2.0
 const FILL_COLOR := Color(0.12, 0.11, 0.16)
 const CONTRACT_COLOR := Color(0.85, 0.68, 0.25)
 const SUPPLEMENT_COLOR := Color(0.32, 0.66, 0.42)
@@ -65,6 +65,8 @@ var _locked := false
 
 func _ready() -> void:
 	UiFont.apply_tree(self)
+	UiFont.apply_emphasis($Title)
+	UiFont.apply_emphasis($PurifyPanel/Title)
 	for index in SLOT_COUNT:
 		_slots.append(_build_slot(index))
 		_slot_base_colors.append(CONTRACT_COLOR)
@@ -200,9 +202,9 @@ func _build_slot(index: int) -> ColorRect:
 	fill.color = FILL_COLOR
 	fill.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	card.add_child(fill)
-	fill.add_child(_make_label("Name", 1.0, 11.0, fill.size.x))
-	fill.add_child(_make_label("Detail", 12.0, 25.0, fill.size.x))
-	fill.add_child(_make_label("State", 37.0, 11.0, fill.size.x))
+	fill.add_child(_make_label("Name", 3.0, 19.0, fill.size.x))
+	fill.add_child(_make_label("Detail", 24.0, 54.0, fill.size.x))
+	fill.add_child(_make_label("State", 78.0, 18.0, fill.size.x))
 	_shelf.add_child(card)
 	return card
 
@@ -210,7 +212,7 @@ func _build_slot(index: int) -> ColorRect:
 func _build_service(service: int) -> ColorRect:
 	return _build_button(
 		"Service%d" % service,
-		Vector2(4.0 + (service - SERVICE_PURIFY) * SERVICE_STEP_X, SERVICE_Y),
+		Vector2(8.0 + (service - SERVICE_PURIFY) * SERVICE_STEP_X, SERVICE_Y),
 		SERVICE_SIZE,
 		"",
 		_on_service_input.bind(service),
@@ -220,14 +222,14 @@ func _build_service(service: int) -> ColorRect:
 
 func _build_cancel_button() -> ColorRect:
 	return _build_button(
-		"CancelButton", Vector2(120, 136), Vector2(80, 20), CANCEL_TEXT,
+		"CancelButton", Vector2(240, 272), Vector2(160, 40), CANCEL_TEXT,
 		_on_cancel_input, _panel
 	)
 
 
 func _build_page_button() -> ColorRect:
 	var button := _build_button(
-		"PageButton", Vector2(16, 136), Vector2(100, 20), "翻页",
+		"PageButton", Vector2(32, 272), Vector2(200, 40), "翻页",
 		_on_page_input, _panel
 	)
 	button.visible = false
@@ -275,13 +277,14 @@ func _build_button(
 func _make_label(label_name: String, top: float, height: float, width: float) -> Label:
 	var label := Label.new()
 	label.name = label_name
-	UiFont.apply(label, UiFont.SIZE_SMALL)
+	UiFont.apply(label)
+	label.add_theme_constant_override("line_spacing", 2)
 	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	label.autowrap_mode = TextServer.AUTOWRAP_ARBITRARY
 	label.clip_text = true
-	label.position = Vector2(2, top)
-	label.size = Vector2(width - 4.0, height)
+	label.position = Vector2(6, top)
+	label.size = Vector2(width - 12.0, height)
 	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	return label
 
@@ -445,8 +448,8 @@ func _add_purify_row(display_index: int, negative_index: int, negative: Dictiona
 	var row := int(display_index / 2)
 	var button := ColorRect.new()
 	button.name = "PurifyRow%d" % display_index
-	button.position = Vector2(16.0 + column * 148.0, 38.0 + row * 15.0)
-	button.size = Vector2(142, 14)
+	button.position = Vector2(32.0 + column * 296.0, 76.0 + row * 30.0)
+	button.size = Vector2(284, 28)
 	button.color = SUPPLEMENT_COLOR
 	button.mouse_filter = Control.MOUSE_FILTER_STOP
 	button.gui_input.connect(_on_purify_row_input.bind(negative_index))
@@ -459,7 +462,7 @@ func _add_purify_row(display_index: int, negative_index: int, negative: Dictiona
 	button.add_child(fill)
 	var label := Label.new()
 	label.name = "Label"
-	UiFont.apply(label, UiFont.SIZE_SMALL)
+	UiFont.apply(label)
 	label.text = "%d %s" % [negative_index + 1, ContractView.describe_mark(negative)]
 	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER

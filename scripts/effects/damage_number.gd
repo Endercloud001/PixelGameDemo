@@ -8,11 +8,11 @@ var age := 0
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
-	size = Vector2(16, 12)
+	# 战斗相机放大两倍，抵消节点缩放后仍按 16px 栅格绘制。
+	scale = Vector2(0.5, 0.5)
+	size = Vector2(32, 24)
 	horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	add_theme_font_size_override("font_size", 9)
-	add_theme_constant_override("outline_size", 2)
-	add_theme_color_override("font_outline_color", Color("#342a26"))
+	UiFont.apply_emphasis(self)
 
 
 func reset() -> void:

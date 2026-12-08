@@ -17,23 +17,25 @@ var _reset: ColorRect
 
 
 func _ready() -> void:
-	_main = _panel(self, "Main", Rect2(0, 0, 320, 180), Color(0.07, 0.06, 0.09))
-	_center(_label(_main, "Title", Rect2(0, 28, 320, 18), "Qliphoth"))
-	_balance = _center(_label(_main, "Balance", Rect2(0, 52, 320, 16)))
-	_start = _button(_main, "StartButton", Rect2(94, 77, 132, 25), "开始游戏", start_requested.emit)
-	_notice = _center(_label(_main, "Notice", Rect2(0, 107, 320, 17)))
-	_reset = _button(_main, "ResetButton", Rect2(94, 131, 132, 23),
+	_main = _panel(self, "Main", Rect2(0, 0, 640, 360), Color(0.07, 0.06, 0.09))
+	_center(_label(_main, "Title", Rect2(0, 56, 640, 36), "Qliphoth"))
+	_balance = _center(_label(_main, "Balance", Rect2(0, 104, 640, 32)))
+	_start = _button(_main, "StartButton", Rect2(188, 154, 264, 50), "开始游戏", start_requested.emit)
+	_notice = _center(_label(_main, "Notice", Rect2(0, 214, 640, 34)))
+	_reset = _button(_main, "ResetButton", Rect2(188, 262, 264, 46),
 		"重置局外存档", _show_reset, SECONDARY_FILL)
 
-	_confirmation = _panel(self, "ResetConfirmation", Rect2(0, 0, 320, 180), _main.color)
-	_center(_label(_confirmation, "Prompt", Rect2(0, 61, 320, 18), "确认重置局外存档？"))
-	_center(_label(_confirmation, "Detail", Rect2(0, 82, 320, 16), "累计 M 将清空"))
-	_button(_confirmation, "CancelButton", Rect2(63, 109, 88, 23),
+	_confirmation = _panel(self, "ResetConfirmation", Rect2(0, 0, 640, 360), _main.color)
+	_center(_label(_confirmation, "Prompt", Rect2(0, 122, 640, 36), "确认重置局外存档？"))
+	_center(_label(_confirmation, "Detail", Rect2(0, 164, 640, 32), "累计 M 将清空"))
+	_button(_confirmation, "CancelButton", Rect2(126, 218, 176, 46),
 		"取消", _cancel_reset, SECONDARY_FILL)
-	_button(_confirmation, "ConfirmButton", Rect2(169, 109, 88, 23),
+	_button(_confirmation, "ConfirmButton", Rect2(338, 218, 176, 46),
 		"确认重置", reset_confirmed.emit)
 	_confirmation.hide()
 	UiFont.apply_tree(self)
+	UiFont.apply_emphasis($Main/Title)
+	UiFont.apply_emphasis($ResetConfirmation/Prompt)
 
 
 func show_title(meta: SaveStore.ReadResult, error_text: String = "") -> void:

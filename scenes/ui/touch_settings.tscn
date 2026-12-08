@@ -7,56 +7,51 @@ mouse_filter = 2
 script = ExtResource("1_settings")
 
 [node name="Open" type="Button" parent="."]
-offset_left = 254.0
-offset_top = 6.0
-offset_right = 314.0
-offset_bottom = 31.0
+offset_left = 508.0
+offset_top = 12.0
+offset_right = 628.0
+offset_bottom = 62.0
 focus_mode = 0
 mouse_filter = 2
-theme_override_font_sizes/font_size = 11
 text = "Controls"
 
 [node name="Menu" type="Panel" parent="."]
 visible = false
-offset_left = 62.0
-offset_top = 28.0
-offset_right = 258.0
-offset_bottom = 152.0
+offset_left = 124.0
+offset_top = 56.0
+offset_right = 516.0
+offset_bottom = 304.0
 mouse_filter = 2
 
 [node name="Title" type="Label" parent="Menu"]
-offset_left = 8.0
-offset_top = 5.0
-offset_right = 188.0
-offset_bottom = 25.0
-theme_override_font_sizes/font_size = 12
+offset_left = 16.0
+offset_top = 10.0
+offset_right = 376.0
+offset_bottom = 50.0
 text = "Touch controls"
 horizontal_alignment = 1
 
 [node name="Layout" type="Button" parent="Menu"]
-offset_left = 10.0
-offset_top = 28.0
-offset_right = 186.0
-offset_bottom = 55.0
+offset_left = 20.0
+offset_top = 56.0
+offset_right = 372.0
+offset_bottom = 110.0
 focus_mode = 0
 mouse_filter = 2
-theme_override_font_sizes/font_size = 11
 
 [node name="Jump" type="Button" parent="Menu"]
-offset_left = 10.0
-offset_top = 59.0
-offset_right = 186.0
-offset_bottom = 86.0
+offset_left = 20.0
+offset_top = 118.0
+offset_right = 372.0
+offset_bottom = 172.0
 focus_mode = 0
 mouse_filter = 2
-theme_override_font_sizes/font_size = 11
 
 [node name="Done" type="Button" parent="Menu"]
-offset_left = 58.0
-offset_top = 90.0
-offset_right = 138.0
-offset_bottom = 117.0
+offset_left = 116.0
+offset_top = 180.0
+offset_right = 276.0
+offset_bottom = 234.0
 focus_mode = 0
 mouse_filter = 2
-theme_override_font_sizes/font_size = 11
 text = "Done"

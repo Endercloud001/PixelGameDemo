@@ -57,25 +57,25 @@ def paint_viewport_points(
 
 class SaveMenuEntryTests(unittest.TestCase):
     def test_starts_default_seed_in_first_empty_row_without_touching_existing_save(self):
-        mapping = subject.compute_viewport_mapping(320, 180)
+        mapping = subject.compute_viewport_mapping(640, 360)
         first_row, second_row, _ = subject.EMPTY_SLOT_FILLS
         # The first row's narrow resume button only matches the left edge.
         mixed_slots = (*subject.restart_fill_sample_points(first_row)[:2],
                        *subject.restart_fill_sample_points(second_row))
         screens = [
-            paint_viewport_points(320, 180, mapping, subject.restart_fill_sample_points(rect), GREEN)
+            paint_viewport_points(640, 360, mapping, subject.restart_fill_sample_points(rect), GREEN)
             for rect in [subject.TITLE_START_FILL, subject.SEED_CONFIRM_FILL]
         ]
-        screens.insert(1, paint_viewport_points(320, 180, mapping, mixed_slots, GREEN))
+        screens.insert(1, paint_viewport_points(640, 360, mapping, mixed_slots, GREEN))
         adb = Mock()
         with patch.object(subject, "capture_raw", side_effect=screens), \
                 patch.object(subject, "tap_viewport") as tap, patch.object(subject.time, "sleep"):
             subject.start_run_from_title(adb, mapping)
         self.assertEqual([call.args[2:] for call in tap.call_args_list],
-                         [(160.0, 89.5), (244.0, 85.0), (108.0, 120.0)])
+                         [(320.0, 179.0), (488.0, 170.0), (216.0, 240.0)])
 
     def test_resume_requires_narrow_green_button_next_to_abandon(self):
-        mapping = subject.compute_viewport_mapping(960, 540)
+        mapping = subject.compute_viewport_mapping(1280, 720)
         resume = subject.FIRST_RESUME_FILL
         empty = subject.EMPTY_SLOT_FILLS[0]
 
@@ -88,23 +88,23 @@ class SaveMenuEntryTests(unittest.TestCase):
             }
 
         # A wide green button also covers all six narrow sampling points.
-        wide = make_raw(960, 540, fill_rect(empty, GREEN))
+        wide = make_raw(1280, 720, fill_rect(empty, GREEN))
         self.assertIsNone(subject.find_save_menu_button(wide, mapping, (resume,)))
-        self.assertEqual(subject.find_save_menu_button(wide, mapping, (empty,)), (244, 44))
+        self.assertEqual(subject.find_save_menu_button(wide, mapping, (empty,)), (488, 88))
 
         pixels = fill_rect(resume, GREEN)
         pixels[subject.viewport_to_pixel(*subject.FIRST_SLOT_RIGHT_PROBE, mapping)] = subject.SLOT_ABANDON_RGB
-        narrow = make_raw(960, 540, pixels)
-        self.assertEqual(subject.find_save_menu_button(narrow, mapping, (resume,)), (212, 44))
+        narrow = make_raw(1280, 720, pixels)
+        self.assertEqual(subject.find_save_menu_button(narrow, mapping, (resume,)), (424, 88))
         self.assertIsNone(subject.find_save_menu_button(narrow, mapping, (empty,)))
 
-        cleanup = make_raw(960, 540, fill_rect(empty, subject.SLOT_ABANDON_RGB))
+        cleanup = make_raw(1280, 720, fill_rect(empty, subject.SLOT_ABANDON_RGB))
         self.assertIsNone(subject.find_save_menu_button(cleanup, mapping, (resume, empty)))
 
 
 class ForceStopResumeTests(unittest.TestCase):
     def test_cold_resume_orders_adb_title_resume_and_map_checks(self):
-        adb, mapping = Mock(), subject.compute_viewport_mapping(320, 180)
+        adb, mapping = Mock(), subject.compute_viewport_mapping(640, 360)
         entry = subject.ROUTE[1]
         with patch.object(subject, "tap_save_menu_button", return_value=True) as tap, \
                 patch.object(subject, "wait_for_map", return_value=True) as wait:
@@ -120,7 +120,7 @@ class ForceStopResumeTests(unittest.TestCase):
         ])
 
     def test_second_force_stop_follows_first_battle_entry_and_both_use_same_node(self):
-        adb, mapping = Mock(), subject.compute_viewport_mapping(320, 180)
+        adb, mapping = Mock(), subject.compute_viewport_mapping(640, 360)
         entry = subject.ROUTE[1]
         record = subject.force_stop_record(True)
         messages = queue.Queue()
@@ -180,21 +180,21 @@ class WmSizeTests(unittest.TestCase):
 class ViewportMappingTests(unittest.TestCase):
     def test_2400x1080_matches_legacy_offsets(self):
         mapping = subject.compute_viewport_mapping(2400, 1080)
-        self.assertEqual(mapping.scale, 6)
+        self.assertEqual(mapping.scale, 3)
         self.assertEqual((mapping.offset_x, mapping.offset_y), (240, 0))
         # 旧脚本的 px = 240 + vx * 6。
-        self.assertEqual(subject.viewport_to_pixel(98, 153, mapping), (828, 918))
+        self.assertEqual(subject.viewport_to_pixel(196, 306, mapping), (828, 918))
 
     def test_1920x1080_has_no_horizontal_gutter(self):
         mapping = subject.compute_viewport_mapping(1920, 1080)
-        self.assertEqual(mapping.scale, 6)
+        self.assertEqual(mapping.scale, 3)
         self.assertEqual((mapping.offset_x, mapping.offset_y), (0, 0))
 
     def test_scale_is_at_least_one_and_centers_gutters(self):
-        mapping = subject.compute_viewport_mapping(400, 300)
+        mapping = subject.compute_viewport_mapping(800, 600)
         self.assertEqual(mapping.scale, 1)
-        self.assertEqual((mapping.offset_x, mapping.offset_y), (40, 60))
-        self.assertEqual(subject.viewport_to_pixel(320, 180, mapping), (360, 240))
+        self.assertEqual((mapping.offset_x, mapping.offset_y), (80, 120))
+        self.assertEqual(subject.viewport_to_pixel(640, 360, mapping), (720, 480))
 
     def test_invalid_screen_size_raises(self):
         with self.assertRaises(ValueError):
@@ -204,8 +204,8 @@ class ViewportMappingTests(unittest.TestCase):
 class RestartScreenTests(unittest.TestCase):
     def test_sample_points_stay_inside_fill_and_off_centered_text(self):
         left, top, right, bottom = subject.RESTART_FILL_RECT
-        # "同种子重开" 5 个 10px 字形居中后的近似覆盖区。
-        text_left, text_top, text_right, text_bottom = 73.0, 148.0, 123.0, 158.0
+        # "同种子重开" 5 个 16px 字形居中后的近似覆盖区。
+        text_left, text_top, text_right, text_bottom = 156.0, 298.0, 236.0, 314.0
         points = subject.restart_fill_sample_points()
         self.assertGreaterEqual(len(points), 4)
         for x, y in points:
@@ -216,31 +216,31 @@ class RestartScreenTests(unittest.TestCase):
             )
 
     def test_green_fill_edges_pass_even_when_center_is_text(self):
-        mapping = subject.compute_viewport_mapping(320, 180)
+        mapping = subject.compute_viewport_mapping(640, 360)
         raw = paint_viewport_points(
-            320, 180, mapping, subject.restart_fill_sample_points(), GREEN
+            640, 360, mapping, subject.restart_fill_sample_points(), GREEN
         )
         # 旧实现采样的按钮中心落在白色文字上；新实现必须不受其影响。
-        center_x, center_y = subject.viewport_to_pixel(98, 153, mapping)
+        center_x, center_y = subject.viewport_to_pixel(196, 306, mapping)
         raw = bytearray(raw)
-        center_index = 12 + (center_y * 320 + center_x) * 4
+        center_index = 12 + (center_y * 640 + center_x) * 4
         raw[center_index : center_index + 3] = bytes(WHITE)
         self.assertTrue(subject.is_restart_screen(bytes(raw), mapping))
 
     def test_text_or_gray_fill_is_rejected(self):
-        mapping = subject.compute_viewport_mapping(320, 180)
+        mapping = subject.compute_viewport_mapping(640, 360)
         for rgb in (WHITE, (100, 100, 110)):
             with self.subTest(rgb=rgb):
                 raw = paint_viewport_points(
-                    320, 180, mapping, subject.restart_fill_sample_points(), rgb
+                    640, 360, mapping, subject.restart_fill_sample_points(), rgb
                 )
                 self.assertFalse(subject.is_restart_screen(raw, mapping))
 
     def test_majority_hit_tolerates_one_stray_sample(self):
-        mapping = subject.compute_viewport_mapping(320, 180)
+        mapping = subject.compute_viewport_mapping(640, 360)
         points = subject.restart_fill_sample_points()
         raw = bytearray(
-            paint_viewport_points(320, 180, mapping, points[1:], GREEN)
+            paint_viewport_points(640, 360, mapping, points[1:], GREEN)
         )
         self.assertTrue(subject.is_restart_screen(bytes(raw), mapping))
 
@@ -258,20 +258,20 @@ class RawScreencapTests(unittest.TestCase):
     def test_battle_probe_checks_room_floor_on_letterboxed_display(self):
         mapping = subject.compute_viewport_mapping(2400, 1080)
         raw = paint_viewport_points(
-            2400, 1080, mapping, [(x, 173) for x in (115, 160, 205)], subject.ROOM_FLOOR_RGB
+            2400, 1080, mapping, [(x, 346) for x in (230, 320, 410)], subject.ROOM_FLOOR_RGB
         )
         self.assertTrue(subject.is_battle_screen(raw, mapping))
 
     def test_battle_probe_rejects_a_menu_with_a_matching_pixel(self):
         mapping = subject.compute_viewport_mapping(2400, 1080)
         raw = paint_viewport_points(
-            2400, 1080, mapping, [(160, 173)], subject.ROOM_FLOOR_RGB
+            2400, 1080, mapping, [(320, 346)], subject.ROOM_FLOOR_RGB
         )
         self.assertFalse(subject.is_battle_screen(raw, mapping))
 
     def test_short_buffer_raises(self):
         with self.assertRaises(ValueError):
-            subject.raw_screencap_header_length(100, 320, 180)
+            subject.raw_screencap_header_length(100, 640, 360)
 
 
 class FpsAndMemoryTests(unittest.TestCase):
@@ -321,7 +321,7 @@ class FpsAndMemoryTests(unittest.TestCase):
 class ResidentScreenProbeTests(unittest.TestCase):
     """驻留界面探针：命中对应色块，且不被其他界面的颜色误判。"""
 
-    RESOLUTIONS = ((2400, 1080), (1920, 1080), (500, 300))
+    RESOLUTIONS = ((2400, 1080), (1920, 1080), (800, 480))
 
     def _probe(self, screen_w, screen_h, point, rgb):
         mapping = subject.compute_viewport_mapping(screen_w, screen_h)
@@ -387,12 +387,12 @@ class ResidentScreenProbeTests(unittest.TestCase):
 class NodeTapMappingTests(unittest.TestCase):
     def test_floor_rows_and_node_centers(self):
         expected = {
-            (0, 0): (43.0, 146.0),
-            (0, 7): (295.0, 146.0),
-            (1, 0): (43.0, 94.0),
-            (1, 3): (151.0, 94.0),
-            (2, 0): (43.0, 42.0),
-            (2, 7): (295.0, 42.0),
+            (0, 0): (86.0, 292.0),
+            (0, 7): (590.0, 292.0),
+            (1, 0): (86.0, 188.0),
+            (1, 3): (302.0, 188.0),
+            (2, 0): (86.0, 84.0),
+            (2, 7): (590.0, 84.0),
         }
         for key, point in expected.items():
             with self.subTest(floor_node=key):
@@ -415,11 +415,11 @@ class NodeTapMappingTests(unittest.TestCase):
         )
 
     def test_odd_resolution_uses_integer_scale_and_centering(self):
-        mapping = subject.compute_viewport_mapping(500, 300)
+        mapping = subject.compute_viewport_mapping(800, 480)
         self.assertEqual(mapping.scale, 1)
-        self.assertEqual((mapping.offset_x, mapping.offset_y), (90, 60))
+        self.assertEqual((mapping.offset_x, mapping.offset_y), (80, 60))
         self.assertEqual(
-            subject.viewport_to_pixel(*subject.node_tap_viewport(2, 7), mapping), (385, 102)
+            subject.viewport_to_pixel(*subject.node_tap_viewport(2, 7), mapping), (670, 144)
         )
 
     def test_every_route_entry_maps_inside_the_viewport(self):

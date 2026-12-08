@@ -56,7 +56,7 @@ func test_builds_24_non_overlapping_nodes_inside_screen() -> void:
 	_show(0, 0)
 	var rects := _all_rects()
 	assert_int(rects.size()).is_equal(24)
-	var screen := Rect2(0, 0, 320, 180)
+	var screen := Rect2(0, 0, 640, 360)
 	for i in rects.size():
 		assert_bool(screen.encloses(rects[i])).override_failure_message("节点 %d 越界：%s" % [i, rects[i]]).is_true()
 		for j in range(i + 1, rects.size()):

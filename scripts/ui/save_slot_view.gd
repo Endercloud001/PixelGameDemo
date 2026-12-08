@@ -25,36 +25,36 @@ var _previous_focus: Control
 
 func _ready() -> void:
 	var background := Color(0.07, 0.06, 0.09)
-	_main = _panel(self, "Main", Rect2(0, 0, 320, 180), background)
-	_label(_main, "Heading", Rect2(10, 5, 300, 17), "选择存档")
+	_main = _panel(self, "Main", Rect2(0, 0, 640, 360), background)
+	_label(_main, "Heading", Rect2(20, 10, 600, 34), "选择存档")
 	_cards = Control.new()
 	_cards.name = "Cards"
 	_cards.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_main.add_child(_cards)
-	_notice = _label(_main, "Notice", Rect2(10, 150, 238, 24))
-	_back = _button(_main, "BackButton", Rect2(252, 151, 58, 22),
+	_notice = _label(_main, "Notice", Rect2(20, 300, 476, 48))
+	_back = _button(_main, "BackButton", Rect2(504, 302, 116, 44),
 		"返回", back_requested.emit, SECONDARY_FILL)
 
-	_dialog = _panel(self, "Dialog", Rect2(0, 0, 320, 180), background)
-	_dialog_title = _label(_dialog, "Heading", Rect2(40, 42, 240, 20))
+	_dialog = _panel(self, "Dialog", Rect2(0, 0, 640, 360), background)
+	_dialog_title = _label(_dialog, "Heading", Rect2(80, 84, 480, 40))
 	_dialog_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_dialog_hint = _label(_dialog, "Hint", Rect2(40, 89, 240, 18))
+	_dialog_hint = _label(_dialog, "Hint", Rect2(80, 178, 480, 36))
 	_dialog_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_seed_input = LineEdit.new()
 	_seed_input.name = "SeedInput"
-	_seed_input.position = Vector2(94, 64)
-	_seed_input.size = Vector2(132, 21)
+	_seed_input.position = Vector2(188, 128)
+	_seed_input.size = Vector2(264, 42)
 	_seed_input.alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_seed_input.virtual_keyboard_type = LineEdit.KEYBOARD_TYPE_NUMBER
-	_seed_input.add_theme_font_override("font", UiFont.FONT_10)
-	_seed_input.add_theme_font_size_override("font_size", UiFont.SIZE_NORMAL)
 	_seed_input.text_submitted.connect(func(_text: String) -> void: _confirm_dialog())
 	_dialog.add_child(_seed_input)
-	_confirm = _button(_dialog, "ConfirmButton", Rect2(63, 108, 90, 24), "确认", _confirm_dialog)
-	_cancel = _button(_dialog, "CancelButton", Rect2(167, 108, 90, 24),
+	_confirm = _button(_dialog, "ConfirmButton", Rect2(126, 216, 180, 48), "确认", _confirm_dialog)
+	_cancel = _button(_dialog, "CancelButton", Rect2(334, 216, 180, 48),
 		"取消", _close_dialog, SECONDARY_FILL)
 	_dialog.hide()
 	UiFont.apply_tree(self)
+	UiFont.apply_emphasis($Main/Heading)
+	UiFont.apply_emphasis(_dialog_title)
 
 
 func show_slots(slots: Array[SettlementCoordinator.SlotResult], notice: String = "") -> void:
@@ -103,10 +103,10 @@ static func _sort_group(status: SettlementCoordinator.SlotStatus) -> int:
 
 
 func _build_card(row: int, slot_index: int, result: SettlementCoordinator.SlotResult) -> void:
-	var card := _panel(_cards, "Slot%d" % slot_index, Rect2(10, 25 + 41 * row, 300, 37),
+	var card := _panel(_cards, "Slot%d" % slot_index, Rect2(20, 50 + 82 * row, 600, 74),
 		Color(0.14, 0.12, 0.18))
-	var status := _label(card, "Status", Rect2(8, 2, 284, 16), "存档 %d" % (slot_index + 1))
-	var details := _label(card, "Details", Rect2(8, 19, 168, 16))
+	var status := _label(card, "Status", Rect2(16, 6, 568, 30), "存档 %d" % (slot_index + 1))
+	var details := _label(card, "Details", Rect2(16, 38, 330, 30))
 	var payload: Dictionary = result.archive.envelope.get("payload", {})
 	var run_id: String = payload.get("run_id", "")
 	match result.status:
@@ -118,17 +118,17 @@ func _build_card(row: int, slot_index: int, result: SettlementCoordinator.SlotRe
 				int(state["health"]), RunState.max_health_for_marks(state["positive_marks"], state["negative_marks"]),
 				int(state["currency"]),
 			]
-			_button(card, "PrimaryButton", Rect2(176, 8, 52, 22),
+			_button(card, "PrimaryButton", Rect2(352, 16, 104, 44),
 				"读档", resume_requested.emit.bind(slot_index, run_id))
-			_button(card, "AbandonButton", Rect2(236, 8, 56, 22),
+			_button(card, "AbandonButton", Rect2(472, 16, 112, 44),
 				"放弃", _show_abandon_dialog.bind(slot_index, run_id), SECONDARY_FILL)
 		SlotStatus.EMPTY:
 			details.text = "空栏位"
-			_button(card, "PrimaryButton", Rect2(176, 8, 116, 22),
+			_button(card, "PrimaryButton", Rect2(352, 16, 232, 44),
 				"开启一局新游戏", _show_seed_dialog.bind(slot_index))
 		SlotStatus.CORRUPT:
 			details.text = "存档损坏"
-			_button(card, "PrimaryButton", Rect2(176, 8, 116, 22),
+			_button(card, "PrimaryButton", Rect2(352, 16, 232, 44),
 				"清理该栏位", abandon_requested.emit.bind(slot_index, ""), SECONDARY_FILL)
 		SlotStatus.FUTURE_VERSION:
 			details.text = TitleView.FUTURE_TEXT

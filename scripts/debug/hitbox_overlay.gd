@@ -27,6 +27,8 @@ var _attack_box := Rect2()
 func _ready() -> void:
 	_player = get_node_or_null(player_path) as Player
 	set_physics_process(_enabled)
+	if _build_label != null:
+		UiFont.apply_emphasis(_build_label)
 
 
 func is_enabled() -> bool:
@@ -115,7 +117,7 @@ func _draw() -> void:
 	_draw_outline(_attack_box, ATTACKBOX_COLOR)
 
 
-## 画刚好 1 逻辑像素的轮廓。四条填充边比 draw_rect 的线宽更确定：
+## 画刚好 1 世界像素（2 逻辑像素）的轮廓。四条填充边比 draw_rect 的线宽更确定：
 ## 不会因为线宽居中而落到半像素、在整数缩放下发虚。
 func _draw_outline(world_rect: Rect2, color: Color) -> void:
 	if world_rect.size.x < 1.0 or world_rect.size.y < 1.0:

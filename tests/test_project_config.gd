@@ -11,14 +11,14 @@ func test_main_scene_is_the_run_flow() -> void:
 	assert_str(str(_setting("application/run/main_scene"))).is_equal(MAIN_SCENE)
 
 
-func test_viewport_is_320_by_180() -> void:
-	assert_int(int(_setting("display/window/size/viewport_width"))).is_equal(320)
-	assert_int(int(_setting("display/window/size/viewport_height"))).is_equal(180)
+func test_viewport_is_640_by_360() -> void:
+	assert_int(int(_setting("display/window/size/viewport_width"))).is_equal(640)
+	assert_int(int(_setting("display/window/size/viewport_height"))).is_equal(360)
 
 
-func test_window_defaults_to_three_times_scale() -> void:
-	assert_int(int(_setting("display/window/size/window_width_override"))).is_equal(960)
-	assert_int(int(_setting("display/window/size/window_height_override"))).is_equal(540)
+func test_window_defaults_to_two_times_scale() -> void:
+	assert_int(int(_setting("display/window/size/window_width_override"))).is_equal(1280)
+	assert_int(int(_setting("display/window/size/window_height_override"))).is_equal(720)
 
 
 func test_stretch_keeps_pixels_crisp() -> void:

@@ -9,10 +9,10 @@ extends CanvasLayer
 signal contract_chosen(contract_id: String)
 
 const CARD_COUNT := 3
-const CARD_SIZE := Vector2(96, 128)
-const CARD_STEP_X := 104.0
-const CARD_ORIGIN := Vector2(8, 32)
-const BORDER := 2.0
+const CARD_SIZE := Vector2(192, 256)
+const CARD_STEP_X := 208.0
+const CARD_ORIGIN := Vector2(16, 64)
+const BORDER := 4.0
 const MINUS_SIGN := "-"
 const NO_NEGATIVE_TEXT := "无负面"
 
@@ -53,6 +53,7 @@ var _chosen_index := -1
 
 func _ready() -> void:
 	UiFont.apply_tree(self)
+	UiFont.apply_emphasis($Title)
 	for index in CARD_COUNT:
 		_cards.append(_build_card(index))
 
@@ -119,9 +120,9 @@ func _build_card(index: int) -> ColorRect:
 	fill.color = FILL_COLOR
 	fill.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	card.add_child(fill)
-	fill.add_child(_make_label("Rarity", 4.0, 14.0, fill.size.x))
-	fill.add_child(_make_label("Positive", 24.0, 44.0, fill.size.x))
-	fill.add_child(_make_label("Negative", 72.0, 44.0, fill.size.x))
+	fill.add_child(_make_label("Rarity", 8.0, 28.0, fill.size.x))
+	fill.add_child(_make_label("Positive", 48.0, 88.0, fill.size.x))
+	fill.add_child(_make_label("Negative", 144.0, 88.0, fill.size.x))
 	_container.add_child(card)
 	return card
 
@@ -133,8 +134,8 @@ func _make_label(label_name: String, top: float, height: float, width: float) ->
 	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	label.autowrap_mode = TextServer.AUTOWRAP_ARBITRARY
 	label.clip_text = true
-	label.position = Vector2(2, top)
-	label.size = Vector2(width - 4.0, height)
+	label.position = Vector2(6, top)
+	label.size = Vector2(width - 12.0, height)
 	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	return label
 

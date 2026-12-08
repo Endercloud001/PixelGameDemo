@@ -27,6 +27,7 @@ var _page := 0
 
 func _ready() -> void:
 	UiFont.apply_tree(self)
+	UiFont.apply_emphasis($Title)
 	_bind_button(_heal, heal_requested.emit)
 	_bind_button(_enhance, _open_panel)
 	_bind_button(_leave, leave_requested.emit)
@@ -122,8 +123,6 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func _bind_button(button: Button, action: Callable) -> void:
-	button.add_theme_font_override("font", UiFont.FONT_10)
-	button.add_theme_font_size_override("font_size", UiFont.SIZE_NORMAL)
 	button.pressed.connect(action)
 	# Button 原生处理鼠标与键盘。项目关闭了触屏的鼠标模拟。
 	button.gui_input.connect(_on_button_input.bind(button, action))

@@ -21,6 +21,8 @@ var _pressed_button: Button
 
 
 func _ready() -> void:
+	UiFont.apply_tree(self)
+	UiFont.apply_emphasis($Menu/Title)
 	_open_button.pressed.connect(_set_menu_open.bind(true))
 	_close_button.pressed.connect(_set_menu_open.bind(false))
 	_layout_button.pressed.connect(_toggle_layout)

@@ -18,7 +18,7 @@ func test_f1_and_field_controls_fit_the_logical_viewport() -> void:
 	assert_bool(room.panel.visible).is_true()
 	await get_tree().process_frame
 	for control: Control in room.panel.find_children("*", "Control", true, false):
-		assert_bool(Rect2(Vector2.ZERO, Vector2(320, 180)).encloses(control.get_global_rect())).is_true()
+		assert_bool(Rect2(Vector2.ZERO, Vector2(640, 360)).encloses(control.get_global_rect())).is_true()
 	key.keycode = KEY_PAGEDOWN
 	room.get_viewport().push_input(key)
 	var field := room.panel._fields[room.panel._index] as String

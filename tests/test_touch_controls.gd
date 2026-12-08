@@ -21,7 +21,7 @@ func before_test() -> void:
 	_settings.load_preferences(_preferences_path)
 	var window := _room.get_window()
 	_window_size = window.size
-	window.size = Vector2i(1100, 540)
+	window.size = Vector2i(1420, 720)
 	var player := _room.get_player()
 	player.set_physics_process(false)
 	_source = player.get_input_source()
@@ -80,8 +80,8 @@ func _tap_button(path: NodePath) -> void:
 
 func _open_settings() -> void:
 	# 无屏测试环境在首次触摸后才显示控件。
-	_touch(0, Vector2(160, 25), true)
-	_touch(0, Vector2(160, 25), false)
+	_touch(0, Vector2(320, 50), true)
+	_touch(0, Vector2(320, 50), false)
 	_tap_button("Open")
 
 
@@ -163,9 +163,9 @@ func test_taps_between_polls_register_jump_and_attack_with_one_finger() -> void:
 
 func test_joystick_deadzone_and_full_analog_axis_use_scaled_viewport_coordinates() -> void:
 	var viewport_transform := _room.get_viewport().get_final_transform()
-	assert_vector(viewport_transform.get_scale()).is_equal(Vector2(3, 3))
+	assert_vector(viewport_transform.get_scale()).is_equal(Vector2(2, 2))
 	assert_vector(viewport_transform.origin).is_equal(Vector2(70, 0))
-	var black_bar := Vector2(-10, 40)
+	var black_bar := Vector2(-20, 80)
 	_touch(1, black_bar, true)
 	assert_int(_controls.get_active_touch_count()).is_equal(0)
 	_touch(1, black_bar, false)
@@ -251,9 +251,9 @@ func test_touch_release_preserves_keyboard_action_and_does_not_repeat_the_edge()
 func test_layout_can_move_and_resize_hit_areas() -> void:
 	var previous_attack := _controls.layout.attack_button.get_center()
 	var layout := _controls.layout.duplicate() as TouchControlLayout
-	layout.attack_button = Rect2(166, 92, 15, 18)
+	layout.attack_button = Rect2(332, 184, 30, 36)
 	_controls.layout = layout
-	_controls.offset = Vector2(8, 4)
+	_controls.offset = Vector2(16, 8)
 	_touch(0, previous_attack, true)
 	assert_bool(_poll().attack_pressed).is_false()
 	_touch(0, previous_attack, false)
@@ -270,7 +270,7 @@ func test_disabling_gameplay_clears_captures_but_keeps_gesture_contacts() -> voi
 	var layout := _controls.layout
 	var jump := layout.jump_button.get_center()
 	var attack := layout.attack_button.get_center()
-	var blank := Vector2(160, 50)
+	var blank := Vector2(320, 100)
 	_touch(0, jump, true)
 	_touch(1, attack, true)
 	_touch(2, blank, true)

@@ -204,31 +204,31 @@ func _draw_controls() -> void:
 		var center := active_layout.joystick_center
 		var radius := active_layout.joystick_radius
 		_visual.draw_circle(center, radius, IDLE_COLOR if _move_touch == NO_TOUCH else HELD_COLOR)
-		_visual.draw_circle(center + _stick_offset * radius * 0.65, radius * 0.28, MARK_COLOR)
+		_visual.draw_circle((center + _stick_offset * radius * 0.65).round(), roundf(radius * 0.28), MARK_COLOR)
 	_draw_button(active_layout.jump_button, _jump_touch != NO_TOUCH)
 	_draw_button(active_layout.attack_button, _attack_touch != NO_TOUCH)
 
 	var jump := active_layout.jump_button.get_center()
 	_visual.draw_polyline(PackedVector2Array([
-		jump + Vector2(-7, 1), jump + Vector2(0, -6), jump + Vector2(7, 1),
-	]), MARK_COLOR, 2.0)
-	_visual.draw_line(jump + Vector2(0, -6), jump + Vector2(0, 8), MARK_COLOR, 2.0)
+		jump + Vector2(-14, 2), jump + Vector2(0, -12), jump + Vector2(14, 2),
+	]), MARK_COLOR, 4.0)
+	_visual.draw_line(jump + Vector2(0, -12), jump + Vector2(0, 16), MARK_COLOR, 4.0)
 
 	var attack := active_layout.attack_button.get_center()
-	_visual.draw_line(attack + Vector2(-7, 7), attack + Vector2(7, -7), MARK_COLOR, 3.0)
-	_visual.draw_line(attack + Vector2(-8, -1), attack + Vector2(1, 8), MARK_COLOR, 2.0)
+	_visual.draw_line(attack + Vector2(-14, 14), attack + Vector2(14, -14), MARK_COLOR, 6.0)
+	_visual.draw_line(attack + Vector2(-16, -2), attack + Vector2(2, 16), MARK_COLOR, 4.0)
 
 
 func _draw_direction(rect: Rect2, direction: float) -> void:
 	_draw_button(rect, _direction_axis == direction)
 	var center := rect.get_center()
 	_visual.draw_polyline(PackedVector2Array([
-		center + Vector2(-4.0 * direction, -7.0),
-		center + Vector2(4.0 * direction, 0.0),
-		center + Vector2(-4.0 * direction, 7.0),
-	]), MARK_COLOR, 2.0)
+		center + Vector2(-8.0 * direction, -14.0),
+		center + Vector2(8.0 * direction, 0.0),
+		center + Vector2(-8.0 * direction, 14.0),
+	]), MARK_COLOR, 4.0)
 
 
 func _draw_button(rect: Rect2, held: bool) -> void:
 	_visual.draw_rect(rect, HELD_COLOR if held else IDLE_COLOR)
-	_visual.draw_rect(rect, MARK_COLOR, false, 1.0)
+	_visual.draw_rect(rect, MARK_COLOR, false, 2.0)

@@ -1,6 +1,6 @@
 # Qliphoth 完整游戏开发路线图（草案）
 
-> 状态：路线草案 v0.7（2026-12-08），基线 `main` 的 `59149b2`。**本文止于路线草案**：它是一张 Wayfinder 决策地图，不是 spec，不含工单，不授权任何实现。
+> 状态：路线草案 v0.8（2026-12-09），基线 `feat/phase3.5-640x360-chillbitmap`（PR `#74`，起点 `main@eaf0793`）。**本文止于路线草案**：它是一张 Wayfinder 决策地图，不是 spec，不含工单，不授权任何实现。
 > 标记约定（区分谁拍的板）：
 >
 > - 【用户已定】用户在本项目对话中明确给出的方向。
@@ -41,13 +41,14 @@
    → /code-review →（/pr）→ /retro
 ```
 
-**当前位置：阶段 3（持久化）已走完 G1–G8 并归档；下一步建议先拍板跨阶段高优待议题（`320×180` 汉字清晰度），或启动阶段 4（武器与构筑广度）G1。** 阶段 1（`#33–#38`）、阶段 2（`#43–#49`）与阶段 3（`#62–#66`）均已走完 G1–G8 并归档；并行 D5 弓原型已由用户拍板定案（见 §7 D5）。
+**当前位置：阶段 1–3 与跨阶段专项阶段 3.5（`640×360` 逻辑分辨率与寒蝉点阵体 16px，[ADR-0005](../ADRs/0005-logical-resolution-and-ui-font.md)）均已完成并验收；下一步为启动阶段 4（武器与构筑广度）G1。** 阶段 1（`#33–#38`）、阶段 2（`#43–#49`）与阶段 3（`#62–#66`）均已走完 G1–G8 并归档；并行 D5 弓原型已由用户拍板定案（见 §7 D5）。
 
-> 进度更新（2026-12-08）：
+> 进度更新（2026-12-09）：
 > - **阶段 1（占位三层 24 节点贯通）**：Issues `#33–#38` 已通过 [PR #39](https://github.com/Endercloud001/PixelGameDemo/pull/39) 合入 `main`，规格与工单迁入 [`../archived/stage-1/`](../archived/stage-1/) 冻结；阶段 1 复盘改进项已随 [PR #41](https://github.com/Endercloud001/PixelGameDemo/pull/41) 合入 `main@7bb04e9`。
 > - **阶段 2（首层加深/回填）**：G1 访谈与术语/ADR 收口（[阶段 2 访谈记录](../grilling/2026-12-08-stage2-grilling.md)、[GLOSSARY](../../GLOSSARY.md)、[ADR-0003](../ADRs/0003-json-data-and-validation.md)）、G4/G5 规格拆票（[PR #42](https://github.com/Endercloud001/PixelGameDemo/pull/42)、[PR #50](https://github.com/Endercloud001/PixelGameDemo/pull/50)）及 Issues `#43–#49`（[PR #51–#57](https://github.com/Endercloud001/PixelGameDemo/pulls?q=is%3Apr+is%3Aclosed)）已全部完成并关闭。并行 **D5 弓原型**已于 [PR #58](https://github.com/Endercloud001/PixelGameDemo/pull/58) 拍板定案（原型分支 `origin/prototype/d5-bow@17c5c6b` 保留供试玩，不合入 `main`）。
 > - **阶段 2 G8 复盘与候选硬化**：G8 复盘改进项（[复盘报告](../retro/retro_%2343-%2349_stage2_improvement.md)、`/grill` 独立子代理规则、远程植物冷却调整）已随 [PR #59](https://github.com/Endercloud001/PixelGameDemo/pull/59) 合入 `main`；候选产物 SHA 绑定与托管 Android 模拟器 24 节点烟测（`.github/workflows/android-candidate.yml`）已随 [PR #60](https://github.com/Endercloud001/PixelGameDemo/pull/60) 合入 `main@a5ff6e3`。阶段 2 规格、工单与映射已整体迁入 [`../archived/stage-2/`](../archived/stage-2/) 冻结。用例数、包体字节与真机采样以 CI、导出脚本与归档记录为准，本文不重复缓存。
 > - **阶段 3（持久化）G1–G8 收口**：独立子代理 G1 访谈（[阶段 3 访谈记录](../grilling/2026-12-08-stage3-grilling.md)，Q1–Q13）、两轮 G3 技术调研（[持久化与 Android 生命周期调研](../research/persistence_and_android_lifecycle_survey.md)、[二次可行性调研](../research/stage3_feasibility_review.md)）、[GLOSSARY](../../GLOSSARY.md#持久化) 与 [ADR-0004](../ADRs/0004-persistence-partition-and-atomic-save.md) 随 [PR #67](https://github.com/Endercloud001/PixelGameDemo/pull/67) 合入；Issues `#62–#66`（[PR #68–#72](https://github.com/Endercloud001/PixelGameDemo/pulls?q=is%3Apr+is%3Aclosed)）已全部合入 `main@59149b2` 并关闭，完成 Windows 双进程冷启、MuMu 12（Android 15）与 GitHub Actions API 34 模拟器两次 `force-stop` 强杀冷启恢复及包体门禁验收。阶段 3 复盘见 [复盘报告](../retro/retro_%2362-%2366_stage3_persistence.md)，规格、工单与映射已整体迁入 [`../archived/stage-3/`](../archived/stage-3/) 冻结。
+> - **阶段 3.5（跨阶段专项：逻辑分辨率与汉字清晰度）**：经一手调研（[分辨率与清晰度调研](../research/ui_resolution_and_clarity_survey.md)）、双端四方案并排原型（`origin/prototype/ui-clarity@0615e82`，不合入 `main`）与用户拍板（[阶段 3.5 访谈纪要](../grilling/2026-12-09-phase3.5-resolution-grilling.md)、[ADR-0005](../ADRs/0005-logical-resolution-and-ui-font.md)），主线已升级至 `640×360` 逻辑视口（桌面默认 `1280×720`、`FollowCamera.zoom = Vector2(2, 2)`）并统一替换为单字库 `ChillBitmap 16px`（SIL OFL 1.1），全量 UI/触控/飘字/24 节点取证链同步迁移并通过双端门禁与托管 CI（[PR #74](https://github.com/Endercloud001/PixelGameDemo/pull/74)）。
 
 ### 3.2 每个阶段都要过的闸门
 
@@ -87,30 +88,25 @@
 | `blast-radius`                                       | 改 `RunState`、契约数据等被广泛依赖的接口前，先查会波及哪里             |
 
 
-## 4. 已证实的起点
+## 4. 当前已证实基线（截至阶段 3.5 收口）
 
-> 本节保留路线图起草（2026-12-07、阶段 1 实施前）的起点快照，用于追溯当时的判断依据，**不是当前状态**；阶段 1 之后的现状、最新数字与验收证据见 §3.1 进度更新、CI 运行结果与 [`../archived/stage-1/`](../archived/stage-1/) 归档记录。
+> 阶段 1 实施前（2026-12-07）的原始起点快照与阶段 1–3 过程证据已归档于 [`../archived/vs1-vs2/`](../archived/vs1-vs2/)、[`../archived/stage-1/`](../archived/stage-1/)、[`../archived/stage-2/`](../archived/stage-2/) 与 [`../archived/stage-3/`](../archived/stage-3/)。下表汇总当前进入**阶段 4**前的主线事实：
 
+| 事实 | 证据 |
+|---|---|
+| 三层 24 节点主流程、首层真实商店/休息处/事件/精英/Boss 与 3 栏位原子持久化（含局外货币 `M` 幂等入账与 Android `force-stop` 续跑恢复）均已合入 `main` 并归档 | [ADR-0003](../ADRs/0003-json-data-and-validation.md)、[ADR-0004](../ADRs/0004-persistence-partition-and-atomic-save.md)、[`../archived/stage-1/`](../archived/stage-1/)–[`stage-3/`](../archived/stage-3/) |
+| 逻辑视口已升级至 `640×360`（桌面默认 `1280×720`、`viewport + integer`、`FollowCamera.zoom = Vector2(2, 2)` 维持 `320×180` 世界空间与 `48×48` 角色格网），全量 UI/触控/飘字统一采用单字库 `ChillBitmap 16px`（SIL OFL 1.1） | [ADR-0005](../ADRs/0005-logical-resolution-and-ui-font.md)、[PR #74](https://github.com/Endercloud001/PixelGameDemo/pull/74) |
+| 自动化门禁与 CI 全链自动断言就绪：无头测试（`scripts/run_tests.ps1`）、Windows 导出与玩法烟测（`≤ 90 MB`）、Android 双 ABI debug APK 体积门禁（`≤ 55 MB`，替换单字库后净省包体并扩大余量）与托管模拟器 24 节点触屏烟测（`.github/workflows/android-candidate.yml`） | [ADR-0002](../ADRs/0002-package-size-metrics.md)、[README](../../README.md#ci-github-actions) |
+| 玩法范围边界：当前主线仅含长剑与首层实装内容、占位色块、无音频、无科技树界面；并行原型 `origin/prototype/d5-bow@17c5c6b`（弓，已拍板定案）与 `origin/prototype/ui-clarity@0615e82`（分辨率/字体对比，已定案）作为只读分支留存，不合入 `main` | §7 D5、[ADR-0005](../ADRs/0005-logical-resolution-and-ui-font.md) |
 
-| 事实                                                                                                                 | 证据                                                                                                                                                                                                             |
-| ------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 切片 1（手感原型）与切片 2（种子路线、两场战斗、三选一契约、局内印记、试玩结算）已签收，双端真机跑通                                                               | [启动计划验收记录](../archived/vs1-vs2/minimal_bootup_plan.md)、[切片 2 计划](../archived/vs1-vs2/vertical_slice_2_plan.md)                                                                                                                                         |
-| 代码：纯逻辑的路线生成、`RunState`、契约抽取与合并，加真实场景流程；无头测试以 `scripts/run_tests.ps1` 输出为准（旧草稿记录 294 项全过）                                                        | [`route_generator.gd`](../../scripts/run/route_generator.gd)、[`run_state.gd`](../../scripts/run/run_state.gd)、[`contract_draft.gd`](../../scripts/build/contract_draft.gd)；[切片 3 草稿](../archived/vs1-vs2/vertical_slice_3_plan.md) |
-| 现入口已有失败后「按任意键以同一种子重开」；尚无种子输入界面，也无首层 Boss。`RunState` 只持有生命、印记、奖励与怜悯，**没有货币字段**，但已有可序列化的快照                           | [`run_controller.gd`](../../scripts/run/run_controller.gd)、`run_state.gd`                                                                                                                                      |
-| 玩法范围仍极窄：只有长剑、一种接触伤害敌人、占位色块、**无音频、无存档**（仅触屏设置与调参预设写 `user://`）、只有第 1 层前两场战斗可玩                                       | [切片 1 规格 Out of Scope](../archived/vs1-vs2/vertical-slice-1.spec.md)                                                                                                                                          |
-| 状态欠账：`advance_to` 可同层跳点、`report_battle_result(true)` 不要求在战斗中、领奖后可重复上报                                              | [切片 3 草稿核对表](../archived/vs1-vs2/vertical_slice_3_plan.md)                                                                                                                                                                         |
-| 性能证据偏短：Android 约 2 秒滚动窗口均值 60.6 FPS、PSS 206,233 KB（上限 250 MB），尚无完整战斗全程的最低完整秒，无高频命中压力数据                             | 同上，PR #29 评论                                                                                                                                                                                                   |
-| 包体：阶段 1 前 Windows 原始 EXE 与 Android 双 ABI debug APK 均在 ADR-0002 的 `90` / `55 MB` 门禁内；资源层可动空间约 0.2%，字节数以导出与校验脚本输出为准 | [ADR-0002](../ADRs/0002-package-size-metrics.md)                                                                                                                                                               |
-| **包体门禁没有自动断言**：导出与校验脚本只记录字节数，仅有 EXE 不小于 1 MB 的下限检查；本机 PATH 上也没有 MSVC `cl` 与 `scons`（自编译模板需要先搭工具链）                  | `scripts/*.ps1` 检索、本机命令                                                                                                                                                                                        |
-
-
-文档口径已同步（2026-12-07）：[README](../../README.md) 的目标平台改为不含 iOS，并区分了逻辑视口 320×180、桌面默认窗口 960×540 与设备实际输出；[经济方案](../research/economy_system_plan.md) 的局外货币部分加了「已被科技树 v1 取代」的更正，原文保留；[构想](basic_idea.md)与 [GLOSSARY](../../GLOSSARY.md) 补了同一澄清。仍需读者留意：ADR-0002 的 MB 按 10⁶ 字节计，MiB 是同一数字的 2²⁰ 写法；README 与本文都不再缓存具体字节数，以导出、校验脚本的输出和归档记录为准。
+文档口径说明：ADR-0002 的 MB 按 `10⁶` 字节计（MiB 为 `2²⁰` 口径）；本文与 [README](../../README.md) 均不缓存实时用例数与精确字节数，以最新导出/校验脚本与 CI 输出为准。
 
 ## 5. 已定规则索引（Decisions so far）
 
 必须尊重，不重新讨论；若证据迫使重开，走 §10。出处：[构想](basic_idea.md)、[访谈](../grilling/2026-12-04-grilling-session.md)、[GLOSSARY](../../GLOSSARY.md)、ADR。
 
 - **技术与平台**：Godot 4.3、GDScript、Compatibility、逻辑分辨率 320×180（viewport 拉伸、整数缩放；桌面默认窗口 960×540，设备输出另计）；Windows + Android 8，iOS 暂不做；Web 仅可选产物，不参与验收。
+  - **变更（2026-12-09，[ADR-0005](../ADRs/0005-logical-resolution-and-ui-font.md)）**：基于阶段 3.5 一手调研与 `prototype/ui-clarity@0615e82` 双端并排实测并经用户明确拍板，逻辑分辨率升级为 **640×360**（仍保持 `viewport` 拉伸、`integer` 整数缩放；桌面默认窗口同步升至 **1280×720**），战斗房间 `FollowCamera` 采用 `zoom = Vector2(2, 2)` 保持原 `320×180` 世界空间与 `48×48` 角色格网不变；UI 与战中/调试文字统一替换并收编为单字库 **ChillBitmap 16px**（SIL OFL 1.1 子集），彻底移除旧 `Fusion Pixel 10px/8px`。
 - **性能与包体**：60 FPS 目标、45 FPS 底线、内存 ≤250 MB；包体三分口径与「禁止用非同口径手段达标」；流畅高于视觉。
 - **局结构**：3 层 × 8 节点、无分叉、种子决定，普通×2→商店→精英→休息→Boss，再插 2 个互不相邻的事件；不设宝箱；**每局 30–40 分钟是已定目标**，是否达到属实测问题；每节点结束自动存档。
 - **构筑**：契约/正负印记；稀有度三档与怜悯机制；同 ID 取高覆盖、异 ID 加法；单属性倍率封顶（伤害约 2 倍）。
@@ -150,16 +146,9 @@
 
 「可再开」同时依赖阶段 3 与阶段 6。每个阶段的 G4–G8 相同，见 §3.2，不在表里重复。
 
-### 6.3 阶段 1 的占位原则（【agent 默认】）
+### 6.3 已完成阶段归档索引（阶段 1–3 与阶段 3.5）
 
-让每个节点「最薄但可通过」，使整局真能走完，同时不把阶段 2 的内容提前做掉：
-
-- 普通战斗复用现房间；精英是同房间的更高生命值；Boss 是更高生命值的战斗（真实机制留给阶段 2、5）。
-- 商店、休息处、事件各用同一个单屏选项界面占位；休息处恢复 30% 生命，商店至少能花钱以覆盖货币不变式，事件只有「免费离开」。
-- 局内货币进入 `RunState`；局外货币只在结算页按公式显示，不落盘（落盘是阶段 3）。
-- `RunState` 保持完整可序列化，避免阶段 3 返工。
-
-理由：薄贯通要验证的是跨层不变式与整局骨架，而不是内容手感；占位越真，越容易被误当成已完成。这些是默认值，进入 `/to-spec` 前由阶段 1 的 grilling 逐项确认。
+阶段 1（三层薄贯通占位，含原占位原则）、阶段 2（首层真实商店/休息处/事件/精英/Boss 回填）、阶段 3（3 栏位局内/局外持久化与强杀恢复）的正式规格、工单与验收映射均已迁入 [`../archived/stage-1/`](../archived/stage-1/)、[`../archived/stage-2/`](../archived/stage-2/)、[`../archived/stage-3/`](../archived/stage-3/) 冻结；阶段 3.5（`640×360` 逻辑视口与 `ChillBitmap 16px` 单字库升级）决策与实测记录见 [ADR-0005](../ADRs/0005-logical-resolution-and-ui-font.md) 与 [阶段 3.5 决策计划](phase3.5-resolution-decision-plan.md)。
 
 ### 6.4 持续轨道
 
@@ -195,7 +184,7 @@
 | D5  | 远程武器与触屏输入 | 【用户已定】两键加自动瞄准成立；弓定案见下文 D5「变更（2026-12-08）」 |
 
 
-**目前没有必须立即回主对话的阻塞问题。** 阶段 1 试玩与 D5 弓方案拍板已完成；当前由用户主导的检验与决策环节如下（均不阻塞进入阶段 3 G1）：① 阶段 2 主线实机试玩与 30–40 分钟单局节奏体感核对（含 `origin/prototype/d5-bow@17c5c6b` Android 真机实拍/帧率与手感复验，供阶段 4 前参考）；② D4 程序化角色美术原型（`prototype/<name>`）的启动与审美裁定；③ 阶段 8 前是否批准 Android AAB 交付变更。
+**目前没有必须立即回主对话的阻塞问题。** 阶段 1–3、D5 弓方案拍板与阶段 3.5 分辨率/字库升级均已完成；当前由用户主导的检验与决策环节如下（均不阻塞进入阶段 4 G1）：① 新 `640×360` 主线实机试玩与 30–40 分钟单局节奏体感核对（含 `origin/prototype/d5-bow@17c5c6b` Android 真机手感复验，供阶段 4 参考）；② D4 程序化角色美术原型（`prototype/<name>`）的启动与审美裁定；③ 阶段 8 前是否批准 Android AAB 交付变更。
 
 ### D1 路线形状（【用户已定】）
 
@@ -211,7 +200,7 @@
 ### D3 包体与模板、AAB（【agent 默认】；AAB 审批属用户）
 
 - **默认**：门禁维持 ADR-0002 的 90/55 MB（原始产物），MB 取 10⁶ 字节（与 ADR-0002 的数值一致）；包体门禁断言脚本、基线增量归因与托管 Android 候选检查已落地（PR `#41`、`#59`、`#60`）；模板裁剪与 Android AAB **不进关键路径**，也不是阶段 8 的默认必做。
-- **查到的事实**：内容增长在资源层占比较小，但阶段 2 扩充字库后 Android APK 距 55 MB 上限余量已收窄至约 580 KB 级（具体字节以 `scripts/verify_android_apk.ps1` 与 `Android candidate` 输出为准）；本机没有 MSVC 与 `scons`，Windows 空项目消融需要先搭工具链，成本不确定。
+- **查到的事实**：内容增长在资源层占比较小；阶段 3.5 将 `Fusion Pixel 10px/8px` 替换为单字库 `ChillBitmap 16px` 后，Android 双 ABI debug APK 距 55 MB 上限余量已净增约 42 KB、回升至约 565 KB 级（具体字节以 `scripts/verify_android_apk.ps1` 与 `Android candidate` 输出为准）；本机没有 MSVC 与 `scons`，Windows 空项目消融需要先搭工具链，成本不确定。
 - **理由**：风险是「内容把 1.2 MB 余量吃掉」而非模板，所以先让门禁可自动守住；消融是研究类后台任务（`/research`），有空档再做，不拖主线。
 - **属于用户的部分**：ADR-0002 规定 Android AAB 或单 ABI release 属交付变更，需单独审批。默认不申请；阶段 8 前再请用户批准或放弃。
 - **会翻转默认的证据**：断言脚本显示余量在阶段 2–4 内被吃光；或用户要把 30/25 MB 提为发布门槛。
@@ -243,6 +232,7 @@
 - 首次进入的体验：主菜单、教程或引导、暂停、设置、死亡后统计；手柄是否支持。
 - 发布渠道与要求：商店页、图标与版本号、签名、上架政策（届时查一手来源）。
 - 小屏手机上的可读性底线与 **`320×180` 逻辑分辨率下汉字清晰度（跨阶段高优待议题）**：320×180 是内部逻辑视口，设备实际显示取决于整数放大后的像素与物理屏幕尺寸；用户在阶段 3 访谈（Q10）中明确反馈实机汉字像素过低难以辨认，要求在保持像素风的基础上保证字体与场景清晰可见，需在阶段 3 之后或独立专项中评估「320×180 像素世界 + 高清 UI 层」或分辨率调整方案。
+  - **进展（2026-12-09，[ADR-0005](../ADRs/0005-logical-resolution-and-ui-font.md)）**：汉字清晰度与分辨率方案已通过阶段 3.5 双端原型实测并正式拍板为 `640×360` `viewport` + `Camera2D.zoom=2` + 单字库 `ChillBitmap 16px`（见 §5 变更行）；小屏物理尺寸下的极限可读性在阶段 4/发布硬化中持续观察。
 
 ## 9. 暂不覆盖（Out of scope）
 
@@ -266,53 +256,22 @@
 4. 验收可观察：headless 测试、导出烟测、真机采样，口径明确。
 5. 能拆成数张单上下文装得下的 tracer bullet。
 
-**阶段 1 已按这五条标准走完 G4–G8 并归档（见 §6.2 与 [`../archived/stage-1/`](../archived/stage-1/)）。** 下表是阶段 1 进入 `/to-spec` 前的证据复核记录，保留作历史依据（「当前」指当时基线）；阶段 2 的 G1 重新按同一标准判定。六项复核详见[阶段 1 访谈记录](../grilling/2026-12-07-stage1-grilling.md)，均在代码与既有文档中站得住脚，未发现需要阻塞并回主对话的高代价分歧。
-
-
-| 事项             | 复核后的默认                                                                                                                          | 状态与依据                                                                                                                                                                   |
-| -------------- | ------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 精英、Boss 占位的形态  | 同房间复用 `BattleRoom` 与 `Enemy`，仅通过 `parameters.edit("enemy.max_health", ...)` 覆盖生命（普通 3【旧原型】 / 精英 5【候选】 / Boss 9【候选】），不做新行为（§6.3） | **已复核（【agent 默认】）**；已核实 `scripts/actors/enemy.gd` 通过 `enemy.max_health` 绑定 `BattleRoom.parameters`（`scripts/rooms/room.gd`），无需改动房间/敌人结构即可按节点覆盖                          |
-| 商店、休息处、事件的占位深度 | 共用同一单屏选项界面；商店提供至少 1 项可花钱的占位购买＋离开，休息处提供「恢复 30% 最大生命（向上取整，3 血回 1）＋离开」，事件仅「免费离开」                                                   | **已复核（【agent 默认】）**；当前 `RunController.PLAYABLE_TYPES` 仅含 `combat` 与 45 tick 自动退出的 `event`；改为按钮式单屏占位可覆盖货币扣减、回血与推进，且不提前做阶段 2 真实内容                                         |
-| 局内货币的奖励与初始值    | 开局 `99`【已定】；战斗奖励取【候选】普通 `12` / 精英 `28` / Boss `20`（阶段 1 固定值，标为可调参数）                                                             | **已复核（初始【已定】，奖励【agent 默认】）**；已核对[经济方案](../research/economy_system_plan.md) §1（12、28、20，区间 10–14 / 24–32 / 20）与 §4 备选方案 B（11/24/20），阶段 1 先取 §1 基准值以聚焦骨架与不变式              |
-| 通关结算页的内容       | 胜利与败北结算均显示种子、剩余生命、局内货币、合并后印记及按 `M = 精英胜场 + 2 × 通过层数 + 3 × 通关`（上限 12）算出的局外货币（只显示不落盘）；并支持同种子重开或返回改种子                              | **已复核（【agent 默认】）**；已核实 `RunController.get_summary_text()` 当前仅输出合并印记，`RunState` 尚无 `currency`、`elite_wins`、`floors_cleared` 字段；公式已与[科技树 v1](tech_tree_v1.md) 核对一致       |
-| 种子输入的范围与错误处理   | 十进制 `0–2147483647`，默认 `1`，非法输入（空值、非整数、越界）留在输入界面提示错误并保留当前局状态                                                                     | **已复核（【agent 默认】）**；已核实 `RunController.start_seed`、`RouteGenerator.generate` 与 `RunState.reset` 均接收 `int`，当前 `RouteView` 尚无输入控件，沿用[切片 3 草稿](../archived/vs1-vs2/vertical_slice_3_plan.md)口径 |
-| 测试接缝           | `RunState` 纯逻辑状态机（含节点顺序推进、战斗/领奖阶段锁、货币与统计快照）＋ `run.tscn` 真实入口的三层贯通流程测试                                                           | **已复核（【初步设想】）**；已核实 `tests/test_run_state.gd` 与 `tests/test_run_flow.gd` 现有接缝可直接承接，正式接缝确认留待 `/to-spec`（G4）                                                              |
-
-
-补充收敛项（【agent 默认】，可逆代决，有异议可推翻）：
-
-- **第 1、2 层 Boss 后重选主武器流程壳（衔接 §6.5）**：Boss 战领奖后弹出单屏占位提示「重选主武器（占位：当前仅长剑可用）→ 继续」，不提前实现多武器与对位转换，既满足 §6.5 对阶段 4 的前置流程壳要求，又保持阶段 1 最薄。
-- **状态机欠账收口**：阶段 1 在 `RunState` 中补齐顺序推进校验（禁止同层跳点与未结算推进）、战斗与领奖阶段校验，并在 `snapshot()` 中纳入 `currency` 等新增字段。
-- **术语与 ADR 结论**：阶段 1 所需术语均已在 [GLOSSARY](../../GLOSSARY.md) 中定义，无新增术语；所有占位方案均属可逆临时措施，未达 `domain-modeling` 三项阈值，不新增 ADR。
-
-两点边界：其一，`/to-spec` 与 `/to-tickets` 规定的流程确认（G4 测试接缝、G5 粒度与阻塞边）是那两个技能到时的正式环节，**本表的默认不替代它们，也不是它们的预先授权**；其二，本轮没有向用户提出这些问题，也没有发布任何 spec 或工单。
+> 阶段 1–3 均已按上述五条标准完成 G4–G8 并归档；阶段 1 历史复核表见[阶段 1 访谈记录](../grilling/2026-12-07-stage1-grilling.md)与 [`../archived/stage-1/`](../archived/stage-1/)。阶段 4 及后续阶段进入 `/to-spec` 前重新按这五条标准判定。
 
 ## 12. 下一步
 
-> 状态更新（2026-12-08 阶段 3 G5 发布，`main@a5ff6e3`）：阶段 1（`#33–#38`）与阶段 2（`#43–#49`）均已完成 G1–G8 并归档；阶段 3 的 G1–G5 全部完成，Issues `#62–#66` 已发布并同步依赖边，随文档 PR 合入 `main` 后即可切出实施 worktree 启动 G6。
+> 状态更新（2026-12-09，阶段 3.5 收口 / [PR #74](https://github.com/Endercloud001/PixelGameDemo/pull/74)）：阶段 1（`#33–#38`）、阶段 2（`#43–#49`）、阶段 3（`#62–#66`）均已归档冻结；跨阶段专项阶段 3.5（`640×360` 逻辑视口 + `ChillBitmap 16px` 单字库，[ADR-0005](../ADRs/0005-logical-resolution-and-ui-font.md)）已完成双端门禁与托管 CI 验证。
 
-### 当前可推进事项（阶段 3 G6 实施）
+### 当前可推进事项（进入阶段 4：武器与构筑广度）
 
-1. **阶段 3 G6 实施（当前主线）**：按 [stage-3-persistence.tickets.md](../specs_and_tickets/stage-3-persistence.tickets.md) 依赖分层，先合入阶段 3 文档 PR，再从最新 `main` 基线切出 worktree 依次推进 `T1 (#62)` → 并行 `T2 (#63)` + `T3 (#64)` → `T4 (#65)` → `T5 (#66)`。
-2. **跨阶段高优待议题（不阻塞阶段 3，建议阶段 3 收口后优先专项评估）**：`320×180` 逻辑分辨率下汉字清晰度与高清 UI 管线方案（见 §8 与 [阶段 3 访谈 Q10](../grilling/2026-12-08-stage3-grilling.md)）。
-3. **用户侧并行试玩/原型（不阻塞阶段 3）**：
-   - 阶段 2 主线实机试玩与 30–40 分钟整局节奏核对（必要时校准 §10 转向条件）；
-   - `origin/prototype/d5-bow@17c5c6b` 的 Android 真机试玩与帧率/内存复测（阶段 4 `/to-spec` 前收敛）；
-   - 按 §7 D4 启动角色程序化美术抛弃式原型（`prototype/<name>`，可与玩法并行）。
-
-> 以下为阶段 1 启动前的原始历史记录（保留追溯，不再作为当前待办）：
-
-1. 用户审阅本版方向与 §7 的默认；觉得哪项默认不对，直接指出即可，不必逐项回答。
-2. 阶段 1 的 `/grill-with-docs` 已在本轮完成证据复核，§11 的默认与依据已记录（见[阶段 1 访谈记录](../grilling/2026-12-07-stage1-grilling.md)），无需逐项审批；等待用户认可共享理解或提出异议。后续若获授权，才进入 `/to-spec`（含 G4 测试接缝正式确认）与 `/to-tickets`（含 G5 粒度与阻塞边确认），`/implement` 在其后。
-3. 可后台并行、不依赖用户判断的事实类工作：D3 的包体门禁断言；D4 原型的搭建。
-4. 旧 [切片 3 草稿](../archived/vs1-vs2/vertical_slice_3_plan.md) 仅作输入；与本路线冲突的范围、经济数值与验收口径，以用户裁定为准。
+1. **启动阶段 4 G1（当前主线）**：合入 [PR #74](https://github.com/Endercloud001/PixelGameDemo/pull/74) 后从最新 `main` 启动阶段 4 独立子代理 `/grill-with-docs` 访谈与 G3 调研，承接 §7 D5 已定案的弓方案，收敛 4A（远程武器与触屏自动瞄准）、4B（对位印记与换武器）、4C（双刃、印记池与平衡模拟）的规格边界后再进入 `/to-spec`（G4）与 `/to-tickets`（G5）。
+2. **用户侧并行试玩与原型（不阻塞阶段 4）**：
+   - 在 `640×360` 新主线上实机试玩，核对汉字清晰度与 30–40 分钟整局节奏（必要时按 §10 校准）；
+   - `origin/prototype/d5-bow@17c5c6b` 的 Android 真机手感复验（供阶段 4A 实现参考）；
+   - 按 §7 D4 在合适窗口启动角色程序化美术抛弃式原型（`prototype/<name>`，可与玩法并行）。
 
 ---
 
-### 阶段 1 要不要单独的起步文档？不新增
+### 阶段起步文档约定（通用）
 
-按 Matt 的流程，地图之后是 `/grill-with-docs`，它的产出是对话结论加 GLOSSARY 与 ADR 的更新，不是另一份计划；随后 `/to-spec` 才生成阶段 1 的规格（问题陈述、用户故事、实现决策、测试决策、范围外），并发布到 tracker。一份「只覆盖阶段 1 的起步文档」会在 spec 之前重写同样的内容，等于把 spec 提前写成第二个版本，并与地图、之后的 spec 与 tickets 三处重复，还可能被误当成实施许可。
-
-现有章节已够起步，直接复用：阶段范围与出口见 §6.2 的阶段 1 行；占位原则见 §6.3；已定的方向与计时检验见 §7 的 D1；进入 spec 的标准与六项先行默认见 §11；闸门与技能分工见 §3。
-
-唯一的缺口是「六项默认的复核结论」没有落点。处理办法：grilling 复核后把结论写回 §11 的表（状态改为「已复核」并补理由），术语入 GLOSSARY，难撤回的决定记 ADR，**不另起文档**。若阶段 1 的 grilling 需要运行才能回答的问题，走 `/prototype` 并以 `prototype/<name>` 分支留证；若待决问题需要外部一手证据（官方文档、源码、规范），就用 `/research` 查证并单独成文，放 `docs/research/`，再由地图指向它；是否调用只看问题是否需要外部一手证据，与篇幅无关。到 `/to-spec` 时，规格是唯一的阶段 1 正式文档。
+按 Matt 的流程，路线图之后直接进入 `/grill-with-docs`（产出访谈纪要、GLOSSARY 与 ADR 更新），随后由 `/to-spec` 生成该阶段唯一正式规格，再由 `/to-tickets` 拆票。若阶段前存在需要运行验证的问题，走 `/prototype` 并以 `prototype/<name>` 分支留证；若需要外部一手证据，走 `/research` 落盘 `docs/research/`。不额外撰写与 spec 重复的阶段起步文档。

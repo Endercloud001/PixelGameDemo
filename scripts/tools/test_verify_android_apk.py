@@ -133,11 +133,27 @@ class VerifyAndroidApkTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, self.output(result))
         text = self.output(result)
         self.assertIn("headroom_bytes=", text)
-        self.assertIn("build_sha=", text)
+        self.assertEqual("unknown", self.value(text, "build_sha"))
         for metric in ("raw_bytes=", "deflate_zip_bytes=", "uncompressed_entries_bytes="):
             self.assertIn(metric, text)
         expected = len(load_manifest()["required_data_json"])
         self.assertIn(f"json_verified={expected}", text)
+
+    def test_candidate_rejects_missing_or_mismatched_embedded_sha(self) -> None:
+        expected = "a" * 40
+        missing = self.run_script(self.make_apk(), "-BuildSha", expected)
+        self.assertNotEqual(missing.returncode, 0, self.output(missing))
+        self.assertIn("assets/BUILD_INFO.txt", self.output(missing))
+
+        entries = build_apk_entries()
+        actual = "b" * 40
+        entries["assets/BUILD_INFO.txt"] = f"BUILD_SHA={actual}\nBUILD_DIRTY=false\n".encode()
+        wrong = self.run_script(self.make_apk(entries), "-BuildSha", expected)
+        self.assertNotEqual(wrong.returncode, 0, self.output(wrong))
+        self.assertIn("APK build SHA mismatch", self.output(wrong))
+        matching = self.run_script(self.make_apk(entries), "-BuildSha", actual)
+        self.assertEqual(matching.returncode, 0, self.output(matching))
+        self.assertEqual(actual, self.value(self.output(matching), "build_sha"))
 
     def test_missing_required_json_names_the_path_and_fails(self) -> None:
         entries = build_apk_entries()

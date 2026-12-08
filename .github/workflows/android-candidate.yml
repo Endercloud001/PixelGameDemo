@@ -1,0 +1,154 @@
+name: Android candidate
+
+on:
+  pull_request:
+    branches: [main]
+    paths: &android_paths
+      - 'addons/build_info/**'
+      - 'assets/**'
+      - 'data/**'
+      - 'scenes/**'
+      - 'scripts/**'
+      - 'export_presets.cfg'
+      - 'project.godot'
+      - '.github/workflows/android-candidate.yml'
+  push:
+    branches: [main]
+    paths: *android_paths
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  apk:
+    name: Export and verify Android APK
+    runs-on: windows-2022
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Install verified Godot and Android template
+        run: ./scripts/ci/install_godot.ps1 -Destination "$env:RUNNER_TEMP/Godot" -WithAndroidTemplate
+
+      - name: Configure Android SDK and debug signing
+        run: |
+          $env:JAVA_HOME = $env:JAVA_HOME_17_X64
+          if (!$env:JAVA_HOME -or !$env:ANDROID_HOME) { throw 'JDK 17 or Android SDK is unavailable.' }
+          & "$env:ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager.bat" 'platforms;android-34' 'build-tools;34.0.0'
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $editorData = Join-Path (Split-Path -Parent $env:GODOT_BIN) 'editor_data'
+          $key = (Join-Path $editorData 'debug.keystore').Replace('\', '/')
+          & "$env:JAVA_HOME/bin/keytool.exe" -genkeypair -keystore $key -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname 'CN=Godot CI'
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $java = $env:JAVA_HOME.Replace('\', '/')
+          $sdk = $env:ANDROID_HOME.Replace('\', '/')
+          @(
+            '[gd_resource type="EditorSettings" format=3]', '', '[resource]',
+            "export/android/java_sdk_path = `"$java`"",
+            "export/android/android_sdk_path = `"$sdk`"",
+            "export/android/debug_keystore = `"$key`"",
+            'export/android/debug_keystore_user = "androiddebugkey"',
+            'export/android/debug_keystore_pass = "android"'
+          ) | Set-Content -LiteralPath (Join-Path $editorData 'editor_settings-4.3.tres') -Encoding utf8
+          Add-Content -LiteralPath $env:GITHUB_ENV -Value "JAVA_HOME=$env:JAVA_HOME"
+
+      - name: Load last verified main APK baseline
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $baselines = gh api "repos/$env:GITHUB_REPOSITORY/actions/artifacts?name=android-apk-baseline&per_page=100" --jq '[.artifacts[] | select(.expired == false and .workflow_run.head_branch == "main") | {run: .workflow_run.id, sha: .workflow_run.head_sha}]'
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          foreach ($baseline in ($baselines | ConvertFrom-Json)) {
+            if ($baseline.sha -eq $env:GITHUB_SHA) { continue }
+            git merge-base --is-ancestor $baseline.sha $env:GITHUB_SHA
+            if ($LASTEXITCODE -ne 0) { continue }
+            gh run download $baseline.run --name android-apk-baseline --dir reports/baseline
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            $record = Get-Content reports/baseline/PixelGameDemo-debug.apk.json -Raw | ConvertFrom-Json
+            if ($record.build_sha -cne $baseline.sha -or $record.build_dirty -cne 'false') { throw 'Baseline provenance mismatch.' }
+            Add-Content -LiteralPath $env:GITHUB_ENV -Value 'APK_BASELINE=reports/baseline/PixelGameDemo-debug.apk.json'
+            Write-Host "baseline_run=$($baseline.run) baseline_build_sha=$($baseline.sha)"
+            break
+          }
+
+      - name: Export and validate the checked-out candidate
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ((git rev-parse HEAD) -cne $env:GITHUB_SHA) { throw 'Unexpected candidate SHA.' }
+          New-Item -ItemType Directory -Force -Path reports | Out-Null
+          ./scripts/export_android.ps1 -Godot $env:GODOT_BIN -AndroidSdk $env:ANDROID_HOME -RequireClean -BaselinePath $env:APK_BASELINE |
+            Tee-Object -FilePath reports/android-export.log
+          $record = Get-Content build/android/PixelGameDemo-debug.apk.json -Raw | ConvertFrom-Json
+          if ($record.build_sha -cne $env:GITHUB_SHA -or $record.build_dirty -cne 'false') { throw 'Unexpected embedded provenance.' }
+
+      - name: Upload APK and verified identity
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: android-candidate
+          path: |
+            build/android/PixelGameDemo-debug.apk
+            build/android/PixelGameDemo-debug.apk.json
+          if-no-files-found: error
+          retention-days: 7
+          overwrite: true
+
+      - name: Publish main APK size baseline
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: android-apk-baseline
+          path: build/android/PixelGameDemo-debug.apk.json
+          if-no-files-found: error
+          retention-days: 90
+          overwrite: true
+
+      - name: Upload verification log
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: android-export-log-${{ github.run_attempt }}
+          path: reports/android-export.log
+          retention-days: 7
+
+  device:
+    name: Android touch gameplay smoke
+    needs: apk
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: android-candidate
+          path: build/android
+
+      - name: Enable KVM access for Android emulator
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Exercise real touch input on the candidate APK
+        uses: reactivecircus/android-emulator-runner@1dcd0090116d15e7c562f8db72807de5e036a4ed # v2.34.0
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
+          script: bash scripts/ci/android_touch_smoke.sh
+
+      - name: Upload device evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: android-device-evidence-${{ github.run_attempt }}
+          path: reports/android-device
+          retention-days: 7

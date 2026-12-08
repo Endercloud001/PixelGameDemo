@@ -6,8 +6,8 @@ extends GdUnitTestSuite
 ## 同层下一场战斗共享消耗，以及「背水增伤」在局内低生命条件下生效。
 
 const RUN_SCENE := "res://scenes/run/run.tscn"
+const BattleSettlement = preload("res://scripts/demo/battle_settlement.gd")
 const SEED := 11
-const MAX_WAIT_TICKS := 240
 
 var _run: RunController
 
@@ -22,32 +22,17 @@ func after_test() -> void:
 	_run = null
 
 
-func _wait_until(condition: Callable) -> bool:
-	for i in MAX_WAIT_TICKS:
-		if condition.call():
-			return true
-		await get_tree().physics_frame
-	return condition.call()
-
-
-func _kill_enemy(room: BattleRoom) -> void:
-	# 首层普通战斗可能同场 1–2 只敌人；全部击杀后房间才会判定胜利。
-	for enemy in room.get_enemies():
-		enemy.notify_contact_landed()
-		enemy.take_damage(enemy.get_max_health(), room.get_player().position)
-
-
 func _settle_combat_node(floor_index: int, node_index: int, node_type: String) -> void:
 	assert_bool(_run.select_node(floor_index, node_index)).is_true()
 	var room := _run.get_current_room()
 	room.parameters.edit("enemy.death_fade_ticks", 2)
 	await get_tree().physics_frame
-	_kill_enemy(room)
+	BattleSettlement.defeat_all(room)
 	if node_type == RouteGenerator.TYPE_BOSS:
-		assert_bool(await _wait_until(_run.is_awaiting_weapon_reselect)).is_true()
+		assert_bool(await BattleSettlement.wait_for_win(room, _run, _run.is_awaiting_weapon_reselect)).is_true()
 		assert_bool(_run.continue_weapon_reselect()).is_true()
 	else:
-		assert_bool(await _wait_until(_run.is_awaiting_contract)).is_true()
+		assert_bool(await BattleSettlement.wait_for_win(room, _run, _run.is_awaiting_contract)).is_true()
 		assert_bool(_run.choose_contract(0)).is_true()
 
 
@@ -88,8 +73,8 @@ func test_run_injects_last_stand_and_benedictions_and_writes_back_remaining() ->
 
 	first_room.parameters.edit("enemy.death_fade_ticks", 2)
 	await get_tree().physics_frame
-	_kill_enemy(first_room)
-	assert_bool(await _wait_until(_run.is_awaiting_contract)).is_true()
+	BattleSettlement.defeat_all(first_room)
+	assert_bool(await BattleSettlement.wait_for_win(first_room, _run, _run.is_awaiting_contract)).is_true()
 	assert_int(state.last_stand_charges).is_zero()
 	assert_bool(_run.choose_contract(0)).is_true()
 
@@ -129,8 +114,8 @@ func test_floor_boss_advance_resets_last_stand_charges_and_hud() -> void:
 
 	first_room.parameters.edit("enemy.death_fade_ticks", 2)
 	await get_tree().physics_frame
-	_kill_enemy(first_room)
-	assert_bool(await _wait_until(_run.is_awaiting_contract)).is_true()
+	BattleSettlement.defeat_all(first_room)
+	assert_bool(await BattleSettlement.wait_for_win(first_room, _run, _run.is_awaiting_contract)).is_true()
 	assert_bool(_run.choose_contract(0)).is_true()
 	assert_int(_run.get_run_state().last_stand_charges).is_zero()
 

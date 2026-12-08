@@ -434,7 +434,7 @@ def measured_surfaceflinger_fps(record) -> dict | None:
     return record
 
 
-def _battle_fps_problems(battle: dict, index: int) -> list[str]:
+def _battle_fps_problems(battle: dict, index: int, require_complete_seconds: bool) -> list[str]:
     problems: list[str] = []
     fps = battle.get("fps")
     if not isinstance(fps, dict):
@@ -446,9 +446,10 @@ def _battle_fps_problems(battle: dict, index: int) -> list[str]:
             f"{SURFACEFLINGER_FPS_SOURCE}，不能用 refresh_ns 等替代"
         )
     complete_seconds = fps.get("complete_seconds")
-    if not _is_int(complete_seconds) or complete_seconds < 1:
+    minimum = int(require_complete_seconds)
+    if not _is_int(complete_seconds) or complete_seconds < minimum:
         problems.append(
-            f"battles[{index}].fps.complete_seconds 必须为正整数（至少一个完整秒）"
+            f"battles[{index}].fps.complete_seconds 必须为整数，最小为 {minimum}"
         )
     per_second = fps.get("per_second_fps")
     if not isinstance(per_second, list) or not all(_is_int(value) for value in per_second):
@@ -471,7 +472,7 @@ def _battle_fps_problems(battle: dict, index: int) -> list[str]:
     return problems
 
 
-def validate_evidence_report(evidence: dict) -> list[str]:
+def validate_evidence_report(evidence: dict, *, require_complete_seconds: bool = True) -> list[str]:
     """校验 P2-9 证据口径；返回问题列表，空列表表示可汇总。"""
     if not isinstance(evidence, dict):
         return ["evidence 必须是对象"]
@@ -499,7 +500,7 @@ def validate_evidence_report(evidence: dict) -> list[str]:
         if not isinstance(battle, dict):
             problems.append(f"battles[{index}] 必须是对象")
             continue
-        problems.extend(_battle_fps_problems(battle, index))
+        problems.extend(_battle_fps_problems(battle, index, require_complete_seconds))
     return problems
 
 
@@ -845,6 +846,11 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--height", type=int, help="显式覆盖屏幕高度（默认 wm size 检测）。")
     parser.add_argument("--seed", type=int, default=1, choices=(1,), help="局内种子。")
     parser.add_argument("--device-label", default="", help="设备标签，如 'MuMu 12' 或手机型号。")
+    parser.add_argument("--expected-apk-sha256", help="要求设备已安装的 APK 与候选包 SHA-256 一致。")
+    parser.add_argument(
+        "--gameplay-only", action="store_true",
+        help="只判定设备上的玩法流程，保留采样且不应用 FPS/PSS 门槛。",
+    )
     parser.add_argument(
         "--package", default=DEFAULT_PACKAGE, help=f"Android 包名，默认 {DEFAULT_PACKAGE}。"
     )
@@ -987,7 +993,10 @@ def fight(
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    args = build_parser().parse_args(argv)
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    if args.expected_apk_sha256 and not _SHA256_RE.fullmatch(args.expected_apk_sha256):
+        parser.error("--expected-apk-sha256 需要 64 位十六进制值")
 
     out_dir = Path(args.out_dir) if args.out_dir else default_out_dir()
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -1011,6 +1020,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         raise RuntimeError(f"Could not locate installed base APK for {args.package}")
     apk_sha256 = adb.shell("sha256sum", base_apk.group(1)).split()[0]
     log(f"installed APK sha256: {apk_sha256}")
+    if args.expected_apk_sha256 and apk_sha256.lower() != args.expected_apk_sha256.lower():
+        raise RuntimeError(f"Installed APK does not match candidate SHA-256: {args.expected_apk_sha256}")
 
     if args.width and args.height:
         screen_w, screen_h = landscape_resolution(args.width, args.height)
@@ -1202,9 +1213,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         gate_checks.append(f"gameplay_error: {failure}")
     if len(battles_report) != 12:
         gate_checks.append(f"battles={len(battles_report)}，预期 12")
-    if min(all_complete_seconds, default=0) < 45:
+    if not args.gameplay_only and min(all_complete_seconds, default=0) < 45:
         gate_checks.append("最低完整秒 FPS 低于 45")
-    if not (0 < max(pss_values, default=0) * 1024 <= 250_000_000):
+    if not args.gameplay_only and not (0 < max(pss_values, default=0) * 1024 <= 250_000_000):
         gate_checks.append("PSS 缺失或超过 250 MB")
     if log_errors:
         gate_checks.append(f"logcat 错误 {len(log_errors)} 条")
@@ -1250,15 +1261,16 @@ def main(argv: Sequence[str] | None = None) -> int:
         "gameplay_error": failure,
         "log_errors": log_errors,
         "log_warnings": log_warnings,
-        "gate": {"passed": passed, "checks": gate_checks},
+        "gate": {"passed": passed, "checks": gate_checks, "performance_required": not args.gameplay_only},
         "godot_logcat": logcat,
     }
-    evidence_problems = validate_evidence_report(evidence)
+    evidence_problems = validate_evidence_report(evidence, require_complete_seconds=not args.gameplay_only)
     if evidence_problems:
         passed = False
         evidence["gate"] = {
             "passed": False,
             "checks": gate_checks + [f"证据口径: {problem}" for problem in evidence_problems],
+            "performance_required": not args.gameplay_only,
         }
     summary = summarize_evidence(evidence)
     evidence_path = out_dir / "android_evidence.json"

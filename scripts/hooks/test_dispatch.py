@@ -219,6 +219,18 @@ class DispatchSubprocessTests(unittest.TestCase):
             self.payload()["argv"],
         )
 
+    def test_dispatch_retry_uses_original_workspace_or_fails_before_launch(self) -> None:
+        retry = [*AGENT_ARGS, "--", "--task", "task_example", "--retry-of", "ctx_original"]
+        invalid = self.dispatch(*retry, "--worktree=new-child")
+        self.assertEqual(2, invalid.returncode, invalid.stderr)
+        self.assertFalse(self.out.exists())
+        result = self.dispatch(*retry)
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertEqual(
+            ["orchestration", "worker-start", *AGENT_ARGS, "--task", "task_example", "--retry-of", "ctx_original"],
+            self.payload()["argv"],
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

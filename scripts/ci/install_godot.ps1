@@ -5,7 +5,8 @@
 # 成功后在 CI 中把 GODOT_BIN 写入 GITHUB_ENV，供后续步骤传给 -Godot。
 param(
     [Parameter(Mandatory = $true)][string]$Destination,
-    [switch]$WithTemplates
+    [switch]$WithTemplates,
+    [switch]$WithAndroidTemplate
 )
 
 $ErrorActionPreference = 'Stop'
@@ -58,7 +59,7 @@ if ($LASTEXITCODE -ne 0 -or $version -notmatch '^4\.3\.stable\.official\.[0-9a-f
 }
 Write-Host "godot_version=$version"
 
-if ($WithTemplates) {
+if ($WithTemplates -or $WithAndroidTemplate) {
     $templatesPath = Get-Verified $templatesTpz $templatesSha
     $tplTmp = Join-Path $Destination 'templates_extract'
     [System.IO.Compression.ZipFile]::ExtractToDirectory($templatesPath, $tplTmp)
@@ -67,13 +68,14 @@ if ($WithTemplates) {
     if ($tplVersion -ne '4.3.stable') {
         throw "导出模板版本不符：'$tplVersion'"
     }
-    $winTemplate = Join-Path $tplSource 'windows_release_x86_64.exe'
-    if (-not (Test-Path -LiteralPath $winTemplate -PathType Leaf)) {
-        throw "缺少 Windows release 模板：$winTemplate"
-    }
     $tplTarget = Join-Path $godotDir 'editor_data\export_templates\4.3.stable'
     New-Item -ItemType Directory -Path $tplTarget -Force | Out-Null
-    Copy-Item -LiteralPath (Join-Path $tplSource 'version.txt'), $winTemplate -Destination $tplTarget
+    $requestedTemplates = @('version.txt')
+    if ($WithTemplates) { $requestedTemplates += 'windows_release_x86_64.exe' }
+    if ($WithAndroidTemplate) { $requestedTemplates += 'android_source.zip' }
+    foreach ($name in $requestedTemplates) {
+        Copy-Item -LiteralPath (Join-Path $tplSource $name) -Destination $tplTarget
+    }
     Write-Host "export_templates=$tplTarget version=$tplVersion"
 }
 

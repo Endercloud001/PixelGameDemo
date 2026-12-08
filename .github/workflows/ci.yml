@@ -62,6 +62,25 @@ jobs:
           if ($files[0].Length -le 0) { throw "JUnit 为空：$($files[0].FullName)" }
           Write-Host "junit=$($files[0].FullName) bytes=$($files[0].Length)"
 
+      - name: Prepare read-only review snapshot for the tested merge candidate
+        if: github.event_name == 'pull_request'
+        run: |
+          $base = git rev-parse 'HEAD^1'
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $diagnostic = Get-ChildItem -Path 'reports/test-*' -Filter diagnostics.log -File -Recurse
+          $junit = Get-ChildItem -Path 'reports/test-*' -Filter results.xml -File -Recurse
+          python -B scripts/tools/evidence_guard.py --review-base $base --review-head $env:GITHUB_SHA --review-output reports/review --attachment $diagnostic.FullName --attachment $junit.FullName
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Upload tested candidate review snapshot
+        if: github.event_name == 'pull_request'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: review-snapshot-attempt-${{ github.run_attempt }}
+          path: reports/review/
+          if-no-files-found: error
+          retention-days: 7
+
       - name: Upload JUnit and diagnostics
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2

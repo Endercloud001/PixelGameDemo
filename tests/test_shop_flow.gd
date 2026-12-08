@@ -3,9 +3,9 @@ extends GdUnitTestSuite
 ## 真实 run.tscn 的商店驻留交互接缝：购买、净化面板、刷新、离开、键鼠/触屏与触点隔离。
 
 const RUN_SCENE := "res://scenes/run/run.tscn"
+const BattleSettlement = preload("res://scripts/demo/battle_settlement.gd")
 ## 种子 1 第 1 层为 [combat, combat, shop, elite, ...]，进店前只需打两场战斗。
 const SEED := 1
-const MAX_WAIT_TICKS := 240
 
 var _run: RunController
 
@@ -20,28 +20,13 @@ func after_test() -> void:
 	_run = null
 
 
-func _wait_until(condition: Callable) -> bool:
-	for i in MAX_WAIT_TICKS:
-		if condition.call():
-			return true
-		await get_tree().physics_frame
-	return condition.call()
-
-
-func _kill_enemy(room: BattleRoom) -> void:
-	# 首层普通战斗可能同场 1–2 只敌人；全部击杀后房间才会判定胜利。
-	for enemy in room.get_enemies():
-		enemy.notify_contact_landed()
-		enemy.take_damage(enemy.get_max_health(), room.get_player().position)
-
-
 func _enter_and_win(floor_index: int, node_index: int) -> void:
 	assert_bool(_run.select_node(floor_index, node_index)).is_true()
 	var room := _run.get_current_room()
 	room.parameters.edit("enemy.death_fade_ticks", 2)
 	await get_tree().physics_frame
-	_kill_enemy(room)
-	assert_bool(await _wait_until(_run.is_awaiting_contract)).is_true()
+	BattleSettlement.defeat_all(room)
+	assert_bool(await BattleSettlement.wait_for_win(room, _run, _run.is_awaiting_contract)).is_true()
 	assert_bool(_run.choose_contract(0)).is_true()
 
 
@@ -320,8 +305,8 @@ func test_controller_injects_shop_buffs_and_bounty_into_the_next_battle() -> voi
 
 	room.parameters.edit("enemy.death_fade_ticks", 2)
 	await get_tree().physics_frame
-	_kill_enemy(room)
-	assert_bool(await _wait_until(_run.is_awaiting_contract)).is_true()
+	BattleSettlement.defeat_all(room)
+	assert_bool(await BattleSettlement.wait_for_win(room, _run, _run.is_awaiting_contract)).is_true()
 	assert_int(state.currency).is_equal(
 		currency_before + RunState.ELITE_CURRENCY_REWARD + 5
 	)

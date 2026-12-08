@@ -529,6 +529,13 @@ class EvidenceReportTests(unittest.TestCase):
         problems = subject.validate_evidence_report(make_evidence(battles=[battle]))
         self.assertTrue(any("complete_seconds" in problem for problem in problems))
 
+    def test_gameplay_only_preserves_zero_complete_seconds(self):
+        battle = make_battle()
+        battle["fps"].update(complete_seconds=0, per_second_fps=[])
+        evidence = make_evidence(battles=[battle])
+        self.assertTrue(subject.validate_evidence_report(evidence))
+        self.assertFalse(subject.validate_evidence_report(evidence, require_complete_seconds=False))
+
     def test_missing_log_warnings_fails(self):
         evidence = make_evidence()
         evidence.pop("log_warnings")

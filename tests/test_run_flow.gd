@@ -3,6 +3,7 @@ extends GdUnitTestSuite
 ## 真实入口的流程集成测试：地图 → 战斗 → 契约 → 地图，房间不做替身。
 
 const RUN_SCENE := "res://scenes/run/run.tscn"
+const BattleSettlement = preload("res://scripts/demo/battle_settlement.gd")
 ## 第 1 层为「战斗、战斗、事件、商店……」，可连续走两场战斗再遇到事件。
 const SEED := 11
 const MAX_WAIT_TICKS := 240
@@ -53,82 +54,13 @@ func _wait_until(condition: Callable) -> bool:
 	return condition.call()
 
 
-## 统一的清场等待契约：敌人全部淡出且进入指定胜利阶段才算清场。
-## 超时时打印剩余敌人数、各敌人状态与当前阶段，避免旧单敌助手静默拖长等待。
-func _wait_for_clear(room, settled: Callable) -> bool:
-	for i in MAX_WAIT_TICKS:
-		if _is_room_cleared(room) and bool(settled.call()):
-			return true
-		await get_tree().physics_frame
-	var cleared: bool = _is_room_cleared(room) and bool(settled.call())
-	if not cleared:
-		print("CLEAR_WAIT_TIMEOUT %s" % _clear_diagnostic(room))
-	return cleared
-
-
-## 终局 Boss 会在胜利回调里立即丢弃房间，此时已无敌人可清；房间释放即视为清场。
-func _is_room_cleared(room) -> bool:
-	return not is_instance_valid(room) or room.get_enemies().is_empty()
-
-
-func _clear_diagnostic(room) -> String:
-	if not is_instance_valid(room):
-		return "remaining=0 [room freed] phase=%s" % _phase_name()
-	var entries: Array[String] = []
-	for enemy in room.get_enemies():
-		entries.append("%s hp=%d/%d state=%s targetable=%s dying=%s" % [
-			enemy.get_kind(),
-			enemy.get_health(),
-			enemy.get_max_health(),
-			enemy.get_behavior_state(),
-			str(enemy.is_targetable()),
-			str(enemy.is_dying()),
-		])
-	return "remaining=%d [%s] phase=%s" % [
-		entries.size(), ", ".join(entries), _phase_name(),
-	]
-
-
-func _phase_name() -> String:
-	if _run == null:
-		return "no_run"
-	if _run.is_awaiting_contract():
-		return "awaiting_contract"
-	if _run.is_awaiting_weapon_reselect():
-		return "awaiting_weapon_reselect"
-	if _run.is_awaiting_restart():
-		return "awaiting_restart"
-	if _run.get_current_room() == null:
-		return "no_room"
-	return "battle"
-
-
-func _kill_enemy(room: BattleRoom) -> void:
-	# 首层普通战斗可能同场 1–2 只敌人；全部击杀后房间才会判定胜利。
-	for enemy in room.get_enemies():
-		enemy.notify_contact_landed()
-		enemy.take_damage(enemy.get_max_health(), room.get_player().position)
-
-
-## 击杀本场全部敌人，并等待该节点类型对应的明确胜利结算阶段。
-func _clear_combat(room: BattleRoom, node_type: String, floor_index: int) -> bool:
-	_kill_enemy(room)
-	var settled: Callable = _run.is_awaiting_contract
-	if node_type == RouteGenerator.TYPE_BOSS:
-		if floor_index >= RouteGenerator.FLOOR_COUNT - 1:
-			settled = _run.is_awaiting_restart
-		else:
-			settled = _run.is_awaiting_weapon_reselect
-	return await _wait_for_clear(room, settled)
-
-
 func _enter_and_win(floor_index: int, node_index: int) -> BattleRoom:
 	assert_bool(_run.select_node(floor_index, node_index)).is_true()
 	var room := _run.get_current_room()
 	room.parameters.edit("enemy.death_fade_ticks", 2)
 	await get_tree().physics_frame
 	var node_type: String = RouteGenerator.node_at(_run.get_route(), floor_index, node_index)["type"]
-	assert_bool(await _clear_combat(room, node_type, floor_index)).is_true()
+	assert_bool(await BattleSettlement.win_node(room, _run, node_type, floor_index)).is_true()
 	return room
 
 
@@ -142,7 +74,7 @@ func _complete_full_run() -> void:
 				var room := _run.get_current_room()
 				room.parameters.edit("enemy.death_fade_ticks", 2)
 				await get_tree().physics_frame
-				assert_bool(await _clear_combat(room, node_type, f)).is_true()
+				assert_bool(await BattleSettlement.win_node(room, _run, node_type, f)).is_true()
 				if node_type == RouteGenerator.TYPE_BOSS and f < RouteGenerator.FLOOR_COUNT - 1:
 					assert_bool(_run.continue_weapon_reselect()).is_true()
 				elif node_type != RouteGenerator.TYPE_BOSS:
@@ -271,11 +203,11 @@ func test_first_combat_grants_currency_after_fade_and_locks_until_contract_chose
 	var room := _run.get_current_room()
 	room.parameters.edit("enemy.death_fade_ticks", 2)
 	await get_tree().physics_frame
-	_kill_enemy(room)
+	BattleSettlement.defeat_all(room)
 	assert_bool(_run.is_awaiting_contract()).is_false()
 	assert_int(state.currency).is_equal(99)
 
-	assert_bool(await _wait_for_clear(room, _run.is_awaiting_contract)).is_true()
+	assert_bool(await BattleSettlement.wait_for_win(room, _run, _run.is_awaiting_contract)).is_true()
 	assert_int(state.currency).is_equal(111)
 	assert_bool(_contract_view().visible).is_true()
 	assert_bool(_run.select_node(0, 1)).is_false()
@@ -367,7 +299,7 @@ func test_multi_enemy_opening_settles_only_after_every_enemy_fades() -> void:
 	# 第二只仍在淡出：不能立刻弹出契约，也不能提前发奖励。
 	assert_bool(_run.is_awaiting_contract()).is_false()
 	assert_int(state.currency).is_equal(currency_before)
-	assert_bool(await _wait_for_clear(room, _run.is_awaiting_contract)).is_true()
+	assert_bool(await BattleSettlement.wait_for_win(room, _run, _run.is_awaiting_contract)).is_true()
 	assert_int(state.currency).is_equal(currency_before + RunState.COMBAT_CURRENCY_REWARD)
 	assert_bool(_contract_view().visible).is_true()
 	assert_str(state.pending_reward_id()).is_equal("reward_0")
@@ -392,8 +324,8 @@ func test_second_battle_reads_first_contract_marks_and_health() -> void:
 	first.parameters.edit("enemy.death_fade_ticks", 2)
 	await get_tree().physics_frame
 	assert_bool(first.get_player().take_damage(1, first.get_enemy().global_position)).is_true()
-	_kill_enemy(first)
-	assert_bool(await _wait_for_clear(first, _run.is_awaiting_contract)).is_true()
+	BattleSettlement.defeat_all(first)
+	assert_bool(await BattleSettlement.wait_for_win(first, _run, _run.is_awaiting_contract)).is_true()
 	assert_int(_run.get_run_state().health).is_equal(RunState.INITIAL_HEALTH - 1)
 	var chosen: Dictionary = _run.get_offered_contracts()[0]
 	assert_bool(_run.choose_contract(0)).is_true()
@@ -410,8 +342,8 @@ func test_second_battle_reads_first_contract_marks_and_health() -> void:
 
 	second.parameters.edit("enemy.death_fade_ticks", 2)
 	await get_tree().physics_frame
-	_kill_enemy(second)
-	assert_bool(await _wait_for_clear(second, _run.is_awaiting_contract)).is_true()
+	BattleSettlement.defeat_all(second)
+	assert_bool(await BattleSettlement.wait_for_win(second, _run, _run.is_awaiting_contract)).is_true()
 	assert_int(_run.get_offered_contracts().size()).is_equal(3)
 	assert_str(_run.get_run_state().pending_reward_id()).is_equal("reward_1")
 	assert_bool(_run.choose_contract(2)).is_true()
@@ -606,7 +538,7 @@ func test_second_battle_ends_with_summary_merging_same_mark_id_and_restarts() ->
 			)
 			battle_room.parameters.edit("enemy.death_fade_ticks", 2)
 			await get_tree().physics_frame
-			assert_bool(await _clear_combat(battle_room, node_type, f)).is_true()
+			assert_bool(await BattleSettlement.win_node(battle_room, _run, node_type, f)).is_true()
 			if node_type == RouteGenerator.TYPE_BOSS and f < RouteGenerator.FLOOR_COUNT - 1:
 				assert_bool(_run.continue_weapon_reselect()).is_true()
 			elif node_type != RouteGenerator.TYPE_BOSS:
@@ -1204,7 +1136,7 @@ func test_full_three_floor_24_node_run_verifies_hp_currency_boss_reselect_and_va
 					assert_int(enemy.get_max_health()).is_equal(expected_hp)
 				room.parameters.edit("enemy.death_fade_ticks", 2)
 				await get_tree().physics_frame
-				assert_bool(await _clear_combat(room, node_type, f)).is_true()
+				assert_bool(await BattleSettlement.win_node(room, _run, node_type, f)).is_true()
 
 				if node_type == RouteGenerator.TYPE_BOSS:
 					expected_currency += RunState.BOSS_CURRENCY_REWARD
@@ -1424,7 +1356,7 @@ func _walk_deterministic_24_node_run(damage_first_combat: bool) -> Dictionary:
 					assert_bool(player.take_damage(1, room.get_enemy().global_position)).is_true()
 					took_first_combat_damage = true
 					await _ticks(2)
-				assert_bool(await _clear_combat(room, node_type, f)).is_true()
+				assert_bool(await BattleSettlement.win_node(room, _run, node_type, f)).is_true()
 				if node_type == RouteGenerator.TYPE_BOSS and f < RouteGenerator.FLOOR_COUNT - 1:
 					assert_bool(_run.continue_weapon_reselect()).is_true()
 				elif node_type != RouteGenerator.TYPE_BOSS:

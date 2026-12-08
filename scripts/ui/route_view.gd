@@ -26,11 +26,11 @@ const HINT_TEXTS := {
 const HINT_SECONDS := 1.6
 const INPUT_GRACE_TICKS := 8
 
-const NODE_SIZE := Vector2(30, 36)
-const NODE_STEP_X := 36.0
-const ORIGIN_X := 28.0
-const FLOOR_ROW_Y: Array[float] = [128.0, 76.0, 24.0]
-const BORDER := 2.0
+const NODE_SIZE := Vector2(60, 72)
+const NODE_STEP_X := 72.0
+const ORIGIN_X := 56.0
+const FLOOR_ROW_Y: Array[float] = [256.0, 152.0, 48.0]
+const BORDER := 4.0
 const PLACEHOLDER_TEXT := "仅占位"
 
 const TYPE_COLORS := {
@@ -72,8 +72,7 @@ var _input_grace_ticks := 0
 
 func _ready() -> void:
 	UiFont.apply_tree(self)
-	_seed_input.add_theme_font_override("font", UiFont.FONT_10)
-	_seed_input.add_theme_font_size_override("font_size", UiFont.SIZE_NORMAL)
+	UiFont.apply_emphasis($Title)
 	_seed_input.text = str(DEFAULT_SEED)
 	_seed_input.text_submitted.connect(_on_seed_text_submitted)
 	_seed_input.gui_input.connect(_on_seed_input_gui_input)
@@ -84,7 +83,7 @@ func _ready() -> void:
 		floor_label.name = "Floor%d" % floor_index
 		floor_label.text = "%d层" % (floor_index + 1)
 		UiFont.apply(floor_label)
-		floor_label.position = Vector2(4, FLOOR_ROW_Y[floor_index] + 12)
+		floor_label.position = Vector2(8, FLOOR_ROW_Y[floor_index] + 24)
 		floor_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		_container.add_child(floor_label)
 		for node_index in RouteGenerator.NODES_PER_FLOOR:
@@ -258,8 +257,8 @@ func _build_node(floor_index: int, node_index: int) -> void:
 	fill.size = NODE_SIZE - Vector2(BORDER, BORDER) * 2.0
 	fill.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	frame.add_child(fill)
-	fill.add_child(_make_label("Type", 2.0, fill.size.x))
-	var placeholder := _make_label("Placeholder", 18.0, fill.size.x)
+	fill.add_child(_make_label("Type", 6.0, fill.size.x))
+	var placeholder := _make_label("Placeholder", 38.0, fill.size.x)
 	placeholder.text = PLACEHOLDER_TEXT
 	fill.add_child(placeholder)
 	_container.add_child(frame)
@@ -269,11 +268,11 @@ func _build_node(floor_index: int, node_index: int) -> void:
 func _make_label(label_name: String, top: float, width: float) -> Label:
 	var label := Label.new()
 	label.name = label_name
-	UiFont.apply(label, UiFont.SIZE_SMALL)
+	UiFont.apply(label)
 	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	label.clip_text = true
 	label.position = Vector2(0, top)
-	label.size = Vector2(width, 12)
+	label.size = Vector2(width, 24)
 	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	return label
 

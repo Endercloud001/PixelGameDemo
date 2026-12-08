@@ -95,6 +95,7 @@ func _ready() -> void:
 	if OS.has_feature("android") and OS.is_debug_build():
 		RenderingServer.frame_post_draw.connect(_record_battle_frame)
 	UiFont.apply_tree(_message)
+	UiFont.apply_emphasis(_message_label)
 	EconomyRules.rules()
 	ShopRules.rules()
 	ShopItems.items()

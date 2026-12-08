@@ -12,9 +12,9 @@ const TITLE_TEXT := "重选主武器（占位）"
 const BODY_TEXT := "当前仅长剑可用"
 const CONTINUE_TEXT := "继续"
 
-const BUTTON_SIZE := Vector2(224, 28)
-const BUTTON_POS := Vector2(48, 114)
-const BORDER := 2.0
+const BUTTON_SIZE := Vector2(448, 56)
+const BUTTON_POS := Vector2(96, 228)
+const BORDER := 4.0
 
 const BORDER_COLOR := Color(0.85, 0.68, 0.25)
 const FILL_COLOR := Color(0.12, 0.11, 0.16)
@@ -30,6 +30,7 @@ var _locked := false
 
 func _ready() -> void:
 	UiFont.apply_tree(self)
+	UiFont.apply_emphasis($Title)
 	_title.text = TITLE_TEXT
 	_body.text = BODY_TEXT
 	_continue_button = _build_button("ContinueButton", BUTTON_POS, _on_continue_input)

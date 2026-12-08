@@ -43,14 +43,14 @@ func _touch(control: Control) -> void:
 
 
 func test_three_cards_side_by_side_inside_screen() -> void:
-	var screen := Rect2(0, 0, 320, 180)
+	var screen := Rect2(0, 0, 640, 360)
 	var previous_right := -1.0
 	for index in 3:
 		var card := _view.get_card_rect(index)
 		assert_object(card).is_not_null()
 		assert_bool(card.visible).is_true()
 		var rect := card.get_global_rect()
-		assert_float(rect.size.x).is_less_equal(96.0)
+		assert_float(rect.size.x).is_equal(192.0)
 		assert_bool(screen.encloses(rect)).is_true()
 		assert_float(rect.position.x).is_greater(previous_right)
 		previous_right = rect.end.x

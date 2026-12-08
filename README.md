@@ -41,7 +41,7 @@
 
 工具链版本：**Godot 4.3.stable**，**gdUnit4 4.3.1**（以 `addons/gdUnit4` 入库）。
 
-- 用 Godot 4.3 打开本目录下的 `project.godot`，按 **F5** 从 `res://scenes/run/run.tscn` 打开主界面。点击「开始游戏」查看 3 个存档栏位，选择空栏位输入种子开局，或选择已有存档续跑。单房间手感回归用 `res://scenes/rooms/room_01.tscn` 单独启动。桌面窗口默认 960×540（`project.godot` 的窗口尺寸覆盖，即逻辑视口的 3 倍），可自由缩放，像素按整数倍放大保持锐利。
+- 用 Godot 4.3 打开本目录下的 `project.godot`，按 **F5** 从 `res://scenes/run/run.tscn` 打开主界面。点击「开始游戏」查看 3 个存档栏位，选择空栏位输入种子开局，或选择已有存档续跑。单房间手感回归用 `res://scenes/rooms/room_01.tscn` 单独启动。桌面窗口默认 1280×720（`project.godot` 的窗口尺寸覆盖，即逻辑视口的 2 倍），可自由缩放，像素按整数倍放大保持锐利。
 - 运行全部自动化测试（headless，不需要窗口）：
 
   ```powershell
@@ -116,7 +116,7 @@ adb install -r build/android/PixelGameDemo-debug.apk
 adb shell am start -n org.pixelgamedemo.vs1/com.godot.game.GodotApp
 ```
 
-游戏内部以 320×180 的逻辑视口渲染，再按能放进设备屏幕的最大整数倍放大，屏幕多出的部分留黑边；设备的物理分辨率因机型而异，不等于 320×180。用左侧摇杆移动，右侧两个按钮跳跃和挥砍。官方模板中的两套 ABI 均会进入 APK。生成的 `android/`、签名文件和 `build/` 保留在本地。
+游戏内部以 640×360 的逻辑视口渲染，再按能放进设备屏幕的最大整数倍放大，屏幕多出的部分留黑边；设备的物理分辨率因机型而异，不等于 640×360。用左侧摇杆移动，右侧两个按钮跳跃和挥砍。官方模板中的两套 ABI 均会进入 APK。生成的 `android/`、签名文件和 `build/` 保留在本地。
 
 实测字节数、SHA-256 与 ADR-0002 三口径（原始产物、下载压缩、未压缩条目总和）以 `scripts/export_android.ps1` 和 `scripts/verify_android_apk.ps1` 的门禁输出为准：debug APK 原始产物硬门禁为 `≤ 55 MB`，真机性能口径为最低完整秒 `≥ 45 FPS`、`TOTAL PSS ≤ 250 MB`。阶段 1 的基线采样（双 ABI APK、小米 `22041211AC` 24 节点通关与 12 场完整战斗）记录在 [`docs/archived/stage-1/`](docs/archived/stage-1/)；单次采样证据写入已被忽略的 `reports/`，不随仓库提交。
 

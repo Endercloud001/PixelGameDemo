@@ -49,7 +49,7 @@ func _button(
 	var frame := _panel(parent, node_name, rect, NORMAL_FRAME_COLOR)
 	frame.focus_mode = Control.FOCUS_ALL
 	frame.mouse_filter = Control.MOUSE_FILTER_STOP
-	var fill := _panel(frame, "Fill", Rect2(Vector2.ONE, rect.size - Vector2(2, 2)), fill_color)
+	var fill := _panel(frame, "Fill", Rect2(Vector2(2, 2), rect.size - Vector2(4, 4)), fill_color)
 	var label := _label(fill, "Label", Rect2(Vector2.ZERO, fill.size), text)
 	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	frame.focus_entered.connect(func() -> void: frame.color = FOCUS_FRAME_COLOR)

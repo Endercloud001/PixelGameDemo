@@ -81,6 +81,7 @@ func _shape_size(node_path: String) -> Vector2:
 
 
 func test_room_is_two_screens_wide_and_keeps_existing_landmarks() -> void:
+	assert_vector(_camera.zoom).is_equal(Vector2(2, 2))
 	var background := _room.get_node("Background") as ColorRect
 	assert_float(background.size.x).is_equal(ROOM_WIDTH)
 	assert_float(background.size.y).is_equal(180.0)

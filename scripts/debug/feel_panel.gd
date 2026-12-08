@@ -3,7 +3,7 @@ extends CanvasLayer
 
 const PRESET_PATH := "user://feel_parameters.json"
 const HOLD_MSEC := 600
-const TOUCH_TARGET := Vector2(34, 28)
+const TOUCH_TARGET := Vector2(68, 56)
 
 var _room: BattleRoom
 var _touch_controls: TouchControls
@@ -33,16 +33,18 @@ func setup(room: BattleRoom, touch_controls: TouchControls, overlay: HitboxOverl
 	var background := ColorRect.new()
 	background.color = Color("#171c29bd")
 	background.name = "Background"
-	background.size = Vector2(320, 180)
+	background.size = Vector2(640, 360)
 	add_child(background)
 	var column := VBoxContainer.new()
 	column.name = "Content"
-	column.position = Vector2(6, 3)
-	column.size.x = 308
+	column.position = Vector2(12, 6)
+	column.size.x = 616
 	column.theme = Theme.new()
-	column.theme.default_font_size = 10
-	column.add_theme_constant_override("separation", 2)
+	column.theme.default_font = UiFont.FONT
+	column.theme.default_font_size = UiFont.SIZE_NORMAL
+	column.add_theme_constant_override("separation", 4)
 	background.add_child(column)
+	UiFont.apply_emphasis(_name_label)
 	column.add_child(_name_label)
 	var controls := HBoxContainer.new()
 	column.add_child(controls)
@@ -54,7 +56,7 @@ func setup(room: BattleRoom, touch_controls: TouchControls, overlay: HitboxOverl
 	_touch_targets[_value] = _edit_by_touch
 	_button(controls, "Apply", _apply)
 	_button(controls, ">", select_relative.bind(1))
-	_status.add_theme_constant_override("line_spacing", 1)
+	_status.add_theme_constant_override("line_spacing", 2)
 	column.add_child(_status)
 	var files := HBoxContainer.new()
 	column.add_child(files)

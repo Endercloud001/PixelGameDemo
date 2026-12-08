@@ -70,7 +70,7 @@ func show_hit(damage: int, world_point: Vector2) -> void:
 	var number := _numbers.acquire() as DamageNumber
 	if number != null:
 		number.text = str(damage)
-		number.position = to_local(world_point) + Vector2(-8, -24)
+		number.position = to_local(world_point).round() + Vector2(-8, -24)
 	if burst != null or number != null:
 		set_physics_process(true)
 

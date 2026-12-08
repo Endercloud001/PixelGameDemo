@@ -8,9 +8,9 @@
 跳跃和挥砍，菜单仍通过触屏操作。SurfaceFlinger 帧时间可用时一并保留。
 
 坐标映射遵循 `project.godot` 的 `viewport + integer` 规则：
-    scale = max(1, min(screen_w // 320, screen_h // 180))
-    offset_x = (screen_w - 320 * scale) // 2
-    offset_y = (screen_h - 180 * scale) // 2
+    scale = max(1, min(screen_w // 640, screen_h // 360))
+    offset_x = (screen_w - 640 * scale) // 2
+    offset_y = (screen_h - 360 * scale) // 2
 
 `RestartSameSeedButton` 的判态不再采样按钮居中文字，而采样按钮填充色边缘的
 多点像素（`scenes/run/run.tscn` 的 Fill 矩形），避免 MuMu 与真机字形差异导致
@@ -46,8 +46,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Iterable, Sequence
 
-VIEWPORT_W = 320
-VIEWPORT_H = 180
+VIEWPORT_W = 640
+VIEWPORT_H = 360
 DEFAULT_PACKAGE = "org.pixelgamedemo.vs1"
 DEFAULT_ACTIVITY = "com.godot.game.GodotApp"
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
@@ -55,11 +55,11 @@ REPORTS_DIR = PROJECT_ROOT / "reports"
 
 # 与 `scripts/ui/route_view.gd` 的 NODE_SIZE / NODE_STEP_X / ORIGIN_X /
 # FLOOR_ROW_Y 保持一致；节点点击点取节点矩形中心。
-NODE_ORIGIN_X = 28.0
-NODE_STEP_X = 36.0
-NODE_CENTER_DX = 15.0
-NODE_CENTER_DY = 18.0
-FLOOR_ROW_Y = (128.0, 76.0, 24.0)
+NODE_ORIGIN_X = 56.0
+NODE_STEP_X = 72.0
+NODE_CENTER_DX = 30.0
+NODE_CENTER_DY = 36.0
+FLOOR_ROW_Y = (256.0, 152.0, 48.0)
 
 ROUTE = (
     {"floor_index": 0, "node_index": 0, "type": "combat"},
@@ -90,21 +90,21 @@ ROUTE = (
 
 # `scenes/run/run.tscn` 中 RestartSameSeedButton/Fill 的视口矩形
 # (left, top, right, bottom)：按钮 (48,142)-(148,164)，Fill 内缩 1 px。
-RESTART_FILL_RECT = (49.0, 143.0, 147.0, 163.0)
+RESTART_FILL_RECT = (98.0, 286.0, 294.0, 326.0)
 # 与 run.tscn 的 Color(0.24, 0.48, 0.34) 一致。
 RESTART_FILL_RGB = (61, 122, 87)
 RESTART_RGB_TOLERANCE = (30, 33, 28)
-RESTART_FILL_INSET = 3.0
+RESTART_FILL_INSET = 6.0
 # 多点采样中至少这么多比例命中才判为重开界面。
 RESTART_MIN_HIT_RATIO = 2.0 / 3.0
 
 # 取 TitleView / SaveSlotView 的绿色按钮填充区。宽取样可区分空栏位和已有档的窄读档按钮。
-TITLE_START_FILL = (95.0, 78.0, 225.0, 101.0)
-EMPTY_SLOT_FILLS = tuple((187.0, 34.0 + 41 * row, 301.0, 54.0 + 41 * row) for row in range(3))
-FIRST_RESUME_FILL = (187.0, 34.0, 237.0, 54.0)
-FIRST_SLOT_RIGHT_PROBE = (288.0, 39.0)
+TITLE_START_FILL = (190.0, 156.0, 450.0, 202.0)
+EMPTY_SLOT_FILLS = tuple((374.0, 68.0 + 82 * row, 602.0, 108.0 + 82 * row) for row in range(3))
+FIRST_RESUME_FILL = (374.0, 68.0, 474.0, 108.0)
+FIRST_SLOT_RIGHT_PROBE = (576.0, 78.0)
 SLOT_ABANDON_RGB = (77, 107, 158)
-SEED_CONFIRM_FILL = (64.0, 109.0, 152.0, 131.0)
+SEED_CONFIRM_FILL = (128.0, 218.0, 304.0, 262.0)
 FORCE_STOP_STEPS = ("non_combat_checkpoint", "battle_rollback")
 FORCE_STOP_ROUTE_INDEX = 1
 
@@ -115,15 +115,15 @@ EVENT_SCREEN_RGB = (20, 27, 33)
 MENU_BACKGROUND_RGB = (18, 15, 23)
 
 # EventView._refresh_choices 把最后一项固定在 y=136，按钮高 24 px。
-EVENT_LEAVE_Y = 148
+EVENT_LEAVE_Y = 296
 
 # 驻留界面探针：采样点与色块值必须与对应场景一致，避免整屏误判。
-SHOP_SERVICE_PROBE = (217.0, 132.0)
+SHOP_SERVICE_PROBE = (434.0, 264.0)
 # ShopView.FILL_COLOR 为 Color(0.12, 0.11, 0.16)。
 SHOP_SERVICE_FILL_RGB = (31, 28, 41)
-REST_BACKGROUND_PROBE = (7.0, 170.0)
-EVENT_SCREEN_PROBE = (5.0, 175.0)
-EVENT_RESULT_PROBE = (12.0, 57.0)
+REST_BACKGROUND_PROBE = (14.0, 340.0)
+EVENT_SCREEN_PROBE = (10.0, 350.0)
+EVENT_RESULT_PROBE = (24.0, 114.0)
 # EventView.Result 为 Color(0.13, 0.18, 0.23)。
 EVENT_RESULT_RGB = (33, 46, 59)
 
@@ -134,7 +134,7 @@ SURFACEFLINGER_FPS_SOURCE = "surfaceflinger_fps"
 
 @dataclass(frozen=True)
 class ViewportMapping:
-    """逻辑视口 (320x180) 到设备像素的整数缩放映射。"""
+    """逻辑视口 (640x360) 到设备像素的整数缩放映射。"""
 
     scale: int
     offset_x: int
@@ -366,7 +366,7 @@ def force_stop_record(enabled: bool) -> dict:
 
 
 def is_battle_screen(raw: bytes, mapping: ViewportMapping) -> bool:
-    return all(at_color(raw, mapping, x, 173, ROOM_FLOOR_RGB) for x in (115, 160, 205))
+    return all(at_color(raw, mapping, x, 346, ROOM_FLOOR_RGB) for x in (230, 320, 410))
 
 
 def at_color(raw, mapping, vx, vy, color, tolerance=5):
@@ -381,7 +381,7 @@ def at_color(raw, mapping, vx, vy, color, tolerance=5):
 def is_map_at(raw, mapping, entry):
     # RouteView 高亮下一节点的边框，取顶边内部像素避开图标和文字。
     x = NODE_ORIGIN_X + entry["node_index"] * NODE_STEP_X + NODE_CENTER_DX
-    y = FLOOR_ROW_Y[entry["floor_index"]] + 1
+    y = FLOOR_ROW_Y[entry["floor_index"]] + 2
     return at_color(raw, mapping, x, y, NEXT_NODE_RGB)
 
 
@@ -1212,12 +1212,12 @@ def fight(
                 keyboard.update(direction, now - jump_at < 0.18, now - attack_at < 0.10)
             else:
                 if now == jump_at:
-                    tap_viewport(adb, mapping, 244, 147)
+                    tap_viewport(adb, mapping, 488, 294)
                 if now == attack_at:
-                    tap_viewport(adb, mapping, 291, 127)
+                    tap_viewport(adb, mapping, 582, 254)
                 if direction:
-                    stick_x = 42 + 24 * direction
-                    swipe_viewport(adb, mapping, stick_x, 134, stick_x, 134, 120)
+                    stick_x = 84 + 48 * direction
+                    swipe_viewport(adb, mapping, stick_x, 268, stick_x, 268, 120)
     finally:
         if keyboard:
             keyboard.update(0, False, False)
@@ -1354,7 +1354,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                     capture_png(adb, out_dir / f"unexpected_defeat_{floor_index}_{node_index}.png")
                     raise RuntimeError(f"Defeated at ({floor_index}, {node_index})")
                 if node_type in ("combat", "elite"):
-                    tap_viewport(adb, mapping, 56, 96)  # Contract Card 0
+                    tap_viewport(adb, mapping, 112, 192)  # Contract Card 0
                     time.sleep(0.35)
                     if verify_resume_here:
                         if not wait_for_map(adb, mapping, ROUTE[index + 1], timeout=10):
@@ -1362,7 +1362,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                         force_stop_resume.update(active_step=None, passed=True)
                         log("Both force-stop cold resumes and battle completion passed")
                 elif node_type == "boss" and floor_index < 2:
-                    tap_viewport(adb, mapping, 160, 128)  # WeaponReselectView Continue
+                    tap_viewport(adb, mapping, 320, 256)  # WeaponReselectView Continue
                     time.sleep(0.35)
                 elif node_type == "boss" and floor_index == 2:
                     time.sleep(1.0)
@@ -1379,17 +1379,17 @@ def main(argv: Sequence[str] | None = None) -> int:
                 if not is_shop_screen(raw, mapping):
                     capture_failure_png(adb, out_dir, f"unexpected_shop_{floor_index}_{node_index}")
                     raise RuntimeError("ShopView service tiles not visible")
-                tap_viewport(adb, mapping, 257, 140)  # ShopView service 8
+                tap_viewport(adb, mapping, 514, 280)  # ShopView service 8
                 time.sleep(0.3)
             elif node_type == "rest":
                 raw = capture_raw(adb)
                 if not is_rest_screen(raw, mapping):
                     capture_failure_png(adb, out_dir, f"unexpected_rest_{floor_index}_{node_index}")
                     raise RuntimeError("RestView background not visible")
-                tap_viewport(adb, mapping, 160, 82)  # RestView/Main/Heal
+                tap_viewport(adb, mapping, 320, 164)  # RestView/Main/Heal
                 time.sleep(0.25)
                 if not is_map_at(capture_raw(adb), mapping, ROUTE[index + 1]):
-                    tap_viewport(adb, mapping, 160, 162)  # RestView/Leave
+                    tap_viewport(adb, mapping, 320, 324)  # RestView/Leave
                     time.sleep(0.25)
             else:
                 raw = capture_raw(adb)
@@ -1397,14 +1397,14 @@ def main(argv: Sequence[str] | None = None) -> int:
                     capture_failure_png(adb, out_dir, f"unexpected_event_{floor_index}_{node_index}")
                     raise RuntimeError("EventView screen not visible")
                 if event_index == 0:
-                    tap_viewport(adb, mapping, 160, 96)  # 血秤：付货币恢复生命
+                    tap_viewport(adb, mapping, 320, 192)  # 血秤：付货币恢复生命
                     time.sleep(0.25)
                     if is_event_result_screen(capture_raw(adb), mapping):
-                        tap_viewport(adb, mapping, 160, 147)  # EventView/Result/Continue
+                        tap_viewport(adb, mapping, 320, 294)  # EventView/Result/Continue
                     else:
-                        tap_viewport(adb, mapping, 160, EVENT_LEAVE_Y)
+                        tap_viewport(adb, mapping, 320, EVENT_LEAVE_Y)
                 else:
-                    tap_viewport(adb, mapping, 160, EVENT_LEAVE_Y)
+                    tap_viewport(adb, mapping, 320, EVENT_LEAVE_Y)
                 event_index += 1
                 time.sleep(0.3)
 
@@ -1413,7 +1413,7 @@ def main(argv: Sequence[str] | None = None) -> int:
 
         # 同种子重开验证：点击按钮中心，用边缘填充色判态。
         time.sleep(1.0)
-        tap_viewport(adb, mapping, 98, 153)
+        tap_viewport(adb, mapping, 196, 306)
         time.sleep(0.6)
         capture_png(adb, out_dir / "after_restart_android.png")
         if not is_map_at(capture_raw(adb), mapping, ROUTE[0]):

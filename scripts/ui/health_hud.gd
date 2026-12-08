@@ -33,7 +33,7 @@ var _flash_remaining_ticks: int = 0
 
 func _ready() -> void:
 	_health_text.name = "HealthCount"
-	UiFont.apply(_health_text)
+	UiFont.apply_emphasis(_health_text, TEXT_NORMAL_COLOR)
 	_health_text.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	$Lives.add_child(_health_text)
 	_player = get_node_or_null(player_path) as Player

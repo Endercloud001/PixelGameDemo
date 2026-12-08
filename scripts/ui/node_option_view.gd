@@ -12,10 +12,10 @@ const ACTION_BUY := "buy"
 const ACTION_HEAL := "heal"
 const ACTION_LEAVE := "leave"
 
-const BUTTON_SIZE := Vector2(224, 28)
-const PRIMARY_POS := Vector2(48, 82)
-const LEAVE_POS := Vector2(48, 122)
-const BORDER := 2.0
+const BUTTON_SIZE := Vector2(448, 56)
+const PRIMARY_POS := Vector2(96, 164)
+const LEAVE_POS := Vector2(96, 244)
+const BORDER := 4.0
 
 const ENABLED_BORDER := Color(0.85, 0.68, 0.25)
 const HEAL_BORDER := Color(0.32, 0.66, 0.42)
@@ -38,6 +38,7 @@ var _locked := false
 
 func _ready() -> void:
 	UiFont.apply_tree(self)
+	UiFont.apply_emphasis($Title)
 	_primary_button = _build_button("PrimaryButton", PRIMARY_POS, _on_primary_input)
 	_leave_button = _build_button("LeaveButton", LEAVE_POS, _on_leave_input)
 

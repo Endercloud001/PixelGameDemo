@@ -11,6 +11,9 @@ const LETHAL_COLOR := Color(0.54, 0.16, 0.20)
 const DISABLED_COLOR := Color(0.20, 0.20, 0.23)
 const FOCUS_COLOR := Color(1.0, 0.95, 0.55)
 const PANEL_GRACE_TICKS := 6
+const CHOICE_TOP := 114.0
+const CHOICE_STEP := 54.0
+const LEAVE_TOP := 272.0
 
 var _state: RunState
 var _choices: Array = []
@@ -31,11 +34,13 @@ var _panel_grace := 0
 
 func _ready() -> void:
 	UiFont.apply_tree(self)
+	UiFont.apply_emphasis(_title)
+	UiFont.apply_emphasis(_warning)
 	for index in 4:
 		var button := ColorRect.new()
 		button.name = "Choice%d" % index
-		button.position = Vector2(10, 57 + index * 27)
-		button.size = Vector2(300, 24)
+		button.position.x = 20.0
+		button.size = Vector2(600, 48)
 		button.gui_input.connect(_on_choice_input.bind(index))
 		_add_label(button)
 		_choice_list.add_child(button)
@@ -134,7 +139,7 @@ func _refresh_choices() -> void:
 		button.visible = index < _choices.size()
 		if not button.visible:
 			continue
-		button.position.y = 136.0 if index == _choices.size() - 1 else 57.0 + index * 27.0
+		button.position.y = LEAVE_TOP if index == _choices.size() - 1 else CHOICE_TOP + index * CHOICE_STEP
 		var choice: Dictionary = _choices[index]
 		var reason := _state.event_choice_block_reason(choice)
 		var lethal := _state.event_choice_is_lethal(choice)
@@ -160,8 +165,8 @@ func _render_modal_focus() -> void:
 static func _add_label(button: ColorRect) -> Label:
 	var label := Label.new()
 	label.name = "Label"
-	label.position = Vector2(4, 0)
-	label.size = button.size - Vector2(8, 0)
+	label.position = Vector2(10, 0)
+	label.size = button.size - Vector2(20, 0)
 	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	label.clip_text = true

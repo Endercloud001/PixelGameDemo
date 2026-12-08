@@ -363,13 +363,13 @@ func test_menu_clicks_do_not_leak_into_battle() -> void:
 	var player := room.get_player()
 	var health := player.get_health()
 	Input.action_press("attack_mouse")
-	_push_click(Vector2(160, 172), true)
+	_push_click(Vector2(320, 344), true)
 	for i in 12:
 		await get_tree().physics_frame
 		assert_bool(player.is_slashing()).is_false()
 	assert_int(player.get_health()).is_equal(health)
 	assert_bool(_run.is_awaiting_contract()).is_true()
-	_push_click(Vector2(160, 172), false)
+	_push_click(Vector2(320, 344), false)
 
 	_push_click(_contract_view().get_card_rect(0).get_global_rect().get_center(), true)
 	assert_bool(_run.is_awaiting_contract()).is_false()
@@ -380,7 +380,7 @@ func test_menu_clicks_do_not_leak_into_battle() -> void:
 		await get_tree().physics_frame
 		assert_bool(next.is_slashing()).is_false()
 	assert_int(next.get_health()).is_equal(health)
-	_push_click(Vector2(160, 172), false)
+	_push_click(Vector2(320, 344), false)
 	Input.action_release("attack_mouse")
 
 
@@ -724,55 +724,55 @@ func test_restart_clicks_do_not_leak_mouse_or_touch_into_next_battle() -> void:
 	assert_bool(next_touch.is_slashing()).is_false()
 
 
-func _assert_label_font(label: Label, expected_font: FontFile, expected_size: int) -> void:
+func _assert_label_font(label: Label) -> void:
 	assert_object(label).is_not_null()
-	assert_object(label.get_theme_font("font")).is_same(expected_font)
-	assert_int(label.get_theme_font_size("font_size")).is_equal(expected_size)
+	assert_object(label.get_theme_font("font")).is_same(UiFont.FONT)
+	assert_int(label.get_theme_font_size("font_size")).is_equal(16)
 
 
-func test_ui_labels_use_pixel_fonts_at_native_sizes() -> void:
+func test_ui_labels_use_one_font_at_native_16px() -> void:
 	var route := _route_view()
-	_assert_label_font(route.get_node("Title") as Label, UiFont.FONT_10, UiFont.SIZE_NORMAL)
-	_assert_label_font(route.get_node("SeedLabel") as Label, UiFont.FONT_10, UiFont.SIZE_NORMAL)
-	_assert_label_font(route.get_node("SeedSubmit/Fill/Label") as Label, UiFont.FONT_10, UiFont.SIZE_NORMAL)
-	_assert_label_font(route.get_node("Hint") as Label, UiFont.FONT_10, UiFont.SIZE_NORMAL)
-	_assert_label_font(route.get_node("Nodes/Floor0") as Label, UiFont.FONT_10, UiFont.SIZE_NORMAL)
+	_assert_label_font(route.get_node("Title") as Label)
+	_assert_label_font(route.get_node("SeedLabel") as Label)
+	_assert_label_font(route.get_node("SeedSubmit/Fill/Label") as Label)
+	_assert_label_font(route.get_node("Hint") as Label)
+	_assert_label_font(route.get_node("Nodes/Floor0") as Label)
 	var node_rect := route.get_node_rect(0, 0)
-	_assert_label_font(node_rect.get_node("Fill/Type") as Label, UiFont.FONT_8, UiFont.SIZE_SMALL)
-	_assert_label_font(node_rect.get_node("Fill/Placeholder") as Label, UiFont.FONT_8, UiFont.SIZE_SMALL)
+	_assert_label_font(node_rect.get_node("Fill/Type") as Label)
+	_assert_label_font(node_rect.get_node("Fill/Placeholder") as Label)
 
 	var contract := _contract_view()
-	_assert_label_font(contract.get_node("Title") as Label, UiFont.FONT_10, UiFont.SIZE_NORMAL)
+	_assert_label_font(contract.get_node("Title") as Label)
 	var card := contract.get_card_rect(0)
 	for part in ["Rarity", "Positive", "Negative"]:
-		_assert_label_font(card.get_node("Fill/" + part) as Label, UiFont.FONT_10, UiFont.SIZE_NORMAL)
+		_assert_label_font(card.get_node("Fill/" + part) as Label)
 
 	var option_view := _node_option_view()
-	_assert_label_font(option_view.get_node("Title") as Label, UiFont.FONT_10, UiFont.SIZE_NORMAL)
-	_assert_label_font(option_view.get_node("Status") as Label, UiFont.FONT_10, UiFont.SIZE_NORMAL)
-	_assert_label_font(option_view.get_node("Reason") as Label, UiFont.FONT_10, UiFont.SIZE_NORMAL)
-	_assert_label_font(option_view.get_primary_button().get_node("Fill/Label") as Label, UiFont.FONT_10, UiFont.SIZE_NORMAL)
-	_assert_label_font(option_view.get_leave_button().get_node("Fill/Label") as Label, UiFont.FONT_10, UiFont.SIZE_NORMAL)
+	_assert_label_font(option_view.get_node("Title") as Label)
+	_assert_label_font(option_view.get_node("Status") as Label)
+	_assert_label_font(option_view.get_node("Reason") as Label)
+	_assert_label_font(option_view.get_primary_button().get_node("Fill/Label") as Label)
+	_assert_label_font(option_view.get_leave_button().get_node("Fill/Label") as Label)
 
 	var shop := _shop_view()
-	_assert_label_font(shop.get_node("Title") as Label, UiFont.FONT_10, UiFont.SIZE_NORMAL)
-	_assert_label_font(shop.get_node("Status") as Label, UiFont.FONT_10, UiFont.SIZE_NORMAL)
-	_assert_label_font(shop.get_node("Reason") as Label, UiFont.FONT_10, UiFont.SIZE_NORMAL)
-	_assert_label_font(shop.get_node("PurifyPanel/Title") as Label, UiFont.FONT_10, UiFont.SIZE_NORMAL)
-	_assert_label_font(shop.get_leave_button().get_node("Fill/Label") as Label, UiFont.FONT_10, UiFont.SIZE_NORMAL)
-	_assert_label_font(shop.get_slot_rect(0).get_node("Fill/Name") as Label, UiFont.FONT_8, UiFont.SIZE_SMALL)
-	_assert_label_font(shop.get_slot_rect(0).get_node("Fill/Detail") as Label, UiFont.FONT_8, UiFont.SIZE_SMALL)
-	_assert_label_font(shop.get_slot_rect(0).get_node("Fill/State") as Label, UiFont.FONT_8, UiFont.SIZE_SMALL)
+	_assert_label_font(shop.get_node("Title") as Label)
+	_assert_label_font(shop.get_node("Status") as Label)
+	_assert_label_font(shop.get_node("Reason") as Label)
+	_assert_label_font(shop.get_node("PurifyPanel/Title") as Label)
+	_assert_label_font(shop.get_leave_button().get_node("Fill/Label") as Label)
+	_assert_label_font(shop.get_slot_rect(0).get_node("Fill/Name") as Label)
+	_assert_label_font(shop.get_slot_rect(0).get_node("Fill/Detail") as Label)
+	_assert_label_font(shop.get_slot_rect(0).get_node("Fill/State") as Label)
 
 	var reselect_view := _weapon_reselect_view()
-	_assert_label_font(reselect_view.get_node("Title") as Label, UiFont.FONT_10, UiFont.SIZE_NORMAL)
-	_assert_label_font(reselect_view.get_node("Body") as Label, UiFont.FONT_10, UiFont.SIZE_NORMAL)
-	_assert_label_font(reselect_view.get_node("Status") as Label, UiFont.FONT_10, UiFont.SIZE_NORMAL)
-	_assert_label_font(reselect_view.get_continue_button().get_node("Fill/Label") as Label, UiFont.FONT_10, UiFont.SIZE_NORMAL)
+	_assert_label_font(reselect_view.get_node("Title") as Label)
+	_assert_label_font(reselect_view.get_node("Body") as Label)
+	_assert_label_font(reselect_view.get_node("Status") as Label)
+	_assert_label_font(reselect_view.get_continue_button().get_node("Fill/Label") as Label)
 
-	_assert_label_font(_run.get_node("Message/Label") as Label, UiFont.FONT_10, UiFont.SIZE_NORMAL)
-	_assert_label_font(_run.get_node("Message/RestartSameSeedButton/Fill/Label") as Label, UiFont.FONT_10, UiFont.SIZE_NORMAL)
-	_assert_label_font(_run.get_node("Message/ReturnTitleButton/Fill/Label") as Label, UiFont.FONT_10, UiFont.SIZE_NORMAL)
+	_assert_label_font(_run.get_node("Message/Label") as Label)
+	_assert_label_font(_run.get_node("Message/RestartSameSeedButton/Fill/Label") as Label)
+	_assert_label_font(_run.get_node("Message/ReturnTitleButton/Fill/Label") as Label)
 
 
 func test_shop_node_buys_refreshes_and_only_leaves_on_explicit_leave() -> void:

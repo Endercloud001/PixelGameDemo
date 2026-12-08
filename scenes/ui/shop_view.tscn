@@ -7,25 +7,25 @@ layer = 10
 script = ExtResource("1_shop_view")
 
 [node name="Background" type="ColorRect" parent="."]
-offset_right = 320.0
-offset_bottom = 180.0
+offset_right = 640.0
+offset_bottom = 360.0
 mouse_filter = 0
 color = Color(0.07, 0.06, 0.09, 1)
 
 [node name="Title" type="Label" parent="."]
-offset_left = 6.0
-offset_top = 1.0
-offset_right = 314.0
-offset_bottom = 13.0
+offset_left = 12.0
+offset_top = 2.0
+offset_right = 628.0
+offset_bottom = 26.0
 mouse_filter = 2
 text = "商店"
 horizontal_alignment = 1
 
 [node name="Status" type="Label" parent="."]
-offset_left = 6.0
-offset_top = 13.0
-offset_right = 314.0
-offset_bottom = 25.0
+offset_left = 12.0
+offset_top = 26.0
+offset_right = 628.0
+offset_bottom = 50.0
 mouse_filter = 2
 text = ""
 horizontal_alignment = 1
@@ -33,22 +33,22 @@ horizontal_alignment = 1
 [node name="Shelf" type="Control" parent="."]
 layout_mode = 3
 anchors_preset = 0
-offset_right = 320.0
-offset_bottom = 128.0
+offset_right = 640.0
+offset_bottom = 256.0
 mouse_filter = 2
 
 [node name="Services" type="Control" parent="."]
 layout_mode = 3
 anchors_preset = 0
-offset_right = 320.0
-offset_bottom = 180.0
+offset_right = 640.0
+offset_bottom = 360.0
 mouse_filter = 2
 
 [node name="Reason" type="Label" parent="."]
-offset_left = 4.0
-offset_top = 153.0
-offset_right = 316.0
-offset_bottom = 167.0
+offset_left = 8.0
+offset_top = 306.0
+offset_right = 632.0
+offset_bottom = 334.0
 mouse_filter = 2
 text = ""
 horizontal_alignment = 1
@@ -57,29 +57,29 @@ horizontal_alignment = 1
 visible = false
 layout_mode = 3
 anchors_preset = 0
-offset_right = 320.0
-offset_bottom = 180.0
+offset_right = 640.0
+offset_bottom = 360.0
 mouse_filter = 2
 
 [node name="Dim" type="ColorRect" parent="PurifyPanel"]
-offset_right = 320.0
-offset_bottom = 180.0
+offset_right = 640.0
+offset_bottom = 360.0
 mouse_filter = 0
 color = Color(0, 0, 0, 0.72)
 
 [node name="Box" type="ColorRect" parent="PurifyPanel"]
-offset_left = 10.0
-offset_top = 18.0
-offset_right = 310.0
-offset_bottom = 162.0
+offset_left = 20.0
+offset_top = 36.0
+offset_right = 620.0
+offset_bottom = 324.0
 mouse_filter = 0
 color = Color(0.12, 0.11, 0.16, 1)
 
 [node name="Title" type="Label" parent="PurifyPanel"]
-offset_left = 16.0
-offset_top = 22.0
-offset_right = 304.0
-offset_bottom = 34.0
+offset_left = 32.0
+offset_top = 44.0
+offset_right = 608.0
+offset_bottom = 68.0
 mouse_filter = 2
 text = "选择要净化的负面印记"
 horizontal_alignment = 1
@@ -87,6 +87,6 @@ horizontal_alignment = 1
 [node name="Rows" type="Control" parent="PurifyPanel"]
 layout_mode = 3
 anchors_preset = 0
-offset_right = 320.0
-offset_bottom = 180.0
+offset_right = 640.0
+offset_bottom = 360.0
 mouse_filter = 2

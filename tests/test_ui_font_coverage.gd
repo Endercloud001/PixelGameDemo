@@ -2,10 +2,10 @@ extends GdUnitTestSuite
 
 ## 运行时可见文本的字体覆盖门禁。
 ##
-## 背景：`assets/fonts/fusion-pixel-*-ui.ttf` 是静态子集字体，缺字在无头回归里
+## 背景：`assets/fonts/chill-bitmap-16px-ui.ttf` 是静态子集字体，缺字在无头回归里
 ## 无法暴露，直到真机截图才出现豆腐块 □（阶段 1 复盘 P0-1）。本套件从场景、
-## 数据与脚本中提取实际会显示在界面上的非 ASCII 字符，逐一确认 FONT_10 与
-## FONT_8 都有对应字形；扫描边界经确认只取运行时可见文本，不扫描注释。
+## 数据与脚本中提取实际会显示在界面上的非 ASCII 字符，逐一确认单字库
+## 含有对应字形；扫描边界经确认只取运行时可见文本，不扫描注释。
 
 const SCAN_ROOTS := {
 	"res://scenes": ["tscn", "tres"],
@@ -21,7 +21,7 @@ const HASH := 0x23
 const NEWLINE := 0x0A
 
 
-func test_runtime_visible_non_ascii_is_covered_by_font_10_and_font_8() -> void:
+func test_runtime_visible_non_ascii_is_covered_by_chill_bitmap() -> void:
 	var found := _collect_runtime_non_ascii()
 	assert_bool(found.size() > 0)\
 		.override_failure_message("没有扫描到任何运行时非 ASCII 文本，请检查扫描根与扩展名配置。")\
@@ -31,11 +31,8 @@ func test_runtime_visible_non_ascii_is_covered_by_font_10_and_font_8() -> void:
 	for code in codes:
 		var character := String.chr(code)
 		var source_path: String = found[code]
-		assert_bool(UiFont.FONT_10.has_char(code)).override_failure_message(
-			"FONT_10 缺少运行时字符「%s」（U+%04X），首次出现于 %s" % [character, code, source_path]
-		).is_true()
-		assert_bool(UiFont.FONT_8.has_char(code)).override_failure_message(
-			"FONT_8 缺少运行时字符「%s」（U+%04X），首次出现于 %s" % [character, code, source_path]
+		assert_bool(UiFont.FONT.has_char(code)).override_failure_message(
+			"ChillBitmap 缺少运行时字符「%s」（U+%04X），首次出现于 %s" % [character, code, source_path]
 		).is_true()
 
 

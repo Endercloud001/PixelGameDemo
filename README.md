@@ -21,7 +21,7 @@
 
 ## 当前状态
 
-阶段 1（占位三层 24 节点贯通，Issues `#33–#38`）已通过 [PR #39](https://github.com/Endercloud001/PixelGameDemo/pull/39) 合入 `main`，关单后规格、工单与双端实测取证已整体迁入 [`docs/archived/stage-1/`](docs/archived/stage-1/) 冻结；当前处于阶段 2（首层加深/回填）的启动前沿。实时进度与验收证据只以 GitHub Issue / PR 为准，本文不缓存阶段中转状态。
+阶段 1（占位三层 24 节点贯通，Issues `#33–#38`，[PR #39](https://github.com/Endercloud001/PixelGameDemo/pull/39)）与阶段 2（首层加深/回填，Issues `#43–#49`，PR `#50–#60`）均已合入 `main` 并收口，各自规格、工单与映射已迁入 [`docs/archived/stage-1/`](docs/archived/stage-1/) 与 [`docs/archived/stage-2/`](docs/archived/stage-2/) 冻结；当前处于**阶段 3（持久化）**的启动前沿。实时进度与验收证据只以 GitHub Issue / PR 为准，本文不缓存阶段中转状态。
 
 - 构想：[`docs/plans/basic_idea.md`](docs/plans/basic_idea.md)
 - 完整开发路线图：[`docs/plans/game_development_roadmap.md`](docs/plans/game_development_roadmap.md)
@@ -29,7 +29,7 @@
 - 实时任务进度与验收证据：[GitHub Issues](https://github.com/Endercloud001/PixelGameDemo/issues) · [Pull Requests](https://github.com/Endercloud001/PixelGameDemo/pulls)
 - 引擎与技术调研：[`docs/research/engine_and_tech_survey.md`](docs/research/engine_and_tech_survey.md)
 - 测试用例数与结果不在此处缓存，以 `scripts/run_tests.ps1` 的实际输出与 CI 检查为准。
-- 历史快照（只读）：[`docs/archived/stage-1/`](docs/archived/stage-1/) 阶段 1 规格、工单与双端实测记录；[`docs/archived/vs1-vs2/`](docs/archived/vs1-vs2/) 切片 1–3 规格、计划与启动计划。
+- 历史快照（只读）：[`docs/archived/stage-1/`](docs/archived/stage-1/) 阶段 1 规格与工单映射；[`docs/archived/stage-2/`](docs/archived/stage-2/) 阶段 2 规格、工单与依赖映射；[`docs/archived/vs1-vs2/`](docs/archived/vs1-vs2/) 切片 1–3 规格、计划与启动计划。
 
 ## 协作参考
 
@@ -41,7 +41,7 @@
 
 工具链版本：**Godot 4.3.stable**，**gdUnit4 4.3.1**（以 `addons/gdUnit4` 入库）。
 
-- 用 Godot 4.3 打开本目录下的 `project.godot`，按 **F5** 进入当前主流程（占位三层 24 节点贯通）入口 `res://scenes/run/run.tscn`；单房间手感回归用 `res://scenes/rooms/room_01.tscn` 单独启动。桌面窗口默认 960×540（`project.godot` 的窗口尺寸覆盖，即逻辑视口的 3 倍），可自由缩放，像素按整数倍放大保持锐利。
+- 用 Godot 4.3 打开本目录下的 `project.godot`，按 **F5** 进入当前主流程（阶段 2 首层加深与三层 24 节点贯通）入口 `res://scenes/run/run.tscn`；单房间手感回归用 `res://scenes/rooms/room_01.tscn` 单独启动。桌面窗口默认 960×540（`project.godot` 的窗口尺寸覆盖，即逻辑视口的 3 倍），可自由缩放，像素按整数倍放大保持锐利。
 - 运行全部自动化测试（headless，不需要窗口）：
 
   ```powershell

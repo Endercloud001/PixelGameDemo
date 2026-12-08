@@ -11,6 +11,10 @@
 
 Orca 按目标客户端支持的值和任务指定的配置选模型。支持模型与推理强度选择的新 worker 走 [README 的派发校验入口](../../README.md#派发校验)。项目校验检查显式参数是否为空，路由由主控核对。
 
+### 用户直接交互式子代理
+
+`/grill`（含 `/grilling`、`/grill-with-docs`）由主控派发独立子代理，保留会话供用户进入（Orca 可用 `--keep-open`）。用户直接在子代理会话完成问答。访谈结束后，主控取回纪要或结论文档，用户回到主会话继续后续闸门。见[路线图 §3.2](../plans/game_development_roadmap.md#32-每个阶段都要过的闸门)。
+
 ## 写任务
 
 每次只派一个可验收的目标，最多列三项并列工作。首段说明任务在游戏项目中的实际用途，注明基线、工作树、改动范围、产出路径和验证命令。描述玩法时沿用规格与术语表的用词。
@@ -18,6 +22,27 @@ Orca 按目标客户端支持的值和任务指定的配置选模型。支持模
 Orca 返回 `ready` 后，由 worker 开工时报告任务 ID、实际模型及推理强度、工作树路径和分支。任务涉及运行、测试或导出时带上实际 Godot 版本。主控收到报告并确认任务正文已送达后，再把任务视为开工。
 
 切开发 worktree 前先确认规格已入库：`G5` 确认并发布 Issue 前，先把本阶段规格与路线图 PR 合入 `main`，让所有实施 worktree 从同一含最新规格的基线切出（见[路线图 §3.2](../plans/game_development_roadmap.md)）。
+
+## 基线与恢复契约
+
+- 派发前把目标 ref 解析为完整 40 位 SHA（`git rev-parse <ref>^{commit}`），不把 `main`、`origin/main` 或已删除工作树路径当基线。
+- 回执后校验新树 `HEAD` 等于记录的基线 SHA，并记录 local/remote ref 差异：本地 `main` 领先 `origin/main` 时，派发记录必须写明起点是哪一个 SHA。
+- 派发记录至少保留 task/dispatch、精确 workspace 标识、实际模型及 effort、基线 SHA、当前 HEAD、未提交文件与最近证据路径。
+- `ready` 只表示派发状态，不等于开工或完成；以 worker 回执核对上述字段后才视为开工。
+- 恢复分类：参数错误先修参数（不误当余额不足切模型）；余额不足先停旧 worker，再按本会话已授权顺序在同一工作树接续；选择器失效先核对精确 workspace/selector 后重试；传输失败先核查 `worker-list`/`request-show` 并保持 `--spec-file` 不变，避免新建重复实现树。对应校验见 `scripts/tools/evidence_guard.py`。
+
+## 原型指针
+
+- 原型交付以分支、提交 SHA 和入口场景为主指针，例如 `origin/prototype/d5-bow@17c5c6b` 与 `origin/prototype/d5-bow:docs/prototypes/d5_bow_findings.md`；工作树路径只作本机快捷入口，删除后仍能从远端分支找回。
+- 原型分支未合入主线时，回报必须写明 `merged_into_mainline=false`，不能把原型记为已交付主线功能；`check_prototype_pointer` 负责核验分支指针、文档可读性与合入状态。
+
+## 只读评审与取证交接
+
+- 派发只读评审前先核验评审员能读取工作树与 `gh`；失败时明确转入带 base/head SHA 的 diff、文件快照与 Issue 快照审查，并在回报注明来源 SHA。
+- 释放工作树前由主控核验 `reports/<run-id>/` 关键证据可读，并保留必要报告到主工作区可追溯位置。
+- 不同 `installed_apk_sha256` 的设备成绩不得混算；设备、采样源、完整秒数量、警告列表与门禁结论必须随汇总保留。
+- 采样源分列：`Godot RenderingServer.frame_post_draw` 与 `surfaceflinger_fps` 不得合并；空 `surfaceflinger_fps` 或只有 `refresh_ns` 的记录保持空值，不换算成实测 FPS。
+- 测试门禁分栏记录资源导入/进程退出诊断（`native_exit`）与 JUnit 失败数：非零诊断不隐去，退出码 0 的 JUnit 报告不因诊断失败被改写。
 
 ## 取证落盘
 

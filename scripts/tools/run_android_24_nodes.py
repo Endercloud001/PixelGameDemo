@@ -17,6 +17,10 @@
 把白色文字误判成非重开界面。所有截屏都经 Python `subprocess.check_output`
 读取二进制，不使用 shell 重定向。
 
+脚本同时提供 `validate_evidence_report` / `summarize_evidence` 等纯函数，供离线
+单测校验设备、采样源、包哈希、完整秒数量、警告列表与门禁结论。空
+`surfaceflinger_fps` 或只有 `refresh_ns` 的记录不会回填成实测 FPS。
+
 用法：
     python scripts/tools/run_android_24_nodes.py --connect 127.0.0.1:7555
     python scripts/tools/run_android_24_nodes.py --serial <序列号> --seed 1
@@ -102,6 +106,20 @@ MENU_BACKGROUND_RGB = (18, 15, 23)
 
 # EventView._refresh_choices 把最后一项固定在 y=136，按钮高 24 px。
 EVENT_LEAVE_Y = 148
+
+# 驻留界面探针：采样点与色块值必须与对应场景一致，避免整屏误判。
+SHOP_SERVICE_PROBE = (217.0, 132.0)
+# ShopView.FILL_COLOR 为 Color(0.12, 0.11, 0.16)。
+SHOP_SERVICE_FILL_RGB = (31, 28, 41)
+REST_BACKGROUND_PROBE = (7.0, 170.0)
+EVENT_SCREEN_PROBE = (5.0, 175.0)
+EVENT_RESULT_PROBE = (12.0, 57.0)
+# EventView.Result 为 Color(0.13, 0.18, 0.23)。
+EVENT_RESULT_RGB = (33, 46, 59)
+
+# 采样源分列：应用渲染完成帧与显示合成器帧时间不得互相回填。
+RENDERED_FPS_SOURCE = "Godot RenderingServer.frame_post_draw"
+SURFACEFLINGER_FPS_SOURCE = "surfaceflinger_fps"
 
 
 @dataclass(frozen=True)
@@ -256,6 +274,34 @@ def is_map_at(raw, mapping, entry):
     return at_color(raw, mapping, x, y, NEXT_NODE_RGB)
 
 
+def node_tap_viewport(floor_index: int, node_index: int) -> tuple[float, float]:
+    """节点矩形中心的视口坐标，与 `route_view.gd` 的尺寸常量保持一致。"""
+    return (
+        NODE_ORIGIN_X + node_index * NODE_STEP_X + NODE_CENTER_DX,
+        FLOOR_ROW_Y[floor_index] + NODE_CENTER_DY,
+    )
+
+
+def is_shop_screen(raw: bytes, mapping: ViewportMapping) -> bool:
+    """ShopView 服务按钮填充色探针；单点命中才判为商店驻留界面。"""
+    return at_color(raw, mapping, *SHOP_SERVICE_PROBE, SHOP_SERVICE_FILL_RGB)
+
+
+def is_rest_screen(raw: bytes, mapping: ViewportMapping) -> bool:
+    """RestView 在离开按钮左侧保留的背景色探针。"""
+    return at_color(raw, mapping, *REST_BACKGROUND_PROBE, MENU_BACKGROUND_RGB)
+
+
+def is_event_screen(raw: bytes, mapping: ViewportMapping) -> bool:
+    """EventView 整屏背景色探针。"""
+    return at_color(raw, mapping, *EVENT_SCREEN_PROBE, EVENT_SCREEN_RGB)
+
+
+def is_event_result_screen(raw: bytes, mapping: ViewportMapping) -> bool:
+    """EventView.Result 面板的填充色探针。"""
+    return at_color(raw, mapping, *EVENT_RESULT_PROBE, EVENT_RESULT_RGB)
+
+
 def parse_pss_kb(meminfo: str) -> int | None:
     """从 `dumpsys meminfo <pkg>` 中取 TOTAL PSS。"""
     for line in (meminfo or "").splitlines():
@@ -284,6 +330,9 @@ def compute_battle_fps(
         return None
     ordered = sorted(frame_times_ns)
     battle_frames = [t for t in ordered if start_ns <= t <= end_ns]
+    # 空 SurfaceFlinger 数据不能回填成 0 FPS；无帧时保持 null。
+    if not battle_frames:
+        return None
     duration_s = (end_ns - start_ns) / 1e9
     complete_seconds = int(duration_s)
     per_second_fps = []
@@ -297,12 +346,220 @@ def compute_battle_fps(
         else 0.0
     )
     return {
+        "source": SURFACEFLINGER_FPS_SOURCE,
         "duration_s": round(duration_s, 3),
         "frame_count": len(battle_frames),
         "avg_fps": round(avg_fps, 2),
         "complete_seconds": complete_seconds,
         "per_second_fps": per_second_fps,
         "min_complete_second_fps": min(per_second_fps) if per_second_fps else None,
+    }
+
+
+_SHA256_RE = re.compile(r"^[0-9a-fA-F]{64}$")
+_RENDERED_FPS_RE = re.compile(
+    r"RUN_BATTLE_FRAMES floor=(\d+) node=(\d+) fps=(\[[^\r\n]*?\])"
+)
+
+
+def parse_battle_frames(line: str) -> dict | None:
+    """解析一行 `RUN_BATTLE_FRAMES`；畸形行返回 None，不猜值。"""
+    match = _RENDERED_FPS_RE.search(line or "")
+    if not match:
+        return None
+    try:
+        fps = json.loads(match.group(3))
+    except json.JSONDecodeError:
+        return None
+    if not isinstance(fps, list) or not all(isinstance(value, int) for value in fps):
+        return None
+    return {"floor": int(match.group(1)), "node": int(match.group(2)), "fps": fps}
+
+
+def parse_battle_state(line: str) -> dict | None:
+    """解析一行 `RUN_BATTLE_STATE` 的 JSON；畸形行返回 None。"""
+    prefix = "RUN_BATTLE_STATE "
+    if not (line or "").startswith(prefix):
+        return None
+    try:
+        state = json.loads(line[len(prefix):])
+    except json.JSONDecodeError:
+        return None
+    return state if isinstance(state, dict) else None
+
+
+def is_battle_log_line(line: str) -> bool:
+    return (line or "").startswith(("RUN_BATTLE_STATE ", "RUN_BATTLE_FRAMES "))
+
+
+def parse_rendered_fps(logcat: str) -> dict[tuple[int, int], list[int]]:
+    """从 logcat 提取每场战斗的 `RUN_BATTLE_FRAMES` 完整秒 FPS。"""
+    rendered: dict[tuple[int, int], list[int]] = {}
+    for floor, node, counts in _RENDERED_FPS_RE.findall(logcat or ""):
+        try:
+            fps = json.loads(counts)
+        except json.JSONDecodeError:
+            continue
+        if not isinstance(fps, list) or not all(isinstance(value, int) for value in fps):
+            continue
+        rendered[(int(floor), int(node))] = fps
+    return rendered
+
+
+def _is_int(value) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def _is_string_list(value) -> bool:
+    return isinstance(value, list) and all(isinstance(item, str) for item in value)
+
+
+def measured_surfaceflinger_fps(record) -> dict | None:
+    """只有含真实帧数与完整秒采样的 SurfaceFlinger 记录才算实测 FPS。"""
+    if not isinstance(record, dict):
+        return None
+    if record.get("source") not in (None, SURFACEFLINGER_FPS_SOURCE):
+        return None
+    frame_count = record.get("frame_count")
+    complete_seconds = record.get("complete_seconds")
+    per_second = record.get("per_second_fps")
+    if not _is_int(frame_count) or frame_count <= 0:
+        return None
+    if not _is_int(complete_seconds) or complete_seconds <= 0:
+        return None
+    if not isinstance(per_second, list) or len(per_second) != complete_seconds:
+        return None
+    if not all(_is_int(value) for value in per_second):
+        return None
+    return record
+
+
+def _battle_fps_problems(battle: dict, index: int) -> list[str]:
+    problems: list[str] = []
+    fps = battle.get("fps")
+    if not isinstance(fps, dict):
+        return [f"battles[{index}].fps 缺失"]
+    source = fps.get("source")
+    if source not in (RENDERED_FPS_SOURCE, SURFACEFLINGER_FPS_SOURCE):
+        problems.append(
+            f"battles[{index}].fps.source 必须是 {RENDERED_FPS_SOURCE} 或 "
+            f"{SURFACEFLINGER_FPS_SOURCE}，不能用 refresh_ns 等替代"
+        )
+    complete_seconds = fps.get("complete_seconds")
+    if not _is_int(complete_seconds) or complete_seconds < 1:
+        problems.append(
+            f"battles[{index}].fps.complete_seconds 必须为正整数（至少一个完整秒）"
+        )
+    per_second = fps.get("per_second_fps")
+    if not isinstance(per_second, list) or not all(_is_int(value) for value in per_second):
+        problems.append(f"battles[{index}].fps.per_second_fps 必须是整数列表")
+    elif _is_int(complete_seconds) and len(per_second) != complete_seconds:
+        problems.append(
+            f"battles[{index}].fps.per_second_fps 长度与 complete_seconds 不一致"
+        )
+    if source == SURFACEFLINGER_FPS_SOURCE and measured_surfaceflinger_fps(
+        battle.get("surfaceflinger_fps")
+    ) is None:
+        problems.append(
+            f"battles[{index}] 声称 SurfaceFlinger 采样，但缺少有效 frame_count/complete_seconds"
+        )
+    surfaceflinger = battle.get("surfaceflinger_fps")
+    if surfaceflinger is not None and measured_surfaceflinger_fps(surfaceflinger) is None:
+        problems.append(
+            f"battles[{index}].surfaceflinger_fps 为空、缺少完整秒或只有刷新周期，不能回填为实测 FPS"
+        )
+    return problems
+
+
+def validate_evidence_report(evidence: dict) -> list[str]:
+    """校验 P2-9 证据口径；返回问题列表，空列表表示可汇总。"""
+    if not isinstance(evidence, dict):
+        return ["evidence 必须是对象"]
+    problems: list[str] = []
+    device = evidence.get("device")
+    if not isinstance(device, str) or not device.strip():
+        problems.append("缺少 device 字段或为空")
+    if not isinstance(evidence.get("installed_apk_sha256"), str) or not _SHA256_RE.match(
+        evidence["installed_apk_sha256"]
+    ):
+        problems.append("缺少 installed_apk_sha256 或不是 64 位十六进制")
+    for key in ("log_warnings", "log_errors"):
+        if not _is_string_list(evidence.get(key)):
+            problems.append(f"{key} 必须为字符串列表")
+    if "gameplay_error" not in evidence:
+        problems.append("缺少 gameplay_error 字段")
+    gate = evidence.get("gate")
+    if not isinstance(gate, dict) or not isinstance(gate.get("passed"), bool):
+        problems.append("缺少 gate.passed 门禁结论")
+    battles = evidence.get("battles")
+    if not isinstance(battles, list) or not battles:
+        problems.append("battles 为空，无法汇总实测 FPS")
+        return problems
+    for index, battle in enumerate(battles):
+        if not isinstance(battle, dict):
+            problems.append(f"battles[{index}] 必须是对象")
+            continue
+        problems.extend(_battle_fps_problems(battle, index))
+    return problems
+
+
+def summarize_evidence(evidence: dict) -> dict:
+    """按采样源分列汇总；空 SurfaceFlinger 数据保持 null，不参与 FPS 统计。"""
+    if not isinstance(evidence, dict):
+        raise ValueError("evidence 必须是对象")
+    battles = evidence.get("battles") or []
+    rendered_seconds: list[int] = []
+    surfaceflinger_seconds: list[int] = []
+    source_counts: dict[str, int] = {}
+    battle_count = 0
+    surfaceflinger_empty_battles = 0
+    for battle in battles:
+        if not isinstance(battle, dict):
+            continue
+        battle_count += 1
+        fps = battle.get("fps") if isinstance(battle.get("fps"), dict) else {}
+        source = fps.get("source")
+        key = source if isinstance(source, str) else "<missing>"
+        source_counts[key] = source_counts.get(key, 0) + 1
+        if source == RENDERED_FPS_SOURCE:
+            counts = fps.get("per_second_fps") or []
+            rendered_seconds.extend(value for value in counts if _is_int(value))
+        measured = measured_surfaceflinger_fps(battle.get("surfaceflinger_fps"))
+        if measured is None:
+            surfaceflinger_empty_battles += 1
+        else:
+            surfaceflinger_seconds.extend(
+                value for value in measured["per_second_fps"] if _is_int(value)
+            )
+    return {
+        "device": evidence.get("device"),
+        "installed_apk_sha256": evidence.get("installed_apk_sha256"),
+        "battle_count": battle_count,
+        "sampling_sources": source_counts,
+        "rendered_fps": {
+            "source": RENDERED_FPS_SOURCE,
+            "complete_seconds": len(rendered_seconds),
+            "min_fps": min(rendered_seconds) if rendered_seconds else None,
+            "avg_fps": (
+                round(sum(rendered_seconds) / len(rendered_seconds), 2)
+                if rendered_seconds
+                else None
+            ),
+        },
+        "surfaceflinger_fps": {
+            "source": SURFACEFLINGER_FPS_SOURCE,
+            "measured_battles": battle_count - surfaceflinger_empty_battles,
+            "empty_battles": surfaceflinger_empty_battles,
+            "complete_seconds": len(surfaceflinger_seconds),
+            "min_fps": min(surfaceflinger_seconds) if surfaceflinger_seconds else None,
+            "avg_fps": (
+                round(sum(surfaceflinger_seconds) / len(surfaceflinger_seconds), 2)
+                if surfaceflinger_seconds
+                else None
+            ),
+        },
+        "log_warnings": len(evidence.get("log_warnings") or []),
+        "gate_passed": bool((evidence.get("gate") or {}).get("passed")),
     }
 
 
@@ -456,6 +713,16 @@ def swipe_viewport(
 def capture_png(adb: AdbClient, path: Path) -> None:
     """PNG 二进制直接写入文件，避免 PowerShell `>` 破坏二进制流。"""
     path.write_bytes(adb.run("exec-out", "screencap", "-p", binary=True))
+
+
+def capture_failure_png(adb: AdbClient, out_dir: Path, stem: str) -> Path | None:
+    """步骤异常或超时时尽力保留失败现场截图；截屏自身失败不覆盖原错误。"""
+    target = out_dir / f"{stem}.png"
+    try:
+        capture_png(adb, target)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return target
 
 
 def capture_raw(adb: AdbClient) -> bytes:
@@ -653,7 +920,7 @@ class BattleInput:
 
 def read_battle_log(process: subprocess.Popen, messages: queue.Queue) -> None:
     for line in process.stdout:
-        if line.startswith(("RUN_BATTLE_STATE ", "RUN_BATTLE_FRAMES ")):
+        if is_battle_log_line(line):
             messages.put(line.strip())
 
 
@@ -792,8 +1059,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             if not is_map_at(capture_raw(adb), mapping, entry):
                 capture_png(adb, out_dir / f"unexpected_view_{floor_index}_{node_index}.png")
                 raise RuntimeError(f"Map did not unlock ({floor_index}, {node_index})")
-            vx = NODE_ORIGIN_X + node_index * NODE_STEP_X + NODE_CENTER_DX
-            vy = FLOOR_ROW_Y[floor_index] + NODE_CENTER_DY
+            vx, vy = node_tap_viewport(floor_index, node_index)
             log(f"Entering ({floor_index}, {node_index}) [{node_type}]...")
             tap_viewport(adb, mapping, vx, vy)
             time.sleep(0.45)
@@ -847,13 +1113,15 @@ def main(argv: Sequence[str] | None = None) -> int:
                         raise RuntimeError("Did not reach victory summary screen after Floor 3 Boss")
             elif node_type == "shop":
                 raw = capture_raw(adb)
-                if not at_color(raw, mapping, 217, 132, (31, 28, 41)):
+                if not is_shop_screen(raw, mapping):
+                    capture_failure_png(adb, out_dir, f"unexpected_shop_{floor_index}_{node_index}")
                     raise RuntimeError("ShopView service tiles not visible")
                 tap_viewport(adb, mapping, 257, 140)  # ShopView service 8
                 time.sleep(0.3)
             elif node_type == "rest":
                 raw = capture_raw(adb)
-                if not at_color(raw, mapping, 7, 170, MENU_BACKGROUND_RGB):
+                if not is_rest_screen(raw, mapping):
+                    capture_failure_png(adb, out_dir, f"unexpected_rest_{floor_index}_{node_index}")
                     raise RuntimeError("RestView background not visible")
                 tap_viewport(adb, mapping, 160, 82)  # RestView/Main/Heal
                 time.sleep(0.25)
@@ -862,12 +1130,13 @@ def main(argv: Sequence[str] | None = None) -> int:
                     time.sleep(0.25)
             else:
                 raw = capture_raw(adb)
-                if not at_color(raw, mapping, 5, 175, EVENT_SCREEN_RGB):
+                if not is_event_screen(raw, mapping):
+                    capture_failure_png(adb, out_dir, f"unexpected_event_{floor_index}_{node_index}")
                     raise RuntimeError("EventView screen not visible")
                 if event_index == 0:
                     tap_viewport(adb, mapping, 160, 96)  # 血秤：付货币恢复生命
                     time.sleep(0.25)
-                    if at_color(capture_raw(adb), mapping, 12, 57, (33, 46, 59)):
+                    if is_event_result_screen(capture_raw(adb), mapping):
                         tap_viewport(adb, mapping, 160, 147)  # EventView/Result/Continue
                     else:
                         tap_viewport(adb, mapping, 160, EVENT_LEAVE_Y)
@@ -889,6 +1158,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     except (RuntimeError, OSError, subprocess.SubprocessError) as error:
         total_run_s = time.monotonic() - run_start_t
         failure = str(error)
+        capture_failure_png(adb, out_dir, "failure_screen")
         log(f"Gameplay gate: FAIL — {failure}")
     finally:
         collector.stop()
@@ -908,16 +1178,11 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     battles_report = []
     all_complete_seconds: list[int] = []
-    rendered_fps = {
-        (int(floor), int(node)): json.loads(counts)
-        for floor, node, counts in re.findall(
-            r"RUN_BATTLE_FRAMES floor=(\d+) node=(\d+) fps=(\[[^\r\n]*?\])", logcat
-        )
-    }
+    rendered_fps = parse_rendered_fps(logcat)
     for battle in battle_intervals:
         counts = rendered_fps.get((battle["floor"], battle["node"]), [])
         fps_stats = {
-            "source": "Godot RenderingServer.frame_post_draw",
+            "source": RENDERED_FPS_SOURCE,
             "complete_seconds": len(counts),
             "per_second_fps": counts,
             "min_complete_second_fps": min(counts, default=None),
@@ -928,12 +1193,25 @@ def main(argv: Sequence[str] | None = None) -> int:
         )
         battle_out["fps"] = fps_stats
         battles_report.append(battle_out)
-        if fps_stats and fps_stats["per_second_fps"]:
-            all_complete_seconds.extend(fps_stats["per_second_fps"])
+        if counts:
+            all_complete_seconds.extend(counts)
 
     pss_values = [sample for _, sample in pss_samples] + ([final_pss] if final_pss else [])
+    gate_checks: list[str] = []
+    if failure is not None:
+        gate_checks.append(f"gameplay_error: {failure}")
+    if len(battles_report) != 12:
+        gate_checks.append(f"battles={len(battles_report)}，预期 12")
+    if min(all_complete_seconds, default=0) < 45:
+        gate_checks.append("最低完整秒 FPS 低于 45")
+    if not (0 < max(pss_values, default=0) * 1024 <= 250_000_000):
+        gate_checks.append("PSS 缺失或超过 250 MB")
+    if log_errors:
+        gate_checks.append(f"logcat 错误 {len(log_errors)} 条")
+    passed = not gate_checks
     evidence = {
-        "schema_version": 2,
+        # 3：新增 gate 结论、采样源分列与空值不回填契约。
+        "schema_version": 3,
         "generated_at_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "script": "scripts/tools/run_android_24_nodes.py",
         "device": args.device_label or serial or "default adb device",
@@ -972,8 +1250,17 @@ def main(argv: Sequence[str] | None = None) -> int:
         "gameplay_error": failure,
         "log_errors": log_errors,
         "log_warnings": log_warnings,
+        "gate": {"passed": passed, "checks": gate_checks},
         "godot_logcat": logcat,
     }
+    evidence_problems = validate_evidence_report(evidence)
+    if evidence_problems:
+        passed = False
+        evidence["gate"] = {
+            "passed": False,
+            "checks": gate_checks + [f"证据口径: {problem}" for problem in evidence_problems],
+        }
+    summary = summarize_evidence(evidence)
     evidence_path = out_dir / "android_evidence.json"
     evidence_path.write_text(
         json.dumps(evidence, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
@@ -993,15 +1280,15 @@ def main(argv: Sequence[str] | None = None) -> int:
         f"{evidence['overall_min_complete_second_fps']} "
         f"avg: {evidence['overall_avg_complete_second_fps']}"
     )
-    passed = (
-        failure is None
-        and len(battles_report) == 12
-        and all(battle["fps"]["complete_seconds"] for battle in battles_report)
-        and min(all_complete_seconds, default=0) >= 45
-        and 0 < max(pss_values, default=0) * 1024 <= 250_000_000
-        and not log_errors
+    log(
+        "Sampling: Godot frame_post_draw complete_seconds="
+        f"{summary['rendered_fps']['complete_seconds']} "
+        f"min={summary['rendered_fps']['min_fps']}; "
+        "SurfaceFlinger measured_battles="
+        f"{summary['surfaceflinger_fps']['measured_battles']} "
+        f"empty_battles={summary['surfaceflinger_fps']['empty_battles']}"
     )
-    log(f"Performance and logcat gate: {'PASS' if passed else 'FAIL'}")
+    log(f"Gate: {'PASS' if passed else 'FAIL'} checks={evidence['gate']['checks']}")
     return 0 if passed else 1
 
 

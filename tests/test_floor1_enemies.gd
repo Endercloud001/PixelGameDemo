@@ -68,6 +68,49 @@ func _drive(frames: Array[ActionState]) -> void:
 	_player.set_input_source(source)
 
 
+## 在真实物理 tick 中驱动一次冲撞：记录先追击、预警、冲撞，并在命中时返回伤害与命中距离。
+## 命中必须发生在停止距离边界之内，证明冲撞没有卡在远端或越过边界不触发。
+func _await_charge_contact(enemy: Enemy, max_ticks: int) -> Dictionary:
+	var saw_chase := false
+	var saw_windup := false
+	var saw_charge := false
+	for i in max_ticks:
+		await _advance(1)
+		var state := enemy.get_behavior_state()
+		if state == Enemy.BEHAVIOR_CHASE and not saw_windup:
+			saw_chase = true
+		elif state == Enemy.BEHAVIOR_WINDUP:
+			saw_windup = true
+		elif state == Enemy.BEHAVIOR_CHARGE:
+			saw_charge = true
+		if _player.get_health() < _player.get_max_health():
+			return {
+				"damage": _player.get_max_health() - _player.get_health(),
+				"distance": absf(enemy.global_position.x - _player.global_position.x),
+				"hit_state": state,
+				"saw_chase": saw_chase,
+				"saw_windup": saw_windup,
+				"saw_charge": saw_charge,
+			}
+	return {
+		"damage": 0,
+		"distance": INF,
+		"hit_state": enemy.get_behavior_state(),
+		"saw_chase": saw_chase,
+		"saw_windup": saw_windup,
+		"saw_charge": saw_charge,
+	}
+
+
+## 命中后继续推进到撞墙暴露，确认冲撞不会永久停在远端。
+func _await_stun(enemy: Enemy, max_ticks: int) -> bool:
+	for i in max_ticks:
+		await _advance(1)
+		if enemy.get_behavior_state() == Enemy.BEHAVIOR_STUN:
+			return true
+	return enemy.get_behavior_state() == Enemy.BEHAVIOR_STUN
+
+
 ## 以节点模式重配一场波次；生命/接触伤害按本场房间参数表热改到全体敌人。
 func _arm_wave(kinds: Array, spawn_xs: Array = [], health: int = 30, damage: int = 10) -> void:
 	_room.set_node_mode(true)
@@ -136,7 +179,8 @@ func test_plant_telegraphs_for_the_windup_then_fires_one_slow_projectile() -> vo
 	_arm_wave([Enemy.KIND_PLANT], [500.0])
 	var plant := _room.get_enemy()
 	assert_str(plant.get_kind()).is_equal(Enemy.KIND_PLANT)
-	_player.position = Vector2(200.0, GROUND_Y)
+	# 拉开距离，避免首发弹道命中玩家后触发顿帧。
+	_player.position = Vector2(60.0, GROUND_Y)
 	_drive([])
 
 	var saw_windup := false
@@ -159,6 +203,14 @@ func test_plant_telegraphs_for_the_windup_then_fires_one_slow_projectile() -> vo
 	assert_float(projectile.velocity.x).is_less(0.0)
 	assert_float(absf(projectile.velocity.x)).is_less_equal(Enemy.PLANT_PROJECTILE_SPEED + 0.01)
 	assert_int(projectile.damage).is_equal(Enemy.PLANT_PROJECTILE_DAMAGE)
+
+	# 首射后先走完 180 个冷却 tick，再于下一 tick 开始蓄力。
+	var ticks_since_first_shot := 0
+	while ticks_since_first_shot < 181 and not plant.is_telegraphing():
+		await _advance(1)
+		ticks_since_first_shot += 1
+	assert_int(ticks_since_first_shot).is_equal(181)
+	assert_str(plant.get_behavior_state()).is_equal(Enemy.BEHAVIOR_WINDUP)
 
 
 func test_projectile_pool_has_a_hard_cap_of_eight_and_recovers_on_exit() -> void:
@@ -351,6 +403,7 @@ func test_chimera_boss_phase_two_shortens_the_next_charge_windup() -> void:
 	_arm_wave([Enemy.KIND_CHIMERA_BOSS], [560.0], 90, 15)
 	var boss := _room.get_enemy()
 	_player.position = Vector2(60.0, GROUND_Y)
+	_player.velocity = Vector2.ZERO
 	_drive([])
 
 	assert_bool(boss.take_damage(45, _player.position)).is_true()
@@ -371,6 +424,23 @@ func test_chimera_boss_phase_two_shortens_the_next_charge_windup() -> void:
 	assert_str(boss.get_behavior_state()).is_equal(Enemy.BEHAVIOR_CHARGE)
 	assert_int(boss.get_health()).is_equal(45)
 
+	# 二阶段冲撞仍按真实物理 tick 越过停止距离并命中；不能只缩短预警却卡在远端。
+	var saw_charge := false
+	var first_damage := 0
+	var hit_distance := INF
+	for i in 180:
+		await _advance(1)
+		if boss.get_behavior_state() == Enemy.BEHAVIOR_CHARGE:
+			saw_charge = true
+		if _player.get_health() < _player.get_max_health():
+			first_damage = _player.get_max_health() - _player.get_health()
+			hit_distance = absf(boss.global_position.x - _player.global_position.x)
+			break
+	assert_bool(saw_charge).is_true()
+	assert_int(first_damage).is_equal(15)
+	assert_float(hit_distance).is_less(Enemy.DEFAULT_STOP_DISTANCE)
+	assert_str(boss.get_behavior_state()).is_equal(Enemy.BEHAVIOR_CHARGE)
+
 
 func test_elite_charge_crosses_stop_distance_and_hits_a_stationary_player() -> void:
 	_arm_wave([Enemy.KIND_ELITE], [560.0], 50, 15)
@@ -379,30 +449,15 @@ func test_elite_charge_crosses_stop_distance_and_hits_a_stationary_player() -> v
 	_player.velocity = Vector2.ZERO
 	_drive([])
 
-	var saw_chase_before_windup := false
-	var saw_windup := false
-	var saw_charge := false
-	var first_damage := 0
-	var hit_distance := INF
-	for i in 240:
-		await _advance(1)
-		var state := elite.get_behavior_state()
-		if state == Enemy.BEHAVIOR_CHASE and not saw_windup:
-			saw_chase_before_windup = true
-		elif state == Enemy.BEHAVIOR_WINDUP:
-			saw_windup = true
-		elif state == Enemy.BEHAVIOR_CHARGE:
-			saw_charge = true
-		if _player.get_health() < _player.get_max_health():
-			first_damage = _player.get_max_health() - _player.get_health()
-			hit_distance = absf(elite.global_position.x - _player.global_position.x)
-			break
-
-	assert_bool(saw_chase_before_windup).is_true()
-	assert_bool(saw_windup).is_true()
-	assert_bool(saw_charge).is_true()
-	assert_int(first_damage).is_equal(15)
-	assert_float(hit_distance).is_less(Enemy.DEFAULT_STOP_DISTANCE)
+	var hit := await _await_charge_contact(elite, 240)
+	assert_bool(hit["saw_chase"]).is_true()
+	assert_bool(hit["saw_windup"]).is_true()
+	assert_bool(hit["saw_charge"]).is_true()
+	assert_int(hit["damage"]).is_equal(15)
+	assert_str(hit["hit_state"]).is_equal(Enemy.BEHAVIOR_CHARGE)
+	assert_float(hit["distance"]).is_less(Enemy.DEFAULT_STOP_DISTANCE)
+	# 命中后继续冲到边界并进入暴露窗口，而不是永久停在远端。
+	assert_bool(await _await_stun(elite, 180)).is_true()
 
 
 func test_chimera_boss_charge_crosses_stop_distance_and_hits_a_stationary_player() -> void:
@@ -412,30 +467,15 @@ func test_chimera_boss_charge_crosses_stop_distance_and_hits_a_stationary_player
 	_player.velocity = Vector2.ZERO
 	_drive([])
 
-	var saw_chase_before_windup := false
-	var saw_windup := false
-	var saw_charge := false
-	var first_damage := 0
-	var hit_distance := INF
-	for i in 360:
-		await _advance(1)
-		var state := boss.get_behavior_state()
-		if state == Enemy.BEHAVIOR_CHASE and not saw_windup:
-			saw_chase_before_windup = true
-		elif state == Enemy.BEHAVIOR_WINDUP:
-			saw_windup = true
-		elif state == Enemy.BEHAVIOR_CHARGE:
-			saw_charge = true
-		if _player.get_health() < _player.get_max_health():
-			first_damage = _player.get_max_health() - _player.get_health()
-			hit_distance = absf(boss.global_position.x - _player.global_position.x)
-			break
-
-	assert_bool(saw_chase_before_windup).is_true()
-	assert_bool(saw_windup).is_true()
-	assert_bool(saw_charge).is_true()
-	assert_int(first_damage).is_equal(15)
-	assert_float(hit_distance).is_less(Enemy.DEFAULT_STOP_DISTANCE)
+	var hit := await _await_charge_contact(boss, 360)
+	assert_bool(hit["saw_chase"]).is_true()
+	assert_bool(hit["saw_windup"]).is_true()
+	assert_bool(hit["saw_charge"]).is_true()
+	assert_int(hit["damage"]).is_equal(15)
+	assert_str(hit["hit_state"]).is_equal(Enemy.BEHAVIOR_CHARGE)
+	assert_float(hit["distance"]).is_less(Enemy.DEFAULT_STOP_DISTANCE)
+	# 命中后在真实 tick 中继续冲到边界并进入暴露窗口。
+	assert_bool(await _await_stun(boss, 240)).is_true()
 
 
 func test_chimera_boss_contact_deals_fifteen_and_stays_targetable() -> void:

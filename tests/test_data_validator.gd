@@ -81,17 +81,24 @@ func test_runtime_consumes_reloaded_economy_rules() -> void:
 	data["base_attack_damage"] = 12
 	data["node_income"] = {"combat": 5, "elite": 9, "boss": 3}
 	data["rest_heal_ratio"] = 0.5
+	data["last_stand_per_floor"] = 2
+	data["discount_floor"] = 0.9
 	_write(TEMP_ECONOMY_PATH, JSON.stringify(data))
 	assert_dict(EconomyRules.reload_rules(TEMP_ECONOMY_PATH)).is_not_empty()
 
 	var state := RunState.new(1)
 	assert_int(state.health).is_equal(42)
 	assert_int(state.currency).is_equal(7)
+	assert_int(state.last_stand_charges).is_equal(2)
 	assert_int(state.effective_max_health()).is_equal(42)
 	assert_int(RunState.currency_reward_for_node_type(RouteGenerator.TYPE_COMBAT)).is_equal(5)
 	assert_int(RunState.currency_reward_for_node_type(RouteGenerator.TYPE_ELITE)).is_equal(9)
 	assert_int(RunState.currency_reward_for_node_type(RouteGenerator.TYPE_BOSS)).is_equal(3)
 	assert_int(RunState.rest_heal_amount()).is_equal(21)
+	# 折扣下限由变值经济表钳制：0.8 的赐福折扣被抬到 0.9，而不是回落到默认 0.5。
+	assert_float(EconomyRules.discount_floor()).is_equal_approx(0.9, 0.0001)
+	assert_float(ShopInventory.discount_multiplier([RunState.BENEDICTION_SHOP_DISCOUNT]))\
+		.is_equal_approx(0.9, 0.0001)
 
 	var player: Player = auto_free(load("res://scenes/actors/player.tscn").instantiate())
 	add_child(player)

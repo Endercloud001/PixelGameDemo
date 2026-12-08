@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import json
 import sys
 import tempfile
 import unittest
@@ -213,6 +214,338 @@ class FpsAndMemoryTests(unittest.TestCase):
         self.assertIsNone(subject.parse_pss_kb("no totals here"))
 
 
+class ResidentScreenProbeTests(unittest.TestCase):
+    """驻留界面探针：命中对应色块，且不被其他界面的颜色误判。"""
+
+    RESOLUTIONS = ((2400, 1080), (1920, 1080), (500, 300))
+
+    def _probe(self, screen_w, screen_h, point, rgb):
+        mapping = subject.compute_viewport_mapping(screen_w, screen_h)
+        raw = paint_viewport_points(screen_w, screen_h, mapping, [point], rgb)
+        return mapping, raw
+
+    def test_shop_probe_hits_fill_and_rejects_background(self):
+        for screen_w, screen_h in self.RESOLUTIONS:
+            with self.subTest(size=(screen_w, screen_h)):
+                mapping, raw = self._probe(
+                    screen_w, screen_h, subject.SHOP_SERVICE_PROBE, subject.SHOP_SERVICE_FILL_RGB
+                )
+                self.assertTrue(subject.is_shop_screen(raw, mapping))
+                mapping, raw = self._probe(
+                    screen_w, screen_h, subject.SHOP_SERVICE_PROBE, subject.MENU_BACKGROUND_RGB
+                )
+                self.assertFalse(subject.is_shop_screen(raw, mapping))
+
+    def test_rest_probe_hits_background_and_rejects_fill(self):
+        for screen_w, screen_h in self.RESOLUTIONS:
+            with self.subTest(size=(screen_w, screen_h)):
+                mapping, raw = self._probe(
+                    screen_w, screen_h, subject.REST_BACKGROUND_PROBE, subject.MENU_BACKGROUND_RGB
+                )
+                self.assertTrue(subject.is_rest_screen(raw, mapping))
+                mapping, raw = self._probe(
+                    screen_w, screen_h, subject.REST_BACKGROUND_PROBE, subject.SHOP_SERVICE_FILL_RGB
+                )
+                self.assertFalse(subject.is_rest_screen(raw, mapping))
+
+    def test_event_screen_probe_hits_background_and_rejects_fill(self):
+        for screen_w, screen_h in self.RESOLUTIONS:
+            with self.subTest(size=(screen_w, screen_h)):
+                mapping, raw = self._probe(
+                    screen_w, screen_h, subject.EVENT_SCREEN_PROBE, subject.EVENT_SCREEN_RGB
+                )
+                self.assertTrue(subject.is_event_screen(raw, mapping))
+                mapping, raw = self._probe(
+                    screen_w, screen_h, subject.EVENT_SCREEN_PROBE, subject.MENU_BACKGROUND_RGB
+                )
+                self.assertFalse(subject.is_event_screen(raw, mapping))
+
+    def test_event_result_probe_hits_panel_and_rejects_screen(self):
+        mapping, raw = self._probe(
+            2400, 1080, subject.EVENT_RESULT_PROBE, subject.EVENT_RESULT_RGB
+        )
+        self.assertTrue(subject.is_event_result_screen(raw, mapping))
+        mapping, raw = self._probe(
+            2400, 1080, subject.EVENT_RESULT_PROBE, subject.EVENT_SCREEN_RGB
+        )
+        self.assertFalse(subject.is_event_result_screen(raw, mapping))
+
+    def test_shop_probe_does_not_cross_match_resident_screens(self):
+        mapping = subject.compute_viewport_mapping(2400, 1080)
+        raw = paint_viewport_points(
+            2400, 1080, mapping, [subject.SHOP_SERVICE_PROBE], subject.SHOP_SERVICE_FILL_RGB
+        )
+        self.assertTrue(subject.is_shop_screen(raw, mapping))
+        self.assertFalse(subject.is_rest_screen(raw, mapping))
+        self.assertFalse(subject.is_event_screen(raw, mapping))
+
+
+class NodeTapMappingTests(unittest.TestCase):
+    def test_floor_rows_and_node_centers(self):
+        expected = {
+            (0, 0): (43.0, 146.0),
+            (0, 7): (295.0, 146.0),
+            (1, 0): (43.0, 94.0),
+            (1, 3): (151.0, 94.0),
+            (2, 0): (43.0, 42.0),
+            (2, 7): (295.0, 42.0),
+        }
+        for key, point in expected.items():
+            with self.subTest(floor_node=key):
+                self.assertEqual(subject.node_tap_viewport(*key), point)
+
+    def test_node_centers_map_to_pixels_on_16_9_displays(self):
+        wide = subject.compute_viewport_mapping(2400, 1080)
+        self.assertEqual(
+            subject.viewport_to_pixel(*subject.node_tap_viewport(0, 0), wide), (498, 876)
+        )
+        self.assertEqual(
+            subject.viewport_to_pixel(*subject.node_tap_viewport(2, 7), wide), (2010, 252)
+        )
+        no_gutter = subject.compute_viewport_mapping(1920, 1080)
+        self.assertEqual(
+            subject.viewport_to_pixel(*subject.node_tap_viewport(0, 0), no_gutter), (258, 876)
+        )
+        self.assertEqual(
+            subject.viewport_to_pixel(*subject.node_tap_viewport(2, 7), no_gutter), (1770, 252)
+        )
+
+    def test_odd_resolution_uses_integer_scale_and_centering(self):
+        mapping = subject.compute_viewport_mapping(500, 300)
+        self.assertEqual(mapping.scale, 1)
+        self.assertEqual((mapping.offset_x, mapping.offset_y), (90, 60))
+        self.assertEqual(
+            subject.viewport_to_pixel(*subject.node_tap_viewport(2, 7), mapping), (385, 102)
+        )
+
+    def test_every_route_entry_maps_inside_the_viewport(self):
+        for entry in subject.ROUTE:
+            vx, vy = subject.node_tap_viewport(entry["floor_index"], entry["node_index"])
+            self.assertTrue(0 <= vx < subject.VIEWPORT_W, (entry, vx, vy))
+            self.assertTrue(0 <= vy < subject.VIEWPORT_H, (entry, vx, vy))
+
+
+class BattleLogParsingTests(unittest.TestCase):
+    def test_parse_battle_frames_line(self):
+        line = "RUN_BATTLE_FRAMES floor=1 node=5 fps=[60, 58, 61]"
+        self.assertEqual(
+            subject.parse_battle_frames(line),
+            {"floor": 1, "node": 5, "fps": [60, 58, 61]},
+        )
+        self.assertIsNone(subject.parse_battle_frames("RUN_BATTLE_STATE {}"))
+        self.assertIsNone(
+            subject.parse_battle_frames("RUN_BATTLE_FRAMES floor=0 node=0 fps=[oops]")
+        )
+
+    def test_parse_battle_state_line(self):
+        state = {
+            "floor": 0,
+            "node": 2,
+            "x": 100.0,
+            "y": 80.0,
+            "grounded": True,
+            "vx": 0.0,
+            "shots": [],
+            "foes": [],
+        }
+        self.assertEqual(
+            subject.parse_battle_state("RUN_BATTLE_STATE " + json.dumps(state)), state
+        )
+        self.assertIsNone(subject.parse_battle_state("RUN_BATTLE_STATE {broken"))
+        self.assertIsNone(subject.parse_battle_state("RUN_BATTLE_FRAMES floor=0 node=0 fps=[]"))
+
+    def test_is_battle_log_line(self):
+        self.assertTrue(
+            subject.is_battle_log_line("RUN_BATTLE_FRAMES floor=0 node=0 fps=[60]")
+        )
+        self.assertTrue(subject.is_battle_log_line("RUN_BATTLE_STATE {}"))
+        self.assertFalse(
+            subject.is_battle_log_line(
+                "12-08 06:42:35.882 12041 12090 E godot : USER WARNING: shader"
+            )
+        )
+
+    def test_parse_rendered_fps_extracts_each_battle(self):
+        logcat = "\n".join(
+            (
+                "12-08 06:42:35.882 12041 12090 E godot : USER WARNING: shader",
+                "RUN_BATTLE_FRAMES floor=0 node=0 fps=[60, 59]",
+                'RUN_BATTLE_STATE {"floor": 0, "node": 0}',
+                "RUN_BATTLE_FRAMES floor=2 node=7 fps=[58]",
+                "RUN_BATTLE_FRAMES floor=1 node=3 fps=[oops]",
+            )
+        )
+        self.assertEqual(
+            subject.parse_rendered_fps(logcat), {(0, 0): [60, 59], (2, 7): [58]}
+        )
+
+    def test_logcat_separates_fatal_exception_from_shader_warning(self):
+        warning = "12-08 06:42:35.882 12041 12090 E godot : USER WARNING: shader"
+        fatal = "12-08 06:42:36.882 12041 12090 E AndroidRuntime: FATAL EXCEPTION: main"
+        errors, warnings = subject.classify_logcat("\n".join((warning, fatal)))
+        self.assertEqual(errors, [fatal])
+        self.assertEqual(warnings, [warning])
+
+
+class FpsBucketBoundaryTests(unittest.TestCase):
+    def test_second_boundaries_use_half_open_buckets(self):
+        start_ns = 0
+        end_ns = 2_000_000_000
+        frames = [0, 999_999_999, 1_000_000_000, 1_999_999_999, 2_000_000_000]
+        stats = subject.compute_battle_fps(frames, start_ns, end_ns)
+        assert stats is not None
+        self.assertEqual(stats["complete_seconds"], 2)
+        self.assertEqual(stats["per_second_fps"], [2, 2])
+        self.assertEqual(stats["frame_count"], 5)
+
+    def test_incomplete_tail_is_not_a_complete_second(self):
+        stats = subject.compute_battle_fps([0, 500_000_000], 0, 1_500_000_000)
+        assert stats is not None
+        self.assertEqual(stats["complete_seconds"], 1)
+        self.assertEqual(stats["per_second_fps"], [2])
+
+    def test_empty_frame_set_is_none_not_zero_fps(self):
+        self.assertIsNone(subject.compute_battle_fps([], 0, 2_000_000_000))
+        self.assertIsNone(
+            subject.compute_battle_fps([500_000_000], 2_000_000_000, 4_000_000_000)
+        )
+
+
+def make_surfaceflinger(complete_seconds=2, frame_count=120, per_second=(60, 60)):
+    return {
+        "source": subject.SURFACEFLINGER_FPS_SOURCE,
+        "duration_s": float(complete_seconds),
+        "frame_count": frame_count,
+        "avg_fps": 60.0,
+        "complete_seconds": complete_seconds,
+        "per_second_fps": list(per_second),
+        "min_complete_second_fps": min(per_second) if per_second else None,
+    }
+
+
+def make_battle(
+    floor=0,
+    node=0,
+    complete_seconds=2,
+    per_second=(60, 59),
+    source=subject.RENDERED_FPS_SOURCE,
+    surfaceflinger=None,
+):
+    return {
+        "floor": floor,
+        "node": node,
+        "type": "combat",
+        "fps": {
+            "source": source,
+            "complete_seconds": complete_seconds,
+            "per_second_fps": list(per_second),
+            "min_complete_second_fps": min(per_second) if per_second else None,
+        },
+        "surfaceflinger_fps": surfaceflinger,
+    }
+
+
+def make_evidence(battles=None, **overrides):
+    evidence = {
+        "schema_version": 3,
+        "device": "MuMu 12",
+        "installed_apk_sha256": "a" * 64,
+        "log_warnings": ["shader cache recompiled"],
+        "log_errors": [],
+        "gameplay_error": None,
+        "refresh_ns": 16_666_667,
+        "gate": {"passed": True, "checks": []},
+        "battles": (
+            battles
+            if battles is not None
+            else [
+                make_battle(surfaceflinger=make_surfaceflinger()),
+                make_battle(floor=0, node=1, surfaceflinger=None),
+            ]
+        ),
+    }
+    evidence.update(overrides)
+    return evidence
+
+
+class EvidenceReportTests(unittest.TestCase):
+    def test_valid_report_has_no_problems(self):
+        self.assertEqual(subject.validate_evidence_report(make_evidence()), [])
+
+    def test_empty_surfaceflinger_is_not_counted_as_fps(self):
+        battles = [
+            make_battle(surfaceflinger=None),
+            make_battle(floor=0, node=1, surfaceflinger=None),
+        ]
+        evidence = make_evidence(battles=battles)
+        self.assertEqual(subject.validate_evidence_report(evidence), [])
+        summary = subject.summarize_evidence(evidence)
+        self.assertEqual(summary["surfaceflinger_fps"]["measured_battles"], 0)
+        self.assertEqual(summary["surfaceflinger_fps"]["empty_battles"], 2)
+        self.assertEqual(summary["surfaceflinger_fps"]["complete_seconds"], 0)
+        self.assertIsNone(summary["surfaceflinger_fps"]["min_fps"])
+        self.assertIsNone(summary["surfaceflinger_fps"]["avg_fps"])
+        # Godot 帧计数仍单独可汇总。
+        self.assertEqual(summary["rendered_fps"]["complete_seconds"], 4)
+        self.assertEqual(summary["rendered_fps"]["min_fps"], 59)
+
+    def test_refresh_ns_only_record_is_not_measured_fps(self):
+        battle = make_battle(
+            source="surfaceflinger_refresh",
+            surfaceflinger={"refresh_ns": 16_666_667},
+        )
+        evidence = make_evidence(battles=[battle])
+        problems = subject.validate_evidence_report(evidence)
+        self.assertTrue(any("source" in problem for problem in problems), problems)
+        self.assertTrue(any("surfaceflinger_fps" in problem for problem in problems), problems)
+        summary = subject.summarize_evidence(evidence)
+        self.assertEqual(summary["surfaceflinger_fps"]["empty_battles"], 1)
+        self.assertEqual(summary["surfaceflinger_fps"]["complete_seconds"], 0)
+        self.assertIsNone(summary["surfaceflinger_fps"]["min_fps"])
+
+    def test_empty_surfaceflinger_object_fails(self):
+        evidence = make_evidence(battles=[make_battle(surfaceflinger={})])
+        self.assertTrue(subject.validate_evidence_report(evidence))
+
+    def test_surfaceflinger_source_requires_measured_record(self):
+        evidence = make_evidence(
+            battles=[make_battle(source=subject.SURFACEFLINGER_FPS_SOURCE, surfaceflinger=None)]
+        )
+        self.assertTrue(subject.validate_evidence_report(evidence))
+
+    def test_missing_apk_hash_fails(self):
+        evidence = make_evidence()
+        evidence.pop("installed_apk_sha256")
+        problems = subject.validate_evidence_report(evidence)
+        self.assertTrue(any("installed_apk_sha256" in problem for problem in problems))
+
+    def test_missing_device_fails(self):
+        problems = subject.validate_evidence_report(make_evidence(device=""))
+        self.assertTrue(any("device" in problem for problem in problems))
+
+    def test_missing_complete_seconds_fails(self):
+        battle = make_battle()
+        battle["fps"].pop("complete_seconds")
+        problems = subject.validate_evidence_report(make_evidence(battles=[battle]))
+        self.assertTrue(any("complete_seconds" in problem for problem in problems))
+
+    def test_missing_log_warnings_fails(self):
+        evidence = make_evidence()
+        evidence.pop("log_warnings")
+        problems = subject.validate_evidence_report(evidence)
+        self.assertTrue(any("log_warnings" in problem for problem in problems))
+
+    def test_summary_separates_sampling_sources(self):
+        summary = subject.summarize_evidence(make_evidence())
+        self.assertEqual(
+            summary["sampling_sources"], {subject.RENDERED_FPS_SOURCE: 2}
+        )
+        self.assertEqual(summary["surfaceflinger_fps"]["measured_battles"], 1)
+        self.assertEqual(summary["surfaceflinger_fps"]["complete_seconds"], 2)
+        self.assertEqual(summary["surfaceflinger_fps"]["min_fps"], 60)
+        self.assertTrue(summary["gate_passed"])
+
+
 class OutputAndDiscoveryTests(unittest.TestCase):
     def test_default_out_dir_is_gitignored_reports_bucket(self):
         now = datetime(2026, 12, 7, 12, 0, 0, tzinfo=timezone.utc)
@@ -294,6 +627,23 @@ class OutputAndDiscoveryTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("--adb", result.stdout)
         self.assertIn("--out-dir", result.stdout)
+
+    def test_capture_failure_png_saves_bytes_and_swallows_adb_errors(self):
+        class FakeAdb:
+            def __init__(self, payload: bytes | Exception):
+                self.payload = payload
+
+            def run(self, *args, **kwargs):
+                if isinstance(self.payload, Exception):
+                    raise self.payload
+                return self.payload
+
+        with tempfile.TemporaryDirectory() as temp:
+            out_dir = Path(temp)
+            saved = subject.capture_failure_png(FakeAdb(b"\x89PNG\r\n\x1a\n"), out_dir, "unexpected_shop_0_2")
+            self.assertEqual(saved, out_dir / "unexpected_shop_0_2.png")
+            self.assertTrue(saved.is_file())
+            self.assertIsNone(subject.capture_failure_png(FakeAdb(OSError("adb offline")), out_dir, "fail"))
 
 
 if __name__ == "__main__":

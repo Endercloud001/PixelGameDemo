@@ -1,6 +1,8 @@
 import json
+import os
 import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -10,10 +12,31 @@ import dispatch_worker
 
 ROOT = Path(__file__).resolve().parents[2]
 HOOK_PATH = ROOT / "scripts" / "hooks" / "require_agent_params.py"
+DISPATCH = ROOT / "scripts" / "hooks" / "dispatch_worker.py"
 DISPATCH_ARGS = [
     "dispatch_worker.py", "--agent", "codex",
     "--model", "gpt-6.2-sol", "--effort", "medium",
 ]
+AGENT_ARGS = ["--agent", "codex", "--model", "gpt-6.2-sol", "--effort", "medium"]
+
+# 充当 Orca 的 Python 桩：把收到的 argv 与 --spec-file 正文原样写盘。
+STUB_SOURCE = """\
+import json
+import os
+import sys
+from pathlib import Path
+
+payload = {"argv": sys.argv, "spec_file_content": None}
+for index, argument in enumerate(sys.argv):
+    if argument == "--spec-file" and index + 1 < len(sys.argv):
+        payload["spec_file_content"] = Path(sys.argv[index + 1]).read_text(
+            encoding="utf-8"
+        )
+Path(os.environ["ORCA_STUB_OUT"]).write_text(
+    json.dumps(payload, ensure_ascii=False), encoding="utf-8"
+)
+raise SystemExit(int(os.environ.get("ORCA_STUB_EXIT", "0")))
+"""
 
 
 class ClaudeHookTests(unittest.TestCase):
@@ -90,6 +113,111 @@ class OrcaDispatchTests(unittest.TestCase):
             patch("sys.stderr"),
         ):
             self.assertEqual(dispatch_worker.main(), 127)
+
+
+class DispatchSubprocessTests(unittest.TestCase):
+    """真实子进程夹具：桩脚本充当 Orca，逐字校验 argv 与退出码契约。
+
+    桩脚本名为 ``orchestration`` 且无扩展名，``ORCA_CLI_COMMAND`` 指向
+    ``sys.executable``：Windows 无法直接执行 ``.py``，这样既真实启动子进程，
+    又不经批处理或 shell 二次解析引号。
+    """
+
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.tmp = Path(self._tmp.name)
+        self.stub = self.tmp / "orchestration"
+        self.stub.write_text(STUB_SOURCE, encoding="utf-8", newline="\n")
+        self.out = self.tmp / "args.json"
+
+    def tearDown(self) -> None:
+        self._tmp.cleanup()
+
+    def dispatch(self, *argv: str, exit_code: int = 0, orca: str | None = None):
+        env = {
+            **os.environ,
+            "ORCA_CLI_COMMAND": sys.executable if orca is None else orca,
+            "ORCA_STUB_OUT": str(self.out),
+            "ORCA_STUB_EXIT": str(exit_code),
+            "PYTHONUTF8": "1",
+            "PYTHONIOENCODING": "utf-8",
+        }
+        return subprocess.run(
+            [sys.executable, "-B", str(DISPATCH), *argv],
+            cwd=self.tmp,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            env=env,
+        )
+
+    def payload(self) -> dict:
+        return json.loads(self.out.read_text(encoding="utf-8"))
+
+    def test_argv_round_trip_keeps_chinese_spaces_json_and_quotes(self) -> None:
+        spec_text = '包含 "双引号" 与 {"k": "值"} 的正文\n第二行'
+        spec_file = self.tmp / "规格 含 空格.json"
+        spec_file.write_text(spec_text, encoding="utf-8", newline="\n")
+        worker_args = [
+            "--spec", spec_text,
+            "--spec-file", str(spec_file),
+            "--worktree", "current",
+            "--task", "task_中文 任务",
+            "--json",
+        ]
+
+        result = self.dispatch(*AGENT_ARGS, "--", *worker_args)
+
+        self.assertEqual(0, result.returncode, result.stderr)
+        payload = self.payload()
+        self.assertEqual(
+            ["orchestration", "worker-start", *AGENT_ARGS, *worker_args],
+            payload["argv"],
+        )
+        self.assertEqual(spec_text, payload["spec_file_content"])
+
+    def test_argument_errors_exit_two_without_launching_orca(self) -> None:
+        cases = {
+            "缺少 --effort": ["--agent", "codex", "--model", "gpt-6.2-sol"],
+            "缺少 -- 分隔符": [*AGENT_ARGS, "--task", "task_example"],
+            "缺少 agent": [
+                "--agent", " ", "--model", "gpt-6.2-sol",
+                "--effort", "medium", "--", "--task", "task_example",
+            ],
+            "-- 后夹带 --model": [
+                *AGENT_ARGS, "--", "--task", "task_example", "--model=implicit",
+            ],
+            "-- 后夹带 --terminal": [
+                *AGENT_ARGS, "--", "--task", "task_example",
+                "--terminal", "terminal_example",
+            ],
+        }
+        for name, argv in cases.items():
+            with self.subTest(case=name):
+                self.out.unlink(missing_ok=True)
+                result = self.dispatch(*argv)
+                self.assertEqual(2, result.returncode, result.stderr)
+                self.assertIn("error:", result.stderr)
+                self.assertFalse(self.out.exists(), "参数错误不应启动 Orca")
+
+    def test_missing_orca_exits_127(self) -> None:
+        result = self.dispatch(
+            *AGENT_ARGS, "--", "--task", "task_example",
+            orca=str(self.tmp / "missing-orca.exe"),
+        )
+        self.assertEqual(127, result.returncode)
+        self.assertIn("无法启动 Orca", result.stderr)
+        self.assertFalse(self.out.exists())
+
+    def test_orca_nonzero_exit_is_passed_through(self) -> None:
+        worker_args = ["--spec", '含 "引号" 与 {"k": "值"} 的正文']
+        result = self.dispatch(*AGENT_ARGS, "--", *worker_args, exit_code=17)
+        self.assertEqual(17, result.returncode)
+        self.assertEqual(
+            ["orchestration", "worker-start", *AGENT_ARGS, *worker_args],
+            self.payload()["argv"],
+        )
 
 
 if __name__ == "__main__":

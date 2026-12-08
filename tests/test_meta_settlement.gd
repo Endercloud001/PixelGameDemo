@@ -1,0 +1,279 @@
+extends GdUnitTestSuite
+
+const MAIN := "meta_save.json"
+const BACKUP := MAIN + ".bak"
+const SLOT_0 := "run_slot_0.json"
+const SLOT_1 := "run_slot_1.json"
+
+var _root: String
+
+
+func before_test() -> void:
+	var temp_dir := OS.get_environment("TEMP") if OS.get_name() == "Windows" else OS.get_environment("TMPDIR")
+	if temp_dir.is_empty():
+		temp_dir = ProjectSettings.globalize_path("res://reports")
+	_root = temp_dir.replace("\\", "/").path_join(
+		"meta-settlement-test-" + Crypto.new().generate_random_bytes(12).hex_encode(),
+	)
+	assert_int(DirAccess.make_dir_recursive_absolute(_root)).is_equal(OK)
+
+
+func after_test() -> void:
+	for file_name in DirAccess.get_files_at(_root):
+		assert_int(DirAccess.remove_absolute(_root.path_join(file_name))).is_equal(OK)
+	assert_int(DirAccess.remove_absolute(_root)).is_equal(OK)
+
+
+func test_cross_slot_retry_keeps_nine_currency_with_a_receipt() -> void:
+	_assert_cross_slot_retry("")
+
+
+func test_cross_slot_retry_keeps_nine_currency_with_only_a_backup() -> void:
+	_assert_cross_slot_retry(".bak")
+
+
+func _assert_cross_slot_retry(remaining_suffix: String) -> void:
+	var fault := func(path: String) -> Variant:
+		return ERR_FILE_NO_PERMISSION if path.get_file() == SLOT_0 + remaining_suffix else null
+	var coordinator := SettlementCoordinator.new(_root, {"remove": fault})
+	assert_int(_put_run(0, "A")).is_equal(OK)
+	assert_int(coordinator.settle(_receipt(0, "A", 4))).is_equal(ERR_FILE_NO_PERMISSION)
+	assert_int(coordinator.settle(_receipt(1, "B", 5))).is_equal(OK)
+	if remaining_suffix == ".bak":
+		# The old non-terminal generation is the only survivor when A is revisited.
+		assert_int(DirAccess.remove_absolute(_root.path_join(SLOT_0))).is_equal(OK)
+	var restarted := SettlementCoordinator.new(_root)
+	assert_int(restarted.reconcile()[0].status).is_equal(SettlementCoordinator.SlotStatus.EMPTY)
+	var meta := restarted.read_meta()
+	assert_int(meta.envelope["payload"]["meta_currency"]).is_equal(9)
+	assert_array(meta.envelope["payload"]["settled_run_ids_by_slot"]).is_equal(["A", "B", ""])
+	assert_int(meta.envelope["revision"]).is_equal(2)
+	_assert_slot_empty(0)
+
+
+func test_meta_payload_is_exactly_currency_and_three_physical_slot_ids() -> void:
+	var store := SaveStore.new(_root, SaveSchema.META_SAVE, 0, MetaSaveStore.schema())
+	var valid := {"meta_currency": 5, "settled_run_ids_by_slot": ["", "B", ""]}
+	var envelope := _meta_envelope(valid)
+	assert_int(store.write(envelope)).is_equal(OK)
+	var loaded: Dictionary = SettlementCoordinator.new(_root).read_meta().envelope["payload"]
+	assert_dict(loaded).is_equal(valid)
+	assert_int(typeof(loaded["meta_currency"])).is_equal(TYPE_INT)
+	for fields in [
+		{"meta_currency": -1}, {"meta_currency": 2.5}, {"meta_currency": "5"},
+		{"meta_currency": true}, {"meta_currency": INF}, {"meta_currency": 9007199254740992},
+		{"settled_run_ids_by_slot": ["", "B"]}, {"settled_run_ids_by_slot": ["", "", "", ""]},
+		{"settled_run_ids_by_slot": ["", 3, ""]}, {"settled_run_ids_by_slot": {"1": "B"}},
+		{"tech_tree": []},
+	]:
+		var malformed := valid.duplicate(true)
+		malformed.merge(fields, true)
+		assert_int(store.write(_meta_envelope(malformed))).is_equal(ERR_INVALID_DATA)
+	assert_int(store.write(_meta_envelope({"meta_currency": 0}))).is_equal(ERR_INVALID_DATA)
+
+
+func test_first_credit_replays_receipt_after_main_corruption_before_mirror() -> void:
+	var fault := func(path: String, contents: PackedByteArray) -> Variant:
+		if path.get_file() == BACKUP + ".tmp" and contents.get_string_from_utf8().contains('"meta_currency":4'):
+			return ERR_FILE_CANT_WRITE
+		return null
+	var interrupted := SettlementCoordinator.new(_root, {"write": fault})
+	assert_int(interrupted.settle(_receipt(0, "A", 4))).is_equal(ERR_FILE_CANT_WRITE)
+	assert_int(_balance(interrupted)).is_equal(4)
+	assert_str(_slot_payload(0)["resume_phase"]).is_equal("terminal_receipt")
+	assert_int(_put(MAIN, "broken main")).is_equal(OK)
+	var restarted := SettlementCoordinator.new(_root)
+	assert_bool(restarted.read_meta().recovered_from_backup).is_true()
+	assert_int(_balance(restarted)).is_equal(0)
+	assert_int(restarted.reconcile()[0].status).is_equal(SettlementCoordinator.SlotStatus.EMPTY)
+	assert_int(_balance(restarted)).is_equal(4)
+	_assert_slot_empty(0)
+	_assert_mirrored()
+
+
+func test_corrupt_main_recovers_all_currency_from_mirrored_backup_after_clear() -> void:
+	var coordinator := SettlementCoordinator.new(_root)
+	assert_int(coordinator.settle(_receipt(0, "A", 4))).is_equal(OK)
+	var victory := _receipt(2, "C", 8)
+	victory["outcome"] = "victory"
+	assert_int(coordinator.settle(victory)).is_equal(OK)
+	_assert_slot_empty(0)
+	_assert_slot_empty(2)
+	_assert_mirrored()
+	assert_int(_put(MAIN, "broken main")).is_equal(OK)
+	var restarted := SettlementCoordinator.new(_root)
+	assert_bool(restarted.read_meta().recovered_from_backup).is_true()
+	assert_int(_balance(restarted)).is_equal(12)
+	assert_int(restarted.reconcile()[2].status).is_equal(SettlementCoordinator.SlotStatus.EMPTY)
+	assert_int(_balance(restarted)).is_equal(12)
+
+
+func test_double_corruption_survives_restart_until_explicit_reset_then_replays() -> void:
+	assert_int(_put(MAIN, "old main")).is_equal(OK)
+	assert_int(_put(BACKUP, "old backup")).is_equal(OK)
+	var coordinator := SettlementCoordinator.new(_root)
+	assert_int(coordinator.settle(_receipt(1, "B", 5))).is_equal(ERR_FILE_CORRUPT)
+	var paths := SaveStore.new(_root).quarantined_paths()
+	assert_int(paths.size()).is_equal(2)
+	for path in paths:
+		var expected := "old backup" if path.get_file().begins_with(BACKUP) else "old main"
+		assert_str(FileAccess.get_file_as_string(path)).is_equal(expected)
+	var restarted := SettlementCoordinator.new(_root)
+	assert_int(restarted.read_meta().status).is_equal(SaveStore.Status.CORRUPT)
+	var pending := restarted.reconcile()[1]
+	assert_int(pending.status).is_equal(SettlementCoordinator.SlotStatus.PENDING_SETTLEMENT)
+	assert_int(pending.error).is_equal(ERR_FILE_CORRUPT)
+	assert_str(_slot_payload(1)["resume_phase"]).is_equal("terminal_receipt")
+	assert_bool(FileAccess.file_exists(_root.path_join(MAIN))).is_false()
+	assert_bool(FileAccess.file_exists(_root.path_join(BACKUP))).is_false()
+	assert_int(restarted.confirm_reset_meta()).is_equal(OK)
+	_assert_mirrored()
+	assert_int(_balance(restarted)).is_equal(0)
+	assert_int(restarted.reconcile()[1].status).is_equal(SettlementCoordinator.SlotStatus.EMPTY)
+	assert_int(_balance(restarted)).is_equal(5)
+	_assert_slot_empty(1)
+	assert_array(Array(SaveStore.new(_root).quarantined_paths())).is_equal(Array(paths))
+
+
+func test_confirm_reset_can_retry_after_its_mirror_failed() -> void:
+	assert_int(_put(MAIN, "old main")).is_equal(OK)
+	assert_int(_put(BACKUP, "old backup")).is_equal(OK)
+	var fault := func(path: String, _contents: PackedByteArray) -> Variant:
+		return ERR_FILE_CANT_WRITE if path.get_file() == BACKUP + ".tmp" else null
+	var coordinator := SettlementCoordinator.new(_root, {"write": fault})
+	assert_int(coordinator.confirm_reset_meta()).is_equal(ERR_FILE_CANT_WRITE)
+	assert_int(coordinator.read_meta().status).is_equal(SaveStore.Status.IO_ERROR)
+	assert_int(coordinator.settle(_receipt(0, "A", 4))).is_equal(ERR_FILE_CANT_WRITE)
+	assert_str(_slot_payload(0)["resume_phase"]).is_equal("terminal_receipt")
+	var restarted := SettlementCoordinator.new(_root)
+	assert_int(restarted.confirm_reset_meta()).is_equal(OK)
+	_assert_mirrored()
+	assert_int(restarted.reconcile()[0].status).is_equal(SettlementCoordinator.SlotStatus.EMPTY)
+	assert_int(_balance(restarted)).is_equal(4)
+
+
+func test_abandon_only_deletes_its_slot_and_reports_incomplete_deletion() -> void:
+	var coordinator := SettlementCoordinator.new(_root)
+	assert_int(coordinator.settle(_receipt(0, "A", 4))).is_equal(OK)
+	for suffix in ["", ".bak", ".tmp", ".bak.tmp"]:
+		assert_int(_put_run(0, "new-run", suffix)).is_equal(OK)
+	assert_int(_put_run(1, "keep-me")).is_equal(OK)
+	var removed: Array[String] = []
+	var fault := func(path: String) -> Variant:
+		removed.append(path.get_file())
+		return ERR_FILE_NO_PERMISSION if path.get_file() == SLOT_0 + ".bak" else null
+	var interrupted := SettlementCoordinator.new(_root, {"remove": fault})
+	assert_int(interrupted.abandon_slot(0)).is_equal(ERR_FILE_NO_PERMISSION)
+	assert_array(removed).is_equal([SLOT_0 + ".tmp", SLOT_0 + ".bak.tmp", SLOT_0 + ".bak"])
+	assert_int(coordinator.reconcile()[0].status).is_equal(SettlementCoordinator.SlotStatus.RESUMABLE)
+	var no_op := func(_path: String) -> Variant: return OK
+	var incomplete := SettlementCoordinator.new(_root, {"remove": no_op})
+	assert_int(incomplete.abandon_slot(0)).is_equal(ERR_FILE_CANT_WRITE)
+	assert_int(coordinator.abandon_slot(0)).is_equal(OK)
+	_assert_slot_empty(0)
+	assert_str(_slot_payload(1)["run_id"]).is_equal("keep-me")
+	assert_int(_balance(coordinator)).is_equal(4)
+
+
+func test_future_and_io_error_slots_are_protected_from_both_cleanup_paths() -> void:
+	var coordinator := SettlementCoordinator.new(_root)
+	assert_int(coordinator.settle(_receipt(0, "A", 4))).is_equal(OK)
+	assert_int(coordinator.settle(_receipt(1, "B", 5))).is_equal(OK)
+	assert_int(_put_run(0, "A")).is_equal(OK)
+	assert_int(_put_run(0, "A", ".bak", 2)).is_equal(OK)
+	assert_int(_put_run(1, "B")).is_equal(OK)
+	var fault := func(path: String) -> Variant:
+		return {"error": ERR_FILE_NO_PERMISSION} if path.get_file() == SLOT_1 else null
+	var guarded := SettlementCoordinator.new(_root, {"read": fault})
+	var results := guarded.reconcile()
+	assert_int(results[0].status).is_equal(SettlementCoordinator.SlotStatus.FUTURE_VERSION)
+	assert_int(results[1].status).is_equal(SettlementCoordinator.SlotStatus.IO_ERROR)
+	assert_int(guarded.abandon_slot(0)).is_equal(ERR_UNAVAILABLE)
+	assert_int(guarded.abandon_slot(1)).is_equal(ERR_FILE_NO_PERMISSION)
+	assert_bool(FileAccess.file_exists(_root.path_join(SLOT_0 + ".bak"))).is_true()
+	assert_str(_slot_payload(1)["run_id"]).is_equal("B")
+	assert_int(_balance(guarded)).is_equal(9)
+
+
+func test_future_meta_leaves_the_receipt_pending_and_refuses_reset() -> void:
+	var future := _meta_envelope({"future_payload": []})
+	future["schema_version"] = 2
+	var contents := JSON.stringify(future)
+	assert_int(_put(BACKUP, contents)).is_equal(OK)
+	var coordinator := SettlementCoordinator.new(_root)
+	assert_int(coordinator.settle(_receipt(2, "C", 5))).is_equal(ERR_UNAVAILABLE)
+	var pending := coordinator.reconcile()[2]
+	assert_int(pending.status).is_equal(SettlementCoordinator.SlotStatus.PENDING_SETTLEMENT)
+	assert_int(pending.error).is_equal(ERR_UNAVAILABLE)
+	assert_str(_slot_payload(2)["resume_phase"]).is_equal("terminal_receipt")
+	assert_int(coordinator.confirm_reset_meta()).is_equal(ERR_UNAVAILABLE)
+	assert_str(FileAccess.get_file_as_string(_root.path_join(BACKUP))).is_equal(contents)
+	assert_bool(FileAccess.file_exists(_root.path_join(MAIN))).is_false()
+
+
+func test_new_run_is_kept_when_its_backup_matches_the_last_settled_run() -> void:
+	var coordinator := SettlementCoordinator.new(_root)
+	assert_int(coordinator.settle(_receipt(0, "A", 4))).is_equal(OK)
+	assert_int(_put_run(0, "new-run")).is_equal(OK)
+	assert_int(_put_run(0, "A", ".bak")).is_equal(OK)
+	assert_int(coordinator.reconcile()[0].status).is_equal(SettlementCoordinator.SlotStatus.RESUMABLE)
+	assert_int(coordinator.settle(_receipt(0, "A", 4))).is_equal(ERR_ALREADY_IN_USE)
+	assert_str(_slot_payload(0)["run_id"]).is_equal("new-run")
+	assert_int(_balance(coordinator)).is_equal(4)
+
+
+func test_invalid_receipt_is_rejected_before_any_write() -> void:
+	var coordinator := SettlementCoordinator.new(_root)
+	for fields in [
+		{"slot_index": -1}, {"slot_index": 3}, {"slot_index": "0"}, {"run_id": ""},
+		{"outcome": "draw"}, {"meta_currency_earned": -5}, {"meta_currency_earned": 0.5},
+	]:
+		var receipt := _receipt(0, "A", 4)
+		receipt.merge(fields, true)
+		assert_int(coordinator.settle(receipt)).is_equal(ERR_INVALID_PARAMETER)
+	assert_array(Array(DirAccess.get_files_at(_root))).is_empty()
+
+
+func _meta_envelope(payload: Dictionary) -> Dictionary:
+	return {"archive_kind": SaveSchema.META_SAVE, "schema_version": 1,
+		"revision": 1, "saved_at_unix": 1, "payload": payload}
+
+
+func _balance(coordinator: SettlementCoordinator) -> int:
+	return coordinator.read_meta().envelope.get("payload", {}).get("meta_currency", -1)
+
+
+func _slot_payload(slot: int) -> Dictionary:
+	return SaveStore.new(_root, SaveSchema.RUN_SLOT, slot).read().envelope.get("payload", {})
+
+
+func _assert_mirrored() -> void:
+	var primary := FileAccess.get_file_as_bytes(_root.path_join(MAIN))
+	var backup := FileAccess.get_file_as_bytes(_root.path_join(BACKUP))
+	assert_bool(not primary.is_empty() and primary == backup).is_true()
+
+
+func _receipt(slot: int, run_id: String, earned: int) -> Dictionary:
+	return {"slot_index": slot, "run_id": run_id, "outcome": "defeat", "meta_currency_earned": earned}
+
+
+func _put_run(slot: int, run_id: String, suffix: String = "", version: int = 1) -> Error:
+	var envelope := {
+		"archive_kind": SaveSchema.RUN_SLOT, "schema_version": version,
+		"revision": 1, "saved_at_unix": 1,
+		"payload": {"slot_index": slot, "run_id": run_id, "resume_phase": "map"},
+	}
+	return _put("run_slot_%d.json%s" % [slot, suffix], JSON.stringify(envelope))
+
+
+func _put(file_name: String, content: String) -> Error:
+	var file := FileAccess.open(_root.path_join(file_name), FileAccess.WRITE)
+	if file == null:
+		return FileAccess.get_open_error()
+	file.store_string(content)
+	return file.get_error()
+
+
+func _assert_slot_empty(slot: int) -> void:
+	for suffix in [".tmp", ".bak.tmp", ".bak", ""]:
+		assert_bool(FileAccess.file_exists(_root.path_join("run_slot_%d.json%s" % [slot, suffix]))).is_false()

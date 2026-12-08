@@ -863,7 +863,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--emulator-keyboard", action="store_true",
-        help="战斗通过 Android Emulator 控制台保持组合键，节点与驻留界面仍由触摸操作。",
+        help="战斗通过 Android Emulator 的 uinput 键盘保持组合键，节点与驻留界面仍由触摸操作。",
     )
     parser.add_argument(
         "--package", default=DEFAULT_PACKAGE, help=f"Android 包名，默认 {DEFAULT_PACKAGE}。"
@@ -908,15 +908,38 @@ class BattleInput:
     """在模拟设备保持组合键，离开战斗时释放所有按键。"""
 
     def __init__(self, adb: AdbClient, keyboard: str | None):
-        self.adb = adb
         self.keyboard = keyboard
         self.held: set[int] = set()
-        self.process = None
-        if keyboard:
-            self.process = subprocess.Popen(
-                [*adb.base_command, "shell", "-T", "sh"],
-                stdin=subprocess.PIPE, text=True, encoding="ascii",
-            )
+        command = [*adb.base_command, "shell", "-T"]
+        command += ["sh"] if keyboard else ["uinput", "-"]
+        self.process = subprocess.Popen(command, stdin=subprocess.PIPE, text=True, encoding="ascii")
+        if not keyboard:
+            try:
+                self._register_virtual_keyboard(adb)
+            except Exception:
+                stop_process(self.process)
+                raise
+
+    def _register_virtual_keyboard(self, adb: AdbClient) -> None:
+        name = "PixelGameDemo Smoke Keyboard"
+        self._send_json({
+            "id": 1, "command": "register", "name": name,
+            "vid": 0x18D1, "pid": 0x1020, "bus": "usb",
+            "configuration": [
+                {"type": "UI_SET_EVBIT", "data": ["EV_KEY"]},
+                {"type": "UI_SET_KEYBIT", "data": ["KEY_A", "KEY_D", "KEY_J", "KEY_SPACE"]},
+            ],
+        })
+        deadline = time.monotonic() + 10
+        while time.monotonic() < deadline and self.process.poll() is None:
+            if name in adb.shell("getevent", "-p", timeout=5):
+                return
+            time.sleep(0.2)
+        raise RuntimeError("Android Emulator did not register the uinput keyboard")
+
+    def _send_json(self, payload: dict) -> None:
+        self.process.stdin.write(json.dumps(payload) + "\n")
+        self.process.stdin.flush()
 
     def update(self, direction: int, jump: bool, attack: bool) -> None:
         keys = set()
@@ -930,23 +953,20 @@ class BattleInput:
             return
         released = sorted(self.held - keys)
         pressed = sorted(keys - self.held)
-        if self.process:
+        if self.keyboard:
             commands = [f"sendevent {self.keyboard} 1 {key} 0" for key in released]
             commands += [f"sendevent {self.keyboard} 1 {key} 1" for key in pressed]
             commands.append(f"sendevent {self.keyboard} 0 0 0")
             self.process.stdin.write("; ".join(commands) + "\n")
             self.process.stdin.flush()
         else:
-            events = [f"1:{key}:0" for key in released] + [f"1:{key}:1" for key in pressed]
-            response = self.adb.run("emu", "event", "send", *events, "0:0:0", timeout=5)
-            if response.strip() != "OK":
-                raise RuntimeError(f"Android Emulator did not acknowledge key events: {response.strip()}")
+            events = [value for key in released for value in (1, key, 0)]
+            events.extend(value for key in pressed for value in (1, key, 1))
+            events.extend((0, 0, 0))
+            self._send_json({"id": 1, "command": "inject", "events": events})
         self.held = keys
 
     def close(self) -> None:
-        if not self.process:
-            self.update(0, False, False)
-            return
         try:
             self.update(0, False, False)
         finally:

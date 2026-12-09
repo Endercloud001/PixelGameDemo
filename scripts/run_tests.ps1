@@ -93,9 +93,23 @@ function Get-RootCount($Root, [string]$Name) {
     return 0
 }
 
+function Get-FileSha256Lower([string]$Path) {
+    $sha = [System.Security.Cryptography.SHA256]::Create()
+    try {
+        $stream = [System.IO.File]::OpenRead($Path)
+        try {
+            return (([System.BitConverter]::ToString($sha.ComputeHash($stream)) -replace '-', '').ToLowerInvariant())
+        } finally {
+            $stream.Dispose()
+        }
+    } finally {
+        $sha.Dispose()
+    }
+}
+
 function Update-ManifestJunit {
     if (-not (Test-Path -LiteralPath $junitPath -PathType Leaf)) { return }
-    $manifest.junit_sha256 = (Get-FileHash -LiteralPath $junitPath -Algorithm SHA256).Hash.ToLowerInvariant()
+    $manifest.junit_sha256 = Get-FileSha256Lower $junitPath
     try {
         $settings = New-Object System.Xml.XmlReaderSettings
         $settings.DtdProcessing = [System.Xml.DtdProcessing]::Prohibit

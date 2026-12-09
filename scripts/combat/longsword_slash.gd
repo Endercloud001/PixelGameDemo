@@ -26,6 +26,8 @@ var override_recovery_ticks := -1
 var override_damage := -1
 var override_attack_box := Rect2()
 var has_override_attack_box := false
+var windup_scale := 1.0
+var recovery_scale := 1.0
 var turn_window_ticks: int = TURN_WINDOW_TICKS:
 	get:
 		return parameters.read("player.attack_turn_ticks") if parameters else turn_window_ticks
@@ -76,7 +78,7 @@ func _init(
 
 
 func total_ticks() -> int:
-	return anticipation_ticks + active_ticks + recovery_ticks
+	return _phase_length(Phase.ANTICIPATION) + active_ticks + _phase_length(Phase.RECOVERY)
 
 
 ## 写入本局印记算出的有效帧数、伤害与攻击框；每阶段至少保留 1 tick。
@@ -158,7 +160,7 @@ func advance() -> void:
 func can_turn() -> bool:
 	if _phase != Phase.ANTICIPATION:
 		return false
-	return _phase_frame <= mini(turn_window_ticks, anticipation_ticks)
+	return _phase_frame <= mini(turn_window_ticks, _phase_length(Phase.ANTICIPATION))
 
 
 ## 在转向窗口内改变朝向；窗口外返回 false 且不改变朝向。
@@ -220,11 +222,12 @@ func reset() -> void:
 func _phase_length(phase_value: int) -> int:
 	match phase_value:
 		Phase.ANTICIPATION:
-			return anticipation_ticks
+			var scaled := anticipation_ticks * windup_scale
+			return maxi(1, floori(scaled) if windup_scale < 1.0 else roundi(scaled))
 		Phase.ACTIVE:
 			return active_ticks
 		Phase.RECOVERY:
-			return recovery_ticks
+			return maxi(1, roundi(recovery_ticks * recovery_scale))
 	return 0
 
 

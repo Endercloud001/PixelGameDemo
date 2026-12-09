@@ -5,6 +5,36 @@ extends RefCounted
 
 const MIN_MULTIPLIER := 0.0
 const MAX_MULTIPLIER := 2.0
+const MAX_MECHANIC_MULTIPLIER := 3.0
+static var _mechanic_catalog: Dictionary = {}
+
+
+static func mechanic_damage_limit(base_damage: float, multiplier: float) -> int:
+	return floori(maxf(0.0, base_damage) * clampf(multiplier, 0.0, MAX_MECHANIC_MULTIPLIER))
+
+
+## 正负印记可分别获得或净化。强化只覆盖正面参数所在档位。
+static func mechanic_parameters(marks: Array, weapon_id: String) -> Dictionary:
+	var selected := {}
+	for mark: Dictionary in marks:
+		var effect := str(mark.get("effect", ""))
+		if mark.get("kind") != weapon_id or not effect.begins_with("mechanic."):
+			continue
+		if _mechanic_catalog.is_empty():
+			for contract: Dictionary in ContractDraft.load_catalog(ContractDraft.CATALOG_PATH):
+				if contract.has("mechanic_id"):
+					_mechanic_catalog[contract.mark.id] = contract
+					if contract.get("negative_mark") is Dictionary:
+						_mechanic_catalog[contract.negative_mark.id] = contract
+		var contract: Dictionary = _mechanic_catalog.get(mark.get("id"), {})
+		if contract.get("mechanic_id") != effect.trim_prefix("mechanic."):
+			continue
+		var positive: bool = mark.id == contract.mark.id
+		var params: Dictionary = contract.params.duplicate()
+		if positive and mark.get("enhanced", false):
+			params.merge(contract.enhanced, true)
+		selected[contract.mechanic_id if positive else "-" + contract.mechanic_id] = params
+	return selected
 
 
 ## 合并一组新印记到已有印记中。同一 id 取幅度（绝对值）较大者，相等时保留原有。

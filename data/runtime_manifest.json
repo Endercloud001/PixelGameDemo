@@ -68,6 +68,7 @@
 		"res://scripts/input/scripted_input_source.gd"
 	],
 	"required_data_json": [
+		"res://data/enemies/status_resistance.json",
 		"res://data/contracts/vertical_slice_2.json",
 		"res://data/contracts/weapon_counterparts.json",
 		"res://data/contracts/weapon_carryover.json",

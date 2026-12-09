@@ -56,6 +56,21 @@ func test_same_seed_replays_the_same_first_wave() -> void:
 	)).is_equal(first_positions)
 
 
+func test_battle_installs_the_run_weapon_before_its_contract_marks() -> void:
+	assert_int(_run.start_run(SEED, -1, "bow")).is_equal(OK)
+	var state := _run.get_run_state()
+	for contract: Dictionary in ContractDraft.load_catalog(ContractDraft.CATALOG_PATH):
+		if contract.id == "bow_rapid_shot":
+			state.positive_marks.append(contract.mark)
+			state.negative_marks.append(contract.negative_mark)
+			break
+	assert_bool(_run.select_node(0, 0)).is_true()
+	var room := _run.get_current_room()
+	assert_str(room.get_player().get_weapon_id()).is_equal("bow")
+	var combat := room.get_node("RoomCombat") as RoomCombat
+	assert_bool(combat.get_bow_preview().can_charge).is_false()
+
+
 func test_floor1_elite_and_boss_use_their_dedicated_prototypes() -> void:
 	assert_array(RunController.battle_wave_kinds(
 		SEED, 0, 0, RouteGenerator.TYPE_ELITE

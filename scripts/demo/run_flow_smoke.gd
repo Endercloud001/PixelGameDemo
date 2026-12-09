@@ -7,6 +7,8 @@ extends Node
 const RUN_SCENE := preload("res://scenes/run/run.tscn")
 const BattleSettlement = preload("res://scripts/demo/battle_settlement.gd")
 const SEED := 42
+const START_WEAPON := "dual_blades"
+const BOSS_SWAP_WEAPONS := ["bow", "staff"]
 
 var _run: RunController
 var _save_root := ""
@@ -142,10 +144,23 @@ func _run_smoke() -> void:
 	print("SMOKE_RUN invalid_seed=pass")
 
 	input.text = str(SEED)
+	var weapons := slots.get_node("Dialog/Weapons")
+	if weapons.get_child_count() != 4:
+		_fail("expected four starting weapon buttons")
+		return
+	for weapon_id in ContractDraft.WEAPONS:
+		var option := weapons.get_node_or_null(weapon_id) as Button
+		if option == null or not option.is_visible_in_tree() or option.disabled:
+			_fail("starting weapon unavailable: %s" % weapon_id)
+			return
+	_click_control(weapons.get_node(START_WEAPON) as Control)
 	_click_control(confirm)
 	if _run.get_run_state() == null or _run.get_run_state().seed_value != SEED:
 		_fail("valid seed submission did not start seed %d" % SEED)
 		return
+	if not _assert_weapon_checkpoint(START_WEAPON):
+		return
+	print("SMOKE_RUN start_weapons=4 weapon=%s" % START_WEAPON)
 	await _wait_ticks(3)
 
 	var route := _run.get_route()
@@ -187,9 +202,10 @@ func _run_smoke() -> void:
 					_fail("did not clear combat at (%d, %d) type=%s" % [f, n, node_type])
 					return
 				if node_type == RouteGenerator.TYPE_BOSS:
-					if f < RouteGenerator.FLOOR_COUNT - 1 and not _run.continue_weapon_reselect():
-						_fail("continue_weapon_reselect failed at floor %d boss" % f)
-						return
+					if f < BOSS_SWAP_WEAPONS.size():
+						await _wait_ticks(SaveMenuView.INPUT_GRACE_TICKS + 1)
+						if not _swap_weapon_after_boss(f):
+							return
 				elif not _run.choose_contract((f + n) % 3):
 					_fail("choose_contract failed at (%d, %d)" % [f, n])
 					return
@@ -317,6 +333,36 @@ func _run_smoke() -> void:
 		print("SMOKE_RUN cold_fixture m=%d run_id=%s" % [earned, run_id])
 	print("SMOKE_RUN PASS")
 	get_tree().quit(0)
+
+
+func _assert_weapon_checkpoint(weapon_id: String) -> bool:
+	var save := RunSaveCodec.store(_save_root, 0).read()
+	if (save.status != SaveStore.Status.OK
+			or save.envelope["payload"]["run_state"]["weapon_id"] != weapon_id
+			or save.envelope["payload"]["resume_phase"] != RunSaveCodec.MAP):
+		_fail("map checkpoint did not persist weapon %s" % weapon_id)
+		return false
+	return true
+
+
+func _swap_weapon_after_boss(floor_index: int) -> bool:
+	var view := _run.get_node("WeaponReselectView") as WeaponReselectView
+	var weapon_id: String = BOSS_SWAP_WEAPONS[floor_index]
+	if not view.visible or not _run.is_awaiting_weapon_reselect():
+		_fail("missing weapon swap screen after floor %d" % (floor_index + 1))
+		return false
+	_click_control(view.get_node("Actions/" + weapon_id) as Control)
+	_click_control(view.get_node("Actions/ConfirmSwap") as Control)
+	var route_view := _run.get_node("RouteView") as RouteView
+	if (view.visible or not route_view.visible or _run.is_awaiting_weapon_reselect()
+			or not route_view.is_node_selectable(floor_index + 1, 0)
+			or _run.get_run_state().weapon_id != weapon_id):
+		_fail("weapon swap did not restore the next floor map: %s" % weapon_id)
+		return false
+	if not _assert_weapon_checkpoint(weapon_id):
+		return false
+	print("SMOKE_RUN boss_swap floor=%d weapon=%s map=pass" % [floor_index + 1, weapon_id])
+	return true
 
 
 func _check_cold_resume(slots: SaveSlotView, earned: String, run_id: String) -> void:

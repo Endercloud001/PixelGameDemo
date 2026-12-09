@@ -27,6 +27,21 @@ GREEN = subject.RESTART_FILL_RGB
 WHITE = (235, 235, 235)
 
 
+class WeaponCheckpointTests(unittest.TestCase):
+    def test_persisted_swap_requires_expected_weapon_and_map_phase(self):
+        adb = Mock()
+        payload = {"resume_phase": "map", "run_state": {"weapon_id": "staff"}}
+        adb.shell.return_value = json.dumps({"revision": 10, "payload": payload})
+        self.assertEqual(subject.assert_weapon_checkpoint(adb, "game", "staff"),
+                         {"weapon_id": "staff", "revision": 10})
+        with self.assertRaises(RuntimeError):
+            subject.assert_weapon_checkpoint(adb, "game", "bow")
+        payload["resume_phase"] = "weapon_reselect"
+        adb.shell.return_value = json.dumps({"revision": 11, "payload": payload})
+        with self.assertRaises(RuntimeError):
+            subject.assert_weapon_checkpoint(adb, "game", "staff")
+
+
 def make_raw(
     screen_w: int,
     screen_h: int,
@@ -72,7 +87,7 @@ class SaveMenuEntryTests(unittest.TestCase):
                 patch.object(subject, "tap_viewport") as tap, patch.object(subject.time, "sleep"):
             subject.start_run_from_title(adb, mapping)
         self.assertEqual([call.args[2:] for call in tap.call_args_list],
-                         [(320.0, 179.0), (488.0, 170.0), (216.0, 278.0)])
+                         [(320.0, 179.0), (488.0, 170.0), (259, 195), (216.0, 278.0)])
 
     def test_resume_requires_narrow_green_button_next_to_abandon(self):
         mapping = subject.compute_viewport_mapping(1280, 720)

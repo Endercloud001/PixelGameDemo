@@ -105,6 +105,10 @@ FIRST_RESUME_FILL = (374.0, 68.0, 474.0, 108.0)
 FIRST_SLOT_RIGHT_PROBE = (576.0, 78.0)
 SLOT_ABANDON_RGB = (77, 107, 158)
 SEED_CONFIRM_FILL = (128.0, 256.0, 304.0, 300.0)
+# SaveSlotView/Dialog/Weapons and WeaponReselectView/Actions, in logical pixels.
+WEAPON_IDS = ("longsword", "dual_blades", "bow", "staff")
+START_WEAPON = "dual_blades"
+BOSS_SWAP_WEAPONS = ("bow", "staff")
 FORCE_STOP_STEPS = ("non_combat_checkpoint", "battle_rollback")
 FORCE_STOP_ROUTE_INDEX = 1
 
@@ -306,10 +310,21 @@ def start_run_from_title(adb: AdbClient, mapping: ViewportMapping) -> None:
     for fills, description in (
         ((TITLE_START_FILL,), "Start Game on the title screen"),
         (EMPTY_SLOT_FILLS, "an empty save slot"),
-        ((SEED_CONFIRM_FILL,), "the default-seed confirmation"),
     ):
         if not tap_save_menu_button(adb, mapping, fills):
             raise RuntimeError(f"Could not find {description}")
+    time.sleep(0.35)
+    tap_viewport(adb, mapping, 137 + 122 * WEAPON_IDS.index(START_WEAPON), 195)
+    if not tap_save_menu_button(adb, mapping, (SEED_CONFIRM_FILL,)):
+        raise RuntimeError("Could not find the default-seed confirmation")
+
+
+def assert_weapon_checkpoint(adb: AdbClient, package: str, expected: str) -> dict:
+    envelope = json.loads(adb.shell("run-as", package, "cat", "files/run_slot_0.json"))
+    payload = envelope["payload"]
+    if payload["resume_phase"] != "map" or payload["run_state"]["weapon_id"] != expected:
+        raise RuntimeError(f"Map checkpoint did not persist {expected}")
+    return {"weapon_id": expected, "revision": envelope["revision"]}
 
 
 def force_stop_cold_resume(
@@ -1298,6 +1313,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     force_stop_resume = force_stop_record(args.verify_force_stop_resume)
     try:
         start_run_from_title(adb, mapping)
+        if not wait_for_map(adb, mapping, ROUTE[0], timeout=10):
+            raise RuntimeError("Starting weapon selection did not open the map")
+        log(f"Starting weapon checkpoint: {assert_weapon_checkpoint(adb, args.package, START_WEAPON)}")
         run_start_t = time.monotonic()
         event_index = 0
         for index, entry in enumerate(ROUTE):
@@ -1362,8 +1380,13 @@ def main(argv: Sequence[str] | None = None) -> int:
                         force_stop_resume.update(active_step=None, passed=True)
                         log("Both force-stop cold resumes and battle completion passed")
                 elif node_type == "boss" and floor_index < 2:
-                    tap_viewport(adb, mapping, 108, 330)  # WeaponReselectView/ContinueButton
                     time.sleep(0.35)
+                    weapon_id = BOSS_SWAP_WEAPONS[floor_index]
+                    tap_viewport(adb, mapping, 89 + 154 * WEAPON_IDS.index(weapon_id), 75)
+                    tap_viewport(adb, mapping, 528, 330)
+                    if not wait_for_map(adb, mapping, ROUTE[index + 1], timeout=10):
+                        raise RuntimeError(f"Floor {floor_index + 1} weapon swap did not restore the map")
+                    log(f"Floor {floor_index + 1} swap checkpoint: {assert_weapon_checkpoint(adb, args.package, weapon_id)}")
                 elif node_type == "boss" and floor_index == 2:
                     time.sleep(1.0)
                     capture_png(adb, out_dir / "victory_summary_android.png")

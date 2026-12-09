@@ -1,5 +1,5 @@
 {
-  "spec_doc": "docs/specs_and_tickets/stage-4-weapons-and-build.spec.md",
+  "spec_doc": "docs/archived/stage-4/stage-4-weapons-and-build.spec.md",
   "note": "blocked_by_issues 一律为 GitHub issue 号（直接阻塞边，无传递边）。阶段 4 工单 T1-T7 对应 #75-#81。",
   "tickets": [
     {

@@ -107,10 +107,10 @@ SLOT_ABANDON_RGB = (77, 107, 158)
 SEED_CONFIRM_FILL = (128.0, 256.0, 304.0, 300.0)
 # SaveSlotView/Dialog/Weapons and WeaponReselectView/Actions, in logical pixels.
 WEAPON_IDS = ("longsword", "dual_blades", "bow", "staff")
-START_WEAPON = "dual_blades"
+START_WEAPON = "longsword"
 BOSS_SWAP_WEAPONS = ("bow", "staff")
-# The player stops inside the two blades' 31 px base reach plus the target's hurtbox.
-WEAPON_ATTACK_RANGES = {"dual_blades": 34, "bow": 84, "staff": 84}
+# Retain the seed-1 longsword route's established approach distance.
+WEAPON_ATTACK_RANGES = {"longsword": 48, "bow": 84, "staff": 84}
 FORCE_STOP_STEPS = ("non_combat_checkpoint", "battle_rollback")
 FORCE_STOP_ROUTE_INDEX = 1
 
@@ -1224,7 +1224,7 @@ def fight(
                 distance = target - player_x
                 toward = 1 if distance > 0 else -1
                 closing_range = attack_range
-                if weapon_id != "dual_blades" and charging and velocity * toward < 0:
+                if charging and velocity * toward < 0:
                     closing_range += 18
                 if abs(distance) > closing_range or facing != toward:
                     direction = toward

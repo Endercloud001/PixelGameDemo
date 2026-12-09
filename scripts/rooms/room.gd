@@ -62,6 +62,7 @@ class PoolParameters extends FeelParameters:
 @onready var _feedback: HitFeedback = $HitFeedback
 
 @onready var _idle_enemies: Node2D = $IdleEnemies
+@onready var _theme_decor: Node2D = $ThemeDecor
 @onready var _running_process_mode := process_mode
 var parameters := PoolParameters.new()
 var panel: FeelPanel
@@ -73,6 +74,10 @@ var _next_spawn_serial := 0
 ## 节点模式波次配置；run controller 在入树前写入，_ready 再按配置出生。
 var _wave_kinds: Array[String] = []
 var _wave_spawn_x: Array[float] = []
+## 与波次槽位一一对应的实例外观 / 参数配置；空字典表示该槽位走 KIND 默认。
+var _wave_profiles: Array[Dictionary] = []
+## 当前场景主题：只切换视觉，地板/墙体/平台的碰撞布局固定不变。
+var _theme_id := RoomTheme.DEFAULT
 var _player_defeated: bool = false
 var _reset_queued: bool = false
 var _debug_paused := false
@@ -228,6 +233,7 @@ func _apply_room_reset() -> void:
 
 func _ready() -> void:
 	_bind_parameters()
+	_apply_room_theme()
 	_enemy_pool = ObjectPool.new(_create_enemy, _reset_enemy, _park_enemy,
 			parameters.read("pool.enemy.initial_capacity"), ENEMY_POOL_LIMIT,
 			ObjectPool.Overflow.REJECT, parameters.read("pool.enemy.allow_growth") == 1, _discard_enemy)
@@ -239,7 +245,7 @@ func _ready() -> void:
 	parameters.changed.connect(_configure_pools)
 	_spawn_point.spawn_requested.connect(_spawn_enemy)
 	if _node_mode and not _wave_kinds.is_empty():
-		_spawn_wave(_wave_kinds, _wave_spawn_x)
+		_spawn_wave(_wave_kinds, _wave_spawn_x, _wave_profiles)
 	else:
 		_spawn_enemy()
 	_setup_feel_panel()
@@ -302,7 +308,11 @@ func get_player() -> Player:
 
 
 ## run controller 在入树前配置本场波次；入树后调用会立即替换当前敌人。
-func configure_wave(kinds: Array, spawn_xs: Array = []) -> void:
+##
+## `profiles` 与 `kinds` 槽位对齐：每个槽位可带一份 `EnemyProfile` 结构的实例
+## 外观 / 参数配置，空字典或缺失的槽位走 KIND 默认。对象池借还与复位会清空
+## 上一场的实例配置，因此同一节点不会串用外观或参数。
+func configure_wave(kinds: Array, spawn_xs: Array = [], profiles: Array = []) -> void:
 	_wave_kinds.clear()
 	for kind: Variant in kinds:
 		_wave_kinds.append(str(kind))
@@ -310,10 +320,75 @@ func configure_wave(kinds: Array, spawn_xs: Array = []) -> void:
 	for x: Variant in spawn_xs:
 		if x is int or x is float:
 			_wave_spawn_x.append(float(x))
+	_wave_profiles.clear()
+	for profile: Variant in profiles:
+		if profile is Dictionary:
+			_wave_profiles.append(profile.duplicate(true))
+		else:
+			_wave_profiles.append({})
 	if not is_node_ready():
 		return
 	if _node_mode:
-		_spawn_wave(_wave_kinds, _wave_spawn_x)
+		_spawn_wave(_wave_kinds, _wave_spawn_x, _wave_profiles)
+
+
+## 切换本场场景主题（二层 `route.variant` 绑定）。只改视觉节点与装饰，
+## 碰撞体、位置与尺寸保持房间场景里的原始布局。
+func configure_scene_theme(theme_id: String) -> void:
+	_theme_id = RoomTheme.normalize(theme_id)
+	if is_node_ready():
+		_apply_room_theme()
+
+
+func get_theme_id() -> String:
+	return _theme_id
+
+
+## 供测试与调试观察的真实视觉状态：节点颜色 + 装饰矩形，全部来自已应用的主题。
+func get_theme_snapshot() -> Dictionary:
+	var snapshot := RoomTheme.colors(_theme_id)
+	snapshot["theme_id"] = _theme_id
+	snapshot["background"] = ($Background as ColorRect).color
+	snapshot["floor"] = ($Floor/Visual as ColorRect).color
+	snapshot["wall"] = ($WallLeft/Visual as ColorRect).color
+	snapshot["platform"] = ($Platform/Visual as ColorRect).color
+	var decor: Array = []
+	for child in _theme_decor.get_children():
+		var rect := child as ColorRect
+		if rect == null:
+			continue
+		decor.append({
+			"rect": Rect2(rect.position, rect.size),
+			"color": rect.color,
+		})
+	snapshot["decor"] = decor
+	return snapshot
+
+
+func get_theme_decor_count() -> int:
+	return _theme_decor.get_child_count() if _theme_decor != null else 0
+
+
+func _apply_room_theme() -> void:
+	var theme := RoomTheme.snapshot(_theme_id)
+	($Background as ColorRect).color = theme["background"]
+	($Floor/Visual as ColorRect).color = theme["floor"]
+	($WallLeft/Visual as ColorRect).color = theme["wall"]
+	($WallRight/Visual as ColorRect).color = theme["wall"]
+	($Platform/Visual as ColorRect).color = theme["platform"]
+	if _theme_decor == null:
+		return
+	for child in _theme_decor.get_children():
+		_theme_decor.remove_child(child)
+		child.queue_free()
+	for entry: Dictionary in theme["decor"]:
+		var rect: Rect2 = entry["rect"]
+		var decor := ColorRect.new()
+		decor.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		decor.position = rect.position
+		decor.size = rect.size
+		decor.color = entry["color"]
+		_theme_decor.add_child(decor)
 
 
 ## 训练房与未配置波次的节点模式保持旧单怪出生。
@@ -324,7 +399,9 @@ func _spawn_enemy() -> void:
 		_spawn_point.retry_respawn()
 
 
-func _spawn_wave(kinds: Array[String], spawn_xs: Array[float]) -> void:
+func _spawn_wave(
+	kinds: Array[String], spawn_xs: Array[float], profiles: Array[Dictionary] = []
+) -> void:
 	_clear_active_enemies()
 	if kinds.is_empty():
 		return
@@ -333,10 +410,11 @@ func _spawn_wave(kinds: Array[String], spawn_xs: Array[float]) -> void:
 		var spawn_x := base_x - float(index) * WAVE_SPAWN_GAP
 		if index < spawn_xs.size():
 			spawn_x = spawn_xs[index]
-		_acquire_enemy(kinds[index], spawn_x)
+		var profile: Dictionary = profiles[index] if index < profiles.size() else {}
+		_acquire_enemy(kinds[index], spawn_x, profile)
 
 
-func _acquire_enemy(kind: String, spawn_x: float) -> Enemy:
+func _acquire_enemy(kind: String, spawn_x: float, profile: Dictionary = {}) -> Enemy:
 	var enemy := _enemy_pool.acquire() as Enemy
 	if enemy == null:
 		return null
@@ -354,6 +432,9 @@ func _acquire_enemy(kind: String, spawn_x: float) -> Enemy:
 		Vector2(spawn_x, _spawn_point.global_position.y)
 	)
 	enemy.set_kind(kind)
+	# set_kind 已清空上一场的实例配置；这里只叠加本槽位的配置。
+	if not profile.is_empty() and not enemy.apply_profile(profile):
+		push_warning("波次 %d 的实例配置被拒绝，按 KIND 默认出生。" % _next_spawn_serial)
 	_sync_combat_enemies()
 	return enemy
 

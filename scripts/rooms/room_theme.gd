@@ -1,0 +1,94 @@
+class_name RoomTheme
+extends RefCounted
+
+## 二层场景变体的共享地形主题（阶段 5 T1a）。
+##
+## `route.variant`（fantasy_beast / robot）只切换**视觉主题**：背景、地板/墙体/
+## 单向平台的着色与主题装饰。地板、墙体与平台的碰撞体、位置和尺寸完全不参与
+## 主题切换，因此两个变体共用同一套静态碰撞布局，`schema_version=2` 与
+## `route_version=1` 都不需要迁移。
+##
+## 主题是纯常量表：同一变体永远得到同一份颜色与装饰，再由确定性路线保证
+## 同种子复现。首层/三层（空变体）使用 `default`，其颜色与既有房间场景一致，
+## 保证首层回归零变化。
+
+const DEFAULT := "default"
+const FANTASY_BEAST := "fantasy_beast"
+const ROBOT := "robot"
+
+const IDS: Array[String] = [DEFAULT, FANTASY_BEAST, ROBOT]
+
+const THEMES := {
+	DEFAULT: {
+		"background": Color(0.094, 0.102, 0.141, 1.0),
+		"floor": Color(0.333, 0.365, 0.435, 1.0),
+		"wall": Color(0.263, 0.29, 0.353, 1.0),
+		"platform": Color(0.396, 0.427, 0.494, 1.0),
+		"accent": Color(0.55, 0.60, 0.70, 1.0),
+		"decor": [],
+	},
+	FANTASY_BEAST: {
+		# 苔林夜色：深绿背景、苔藓地板、木石墙体与藤蔓／菌簇装饰。
+		"background": Color(0.075, 0.125, 0.098, 1.0),
+		"floor": Color(0.184, 0.329, 0.176, 1.0),
+		"wall": Color(0.204, 0.157, 0.106, 1.0),
+		"platform": Color(0.373, 0.302, 0.188, 1.0),
+		"accent": Color(0.353, 0.780, 0.420, 1.0),
+		"decor": [
+			{"rect": Rect2(44, 96, 7, 68), "color": Color(0.122, 0.361, 0.157, 1.0)},
+			{"rect": Rect2(52, 108, 5, 12), "color": Color(0.220, 0.549, 0.235, 1.0)},
+			{"rect": Rect2(596, 84, 6, 80), "color": Color(0.122, 0.361, 0.157, 1.0)},
+			{"rect": Rect2(586, 118, 10, 10), "color": Color(0.220, 0.549, 0.235, 1.0)},
+			{"rect": Rect2(214, 152, 12, 12), "color": Color(0.290, 0.612, 0.302, 1.0)},
+			{"rect": Rect2(258, 156, 7, 8), "color": Color(0.353, 0.780, 0.420, 1.0)},
+			{"rect": Rect2(470, 150, 10, 14), "color": Color(0.290, 0.612, 0.302, 1.0)},
+			{"rect": Rect2(348, 40, 3, 116), "color": Color(0.157, 0.302, 0.180, 1.0)},
+		],
+	},
+	ROBOT: {
+		# 维修舱：冷蓝背景、钢制地板与面板／管道／屏幕装饰。
+		"background": Color(0.063, 0.094, 0.157, 1.0),
+		"floor": Color(0.227, 0.275, 0.353, 1.0),
+		"wall": Color(0.161, 0.196, 0.267, 1.0),
+		"platform": Color(0.302, 0.357, 0.443, 1.0),
+		"accent": Color(0.302, 0.847, 0.925, 1.0),
+		"decor": [
+			{"rect": Rect2(36, 20, 60, 44), "color": Color(0.098, 0.180, 0.267, 1.0)},
+			{"rect": Rect2(44, 28, 44, 28), "color": Color(0.161, 0.353, 0.478, 1.0)},
+			{"rect": Rect2(50, 36, 32, 3), "color": Color(0.302, 0.847, 0.925, 1.0)},
+			{"rect": Rect2(548, 24, 56, 40), "color": Color(0.098, 0.180, 0.267, 1.0)},
+			{"rect": Rect2(558, 34, 36, 20), "color": Color(0.161, 0.353, 0.478, 1.0)},
+			{"rect": Rect2(566, 42, 20, 3), "color": Color(0.302, 0.847, 0.925, 1.0)},
+			{"rect": Rect2(120, 156, 96, 8), "color": Color(0.122, 0.149, 0.204, 1.0)},
+			{"rect": Rect2(420, 156, 128, 8), "color": Color(0.122, 0.149, 0.204, 1.0)},
+			{"rect": Rect2(300, 156, 40, 4), "color": Color(0.302, 0.847, 0.925, 1.0)},
+		],
+	},
+}
+
+
+## 未知主题回落默认主题；首层/三层空变体也走这里。
+static func normalize(theme_id: String) -> String:
+	return theme_id if IDS.has(theme_id) else DEFAULT
+
+
+## `route.variant` → 主题 ID。空变体（首层/三层）与未知值都回落默认主题。
+static func from_variant(variant: String) -> String:
+	match variant:
+		FANTASY_BEAST:
+			return FANTASY_BEAST
+		ROBOT:
+			return ROBOT
+	return DEFAULT
+
+
+## 主题的一份独立副本（颜色 + 装饰列表），调用方修改不会污染常量表。
+static func snapshot(theme_id: String) -> Dictionary:
+	var theme: Dictionary = (THEMES[normalize(theme_id)] as Dictionary).duplicate(true)
+	return theme
+
+
+static func colors(theme_id: String) -> Dictionary:
+	var theme := snapshot(theme_id)
+	theme.erase("decor")
+	return theme

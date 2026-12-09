@@ -293,3 +293,32 @@ func test_repeated_charge_reward_preserves_the_enhanced_purified_claim() -> void
 	assert_array(state.negative_marks).is_empty()
 	assert_array(state.selected_marks).is_equal(snapshot["selected_marks"])
 	assert_int(state.snapshot()["next_claim_id"]).is_equal(snapshot["next_claim_id"])
+
+
+## 生产接缝：换武器全程单屏，且重复提交不生效（替代旧门禁把 commit 布尔映射成 1/99）。
+func test_reselect_is_single_screen_and_duplicate_submit_is_rejected() -> void:
+	var state := _ready_to_swap("longsword", ["longsword_heavy_slash"])
+	var view := auto_free(
+		load("res://scenes/ui/weapon_reselect_view.tscn").instantiate()
+	) as WeaponReselectView
+	add_child(view)
+	view.show_reselect(state)
+	assert_bool(view.visible).is_true()
+	var visible_screens := 0
+	for node: Node in get_tree().root.find_children("*", "", true, false):
+		if node is WeaponReselectView and (node as WeaponReselectView).visible:
+			visible_screens += 1
+	assert_int(visible_screens).is_equal(1)
+
+	# 视图层：一次提交后即锁定，重复提交返回 false。
+	assert_bool(view.submit_continue()).is_true()
+	assert_bool(view.submit_continue()).is_false()
+
+	# 事务层：生产入口二次 commit 必须被拒，且快照不再变化。
+	var pending_before_commit := state.snapshot()
+	assert_bool(bool(pending_before_commit["weapon_reselect_pending"])).is_true()
+	assert_bool(state.commit_weapon_reselect("")).is_true()
+	var after_first := state.snapshot()
+	assert_bool(state.commit_weapon_reselect("")).is_false()
+	assert_dict(state.snapshot()).is_equal(after_first)
+	assert_bool(bool(state.snapshot()["weapon_reselect_pending"])).is_false()

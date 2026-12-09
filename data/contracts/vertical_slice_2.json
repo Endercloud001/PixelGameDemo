@@ -259,7 +259,7 @@
 			"params": {"max_targets": 3, "chain_radius_pixels": 72, "slow_ratio": 0.5, "slow_ticks": 60, "interval_scale": 1.15},
 			"enhanced": {"chain_radius_pixels": 88},
 			"mark": {"id": "staff_electrodynamics_up", "kind": "staff", "effect": "mechanic.electrodynamics", "amount": 0.5, "description": "电动力学： 锁链最多伤害三名敌人并减速"},
-			"negative_mark": {"id": "staff_electrodynamics_down", "kind": "staff", "effect": "mechanic.electrodynamics", "amount": -0.5, "description": "攻击间隔延长"}
+			"negative_mark": {"id": "staff_electrodynamics_down", "kind": "staff", "effect": "mechanic.electrodynamics", "amount": -0.5, "description": "攻击间隔延长 15%"}
 		},
 		{
 			"id": "staff_bloodfire",

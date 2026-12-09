@@ -12,6 +12,7 @@ const RESULT_FIELDS := ["currency", "heal", "add_positive", "upgrade_positive", 
 
 static var _events: Array = []
 static var _contracts: Dictionary = {}
+static var _counterparts: Dictionary = {}
 
 
 static func load_catalog(path: String = PATH) -> Array:
@@ -41,8 +42,16 @@ static func find(event_id: String) -> Dictionary:
 	return {}
 
 
-static func contract(contract_id: String) -> Dictionary:
-	return _contract_entries().get(contract_id, {}).duplicate(true)
+static func contract(contract_id: String, weapon_id: String = "") -> Dictionary:
+	var contracts := _contract_entries()
+	var entry: Dictionary = contracts.get(contract_id, {})
+	if entry.is_empty() or weapon_id.is_empty() or ContractDraft.is_available(entry, weapon_id):
+		return entry.duplicate(true)
+	if _counterparts.is_empty():
+		_counterparts = ContractDraft.load_counterparts(contracts.values())
+	var targets: Dictionary = _counterparts.get(contract_id, {})
+	var target: Variant = targets.get(weapon_id)
+	return contracts[target].duplicate(true) if target is String and contracts.has(target) else {}
 
 
 static func _contract_entries() -> Dictionary:

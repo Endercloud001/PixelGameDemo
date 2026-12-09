@@ -213,8 +213,8 @@ func _event_seed(event_id: String) -> int:
 	return -1
 
 
-func _enter_event(event_id: String, health: int) -> void:
-	assert_int(_run.start_run(_event_seed(event_id), SLOT)).is_equal(OK)
+func _enter_event(event_id: String, health: int, weapon_id: String = "longsword") -> void:
+	assert_int(_run.start_run(_event_seed(event_id), SLOT, weapon_id)).is_equal(OK)
 	var index := await _advance_until(RouteGenerator.TYPE_EVENT)
 	_run.get_run_state().health = health
 	assert_bool(_run.select_node(0, index)).is_true()
@@ -738,3 +738,22 @@ func test_v2_round_trips_each_weapon_through_normal_run_entry() -> void:
 		assert_str(record["payload"]["run_state"]["weapon_id"]).is_equal(weapon)
 		_reload()
 		assert_str(_run.get_run_state().weapon_id).is_equal(weapon)
+
+
+func test_bow_lost_knife_awards_and_saves_the_matching_attack_tier() -> void:
+	await _enter_event("lost_knife", 30, "bow")
+	assert_bool(_run.submit_event_choice(0)).is_true()
+	assert_int(_run.get_checkpoint_error()).is_equal(OK)
+	if _run.get_checkpoint_error() != OK:
+		return
+	_expect_phase(RunSaveCodec.EVENT_RESULT)
+	_reload()
+	assert_str(_run.get_run_state().weapon_id).is_equal("bow")
+	var held := _run.get_run_state().positive_marks.filter(func(mark: Dictionary) -> bool:
+		return mark.get("source_contract_id") == "bow_attack_damage_common"
+	)
+	assert_int(held.size()).is_equal(1)
+	if not held.is_empty():
+		assert_str(held[0]["kind"]).is_equal("bow")
+		assert_str(held[0]["rarity"]).is_equal("common")
+		assert_float(held[0]["amount"]).is_equal_approx(0.10, 0.0001)

@@ -181,17 +181,16 @@ static func _valid_slot(slot: int) -> bool:
 func _validate_slot_payload(payload: Dictionary, version: int, slot: int) -> bool:
 	var run_id: Variant = payload.get("run_id")
 	var phase: Variant = payload.get("resume_phase")
-	if not run_id is String or run_id.is_empty() or not phase is String or phase.is_empty():
+	if version < 1 or not run_id is String or run_id.is_empty() or not phase is String or phase.is_empty():
 		return false
-	if version == RunSaveCodec.RUN_SLOT_SCHEMA_VERSION:
+	if version == RunSaveCodec.RUN_SLOT_SCHEMA_VERSION \
+			and (phase != TERMINAL_RECEIPT or payload.has("run_state")):
 		var state: Variant = payload.get("run_state")
 		if not state is Dictionary or not ContractDraft.is_weapon(state.get("weapon_id")):
 			return false
-	if phase == TERMINAL_RECEIPT and not _valid_receipt(payload, slot):
-		return false
-	return version >= 1 and (
-		not _validate_resumable.is_valid() or _validate_resumable.call(payload, slot, version) == ""
-	)
+	if phase == TERMINAL_RECEIPT:
+		return _valid_receipt(payload, slot)
+	return not _validate_resumable.is_valid() or _validate_resumable.call(payload, slot, version) == ""
 
 
 static func _valid_receipt(receipt: Dictionary, slot: int) -> bool:

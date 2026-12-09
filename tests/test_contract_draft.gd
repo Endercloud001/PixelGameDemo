@@ -419,3 +419,31 @@ func test_old_catalog_normalizes_sword_without_changing_ids() -> void:
 	assert_str(loaded[0]["id"]).is_equal("common_0")
 	assert_str(loaded[0]["mark"]["kind"]).is_equal("longsword")
 	assert_str(loaded[0]["negative_mark"]["kind"]).is_equal("longsword")
+
+
+func test_v2_catalog_load_rejects_legacy_sword_kind() -> void:
+	var directory := TEMP_CATALOG_PATH.trim_suffix(".json")
+	assert_int(DirAccess.make_dir_recursive_absolute(directory)).is_equal(OK)
+	var path := directory.path_join("catalog.json")
+	var mapping_path := directory.path_join(ContractDraft.COUNTERPART_FILE)
+	var mapping_file := FileAccess.open(mapping_path, FileAccess.WRITE)
+	mapping_file.store_string(FileAccess.get_file_as_string(ContractDraft.COUNTERPART_PATH))
+	mapping_file.close()
+	var catalog := _real_catalog()
+	var source := {"version": 2, "contracts": catalog}
+	var file := FileAccess.open(path, FileAccess.WRITE)
+	file.store_string(JSON.stringify(source))
+	file.close()
+	assert_int(ContractDraft.load_catalog(path).size()).is_equal(catalog.size())
+	for contract: Dictionary in catalog:
+		if contract["id"] == "attack_damage_common":
+			contract["mark"]["kind"] = "sword"
+			contract["negative_mark"]["kind"] = "sword"
+			break
+	file = FileAccess.open(path, FileAccess.WRITE)
+	file.store_string(JSON.stringify(source))
+	file.close()
+	assert_array(ContractDraft.load_catalog(path)).is_empty()
+	DirAccess.remove_absolute(path)
+	DirAccess.remove_absolute(mapping_path)
+	DirAccess.remove_absolute(directory)

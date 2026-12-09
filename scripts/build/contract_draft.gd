@@ -96,8 +96,9 @@ static func load_catalog(path: String) -> Array:
 		push_error("契约目录缺少有效 version 或 contracts 数组：%s" % path)
 		return []
 	var catalog: Array = data["contracts"]
-	for entry: Variant in catalog:
-		normalize_contract(entry)
+	if data["version"] == 1:
+		for entry: Variant in catalog:
+			normalize_contract(entry)
 	var errors := validate(catalog)
 	for message in errors:
 		push_error("%s：%s" % [path, message])

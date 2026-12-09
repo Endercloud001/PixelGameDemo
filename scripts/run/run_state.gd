@@ -556,7 +556,10 @@ func event_choice_block_reason(choice: Dictionary) -> String:
 	if cost.has("remove_positive") and _event_mark_index(positive_marks, cost["remove_positive"]) < 0:
 		return "缺少对应正面印记"
 	if cost.has("add_negative"):
-		var mark: Dictionary = EventCatalog.contract(cost["add_negative"])["negative_mark"]
+		var contract := EventCatalog.contract(cost["add_negative"], weapon_id)
+		if contract.is_empty():
+			return "缺少对应武器契约"
+		var mark: Dictionary = contract["negative_mark"]
 		if _event_mark_index(negative_marks, mark["id"]) >= 0:
 			return "已有对应负面印记"
 	# 先检查全部分支的资源门槛，按钮状态不会泄露这次的概率结果。
@@ -567,8 +570,12 @@ func event_choice_block_reason(choice: Dictionary) -> String:
 			and _event_mark_index(negative_marks, result["remove_negative"]) < 0
 		):
 			return "缺少对应负面印记"
+		if result.has("add_positive") and EventCatalog.contract(result["add_positive"], weapon_id).is_empty():
+			return "缺少对应武器契约"
 		if result.has("upgrade_positive"):
-			var contract := EventCatalog.contract(result["upgrade_positive"])
+			var contract := EventCatalog.contract(result["upgrade_positive"], weapon_id)
+			if contract.is_empty():
+				return "缺少对应武器契约"
 			var mark: Dictionary = contract["mark"]
 			var index := _event_mark_index(positive_marks, mark["id"])
 			if (
@@ -659,14 +666,14 @@ func _settle_event_choice(index: int, choice: Dictionary) -> void:
 	if cost.has("remove_positive"):
 		_remove_event_positive(cost["remove_positive"])
 	if cost.has("add_negative"):
-		_append_contract_mark(EventCatalog.contract(cost["add_negative"]), "negative_mark", negative_marks)
+		_append_contract_mark(EventCatalog.contract(cost["add_negative"], weapon_id), "negative_mark", negative_marks)
 	if result.has("remove_negative"):
 		var negative_index := _event_mark_index(negative_marks, result["remove_negative"])
 		_remove_negative_mark(negative_index)
 	if result.has("add_positive"):
-		_append_contract_mark(EventCatalog.contract(result["add_positive"]), "mark", positive_marks)
+		_append_contract_mark(EventCatalog.contract(result["add_positive"], weapon_id), "mark", positive_marks)
 	if result.has("upgrade_positive"):
-		var contract := EventCatalog.contract(result["upgrade_positive"])
+		var contract := EventCatalog.contract(result["upgrade_positive"], weapon_id)
 		_remove_event_positive(contract["mark"]["id"])
 		_append_contract_mark(contract, "mark", positive_marks)
 	_apply_max_health_delta(old_max)

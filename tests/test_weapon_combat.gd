@@ -959,6 +959,58 @@ func test_staff_ice_lance_tap_path_and_cold_current_use_actual_hp_loss() -> void
 	assert_int(_player.get_barrier()).is_equal(17)
 
 
+func test_staff_ice_lance_window_reports_countdown_ratio_and_hud_fill() -> void:
+	_equip("staff")
+	_staff_contracts(["staff_ice_lance"], false)
+	var hud := _room.get_node("HealthHud") as HealthHud
+	var charge_row := hud.get_node("Lives/Mechanisms/charge") as Control
+	var fill := charge_row.get_child(1).get_child(0) as ColorRect
+	await _staff_damage(_enemy, 20, "tap")
+	var frames := _hold(1)
+	frames.append(_release())
+	_source.set_frames(frames)
+	await _advance(2)
+	var bar: Dictionary = _player.weapon_actions.staff_mechanism_bars().charge
+	assert_bool(bar.highlight).is_true()
+	assert_float(bar.ratio).is_greater(0.95)
+	assert_bool(charge_row.visible).is_true()
+	assert_float(fill.size.x).is_greater(0.0)
+	await _advance(30)
+	var later: Dictionary = _player.weapon_actions.staff_mechanism_bars().charge
+	assert_bool(later.highlight).is_true()
+	assert_float(later.ratio).is_greater(0.0)
+	assert_float(later.ratio).is_less(bar.ratio)
+
+
+func test_staff_electrodynamics_rolls_crit_once_for_all_chain_targets() -> void:
+	_equip("staff")
+	var marks := _contract_marks("staff_electrodynamics", false)
+	marks.append_array(_contract_marks("staff_crit_chance_epic", false))
+	_player.apply_run_marks(marks)
+	for level in ["light", "medium", "heavy"]:
+		_room.parameters.edit("stop.%s_ticks" % level, 0)
+	var targets := _staff_targets([Enemy.KIND_CHASER, Enemy.KIND_CHASER, Enemy.KIND_CHASER],
+		[225, 270, 315])
+	var hits: Array[Dictionary] = []
+	_combat.damage_receipt.connect(func(hit: Dictionary) -> void: hits.append(hit))
+	var frames := _hold(1)
+	frames.append(_release())
+	_source.set_frames(frames)
+	await _advance(2)
+	assert_array(_raw_damage(hits)).is_equal([3, 3, 3])
+	assert_bool(hits.all(func(hit: Dictionary) -> bool: return not hit.is_crit)).is_true()
+
+	hits.clear()
+	marks.append({"id": "crit_extra", "effect": "player.crit_chance", "amount": 0.5})
+	_player.apply_run_marks(marks)
+	await _advance(20)
+	_source.set_frames(frames)
+	await _advance(2)
+	assert_array(_raw_damage(hits)).is_equal([5, 5, 5])
+	assert_bool(hits.all(func(hit: Dictionary) -> bool: return hit.is_crit)).is_true()
+	assert_int(targets[2].get_health()).is_equal(22)
+
+
 func test_staff_hailstorm_respects_prelethal_shield_and_last_stand(charges: int, hp: int,
 		test_parameters := [[0, 0], [1, 1]]) -> void:
 	_equip("staff")

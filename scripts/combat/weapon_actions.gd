@@ -124,6 +124,8 @@ func staff_mechanism_bars() -> Dictionary:
 		var charge := mechanic(id)
 		if not charge.is_empty():
 			var ratio := float(_staff_charge_hp) / float(charge.charge_hp)
+			if id == "ice_lance" and _snowball_ticks > 0:
+				ratio = clampf(float(_snowball_ticks) / float(maxi(1, int(charge.window_ticks))), 0.0, 1.0)
 			bars["charge"] = {"ratio": ratio, "highlight": ratio >= 1.0 or _snowball_ticks > 0}
 	var distortion := mechanic("time_distortion")
 	if not distortion.is_empty():

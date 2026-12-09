@@ -371,15 +371,18 @@ func _fire_staff_ray(attack: WeaponActionsScript.RangedAttack, origin: Vector2,
 
 func _fire_staff_chain(target: Enemy, origin: Vector2, base: int,
 		attack: WeaponActionsScript.RangedAttack, params: Dictionary) -> void:
+	if target == null or _player.get_health() <= 0:
+		return
 	var hit: Array[Enemy] = []
 	var attack_id := _player.weapon_actions.next_attack_id()
+	var chain_crit := _player.roll_crit()
 	for index in int(params.max_targets):
 		if target == null or _player.get_health() <= 0:
 			break
 		var point := target.get_visual_anchor()
 		_trace_lightning(origin, point, attack_id + index)
 		_apply_damage(target, attack_id, base * attack.damage_scale, origin, base, "chain",
-			0.0, false, attack.kind)
+			1.0 if chain_crit else 0.0, chain_crit, attack.kind)
 		target.apply_status(&"electrodynamics", &"slow", params.slow_ratio, int(params.slow_ticks))
 		hit.append(target)
 		origin = point

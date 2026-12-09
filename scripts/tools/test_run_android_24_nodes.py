@@ -29,17 +29,15 @@ WHITE = (235, 235, 235)
 
 class WeaponCheckpointTests(unittest.TestCase):
     def test_persisted_swap_requires_expected_weapon_and_map_phase(self):
-        adb = Mock()
         payload = {"resume_phase": "map", "run_state": {"weapon_id": "staff"}}
-        adb.shell.return_value = json.dumps({"revision": 10, "payload": payload})
-        self.assertEqual(subject.assert_weapon_checkpoint(adb, "game", "staff"),
+        save = {"revision": 10, "payload": payload}
+        self.assertEqual(subject.assert_weapon_checkpoint(save, "staff"),
                          {"weapon_id": "staff", "revision": 10})
         with self.assertRaises(RuntimeError):
-            subject.assert_weapon_checkpoint(adb, "game", "bow")
+            subject.assert_weapon_checkpoint(save, "bow")
         payload["resume_phase"] = "weapon_reselect"
-        adb.shell.return_value = json.dumps({"revision": 11, "payload": payload})
         with self.assertRaises(RuntimeError):
-            subject.assert_weapon_checkpoint(adb, "game", "staff")
+            subject.assert_weapon_checkpoint(save, "staff")
 
 
 def make_raw(

@@ -319,8 +319,17 @@ def start_run_from_title(adb: AdbClient, mapping: ViewportMapping) -> None:
         raise RuntimeError("Could not find the default-seed confirmation")
 
 
-def assert_weapon_checkpoint(adb: AdbClient, package: str, expected: str) -> dict:
-    envelope = json.loads(adb.shell("run-as", package, "cat", "files/run_slot_0.json"))
+def read_run_checkpoints(adb: AdbClient, package: str) -> dict[int, dict]:
+    filenames = adb.shell("run-as", package, "ls", "files").splitlines()
+    checkpoints = {}
+    for slot in range(3):
+        filename = f"run_slot_{slot}.json"
+        if filename in filenames:
+            checkpoints[slot] = json.loads(adb.shell("run-as", package, "cat", f"files/{filename}"))
+    return checkpoints
+
+
+def assert_weapon_checkpoint(envelope: dict, expected: str) -> dict:
     payload = envelope["payload"]
     if payload["resume_phase"] != "map" or payload["run_state"]["weapon_id"] != expected:
         raise RuntimeError(f"Map checkpoint did not persist {expected}")
@@ -1312,10 +1321,14 @@ def main(argv: Sequence[str] | None = None) -> int:
     failure = None
     force_stop_resume = force_stop_record(args.verify_force_stop_resume)
     try:
+        previous = read_run_checkpoints(adb, args.package)
         start_run_from_title(adb, mapping)
         if not wait_for_map(adb, mapping, ROUTE[0], timeout=10):
             raise RuntimeError("Starting weapon selection did not open the map")
-        log(f"Starting weapon checkpoint: {assert_weapon_checkpoint(adb, args.package, START_WEAPON)}")
+        current = read_run_checkpoints(adb, args.package)
+        [run_slot] = [slot for slot, save in current.items()
+                      if save["payload"]["run_id"] != previous.get(slot, {}).get("payload", {}).get("run_id")]
+        log(f"Starting weapon checkpoint: {assert_weapon_checkpoint(current[run_slot], START_WEAPON)}")
         run_start_t = time.monotonic()
         event_index = 0
         for index, entry in enumerate(ROUTE):
@@ -1386,7 +1399,8 @@ def main(argv: Sequence[str] | None = None) -> int:
                     tap_viewport(adb, mapping, 528, 330)
                     if not wait_for_map(adb, mapping, ROUTE[index + 1], timeout=10):
                         raise RuntimeError(f"Floor {floor_index + 1} weapon swap did not restore the map")
-                    log(f"Floor {floor_index + 1} swap checkpoint: {assert_weapon_checkpoint(adb, args.package, weapon_id)}")
+                    saved = read_run_checkpoints(adb, args.package)[run_slot]
+                    log(f"Floor {floor_index + 1} swap checkpoint: {assert_weapon_checkpoint(saved, weapon_id)}")
                 elif node_type == "boss" and floor_index == 2:
                     time.sleep(1.0)
                     capture_png(adb, out_dir / "victory_summary_android.png")

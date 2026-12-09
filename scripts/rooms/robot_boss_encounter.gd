@@ -7,6 +7,7 @@ const BATCH_ROLES := [
 	[EnemyWaveCatalog.ROLE_ELITE, EnemyWaveCatalog.ROLE_CHASE],
 ]
 const POSITION := Vector2(584, 164)
+const SIEGE_CHARGE_TICKS := 42
 
 var _segments := BATCH_ROLES.size()
 
@@ -17,6 +18,14 @@ func get_segments() -> int:
 
 func get_batch_roles() -> Array:
 	return BATCH_ROLES[BATCH_ROLES.size() - _segments]
+
+
+static func summon_profile(role: String) -> Dictionary:
+	var profile := EnemyWaveCatalog.profile(EnemyWaveCatalog.FAMILY_ROBOT, role)
+	if role == EnemyWaveCatalog.ROLE_ELITE:
+		# 218 像素／秒跑 42 tick 约 153 像素，给玩家留下同屏追击和蓄弓窗口。
+		profile["attack"]["charge_max_ticks"] = SIEGE_CHARGE_TICKS
+	return profile
 
 
 func lose_segment() -> void:

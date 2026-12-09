@@ -372,7 +372,7 @@ func _spawn_robot_batch() -> void:
 		var role: String = roles[index]
 		var spawn_x := _spawn_point.global_position.x - 40.0 - index * WAVE_SPAWN_GAP
 		_acquire_enemy(EnemyWaveCatalog.kind_for_role(role), spawn_x,
-			EnemyWaveCatalog.profile(EnemyWaveCatalog.FAMILY_ROBOT, role))
+			RobotBossEncounter.summon_profile(role))
 
 
 func _on_summon_health_changed(health: int, _max_health: int) -> void:

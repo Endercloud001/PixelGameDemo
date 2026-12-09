@@ -83,6 +83,14 @@ func _click_control(control: Control) -> void:
 		_run.get_viewport().push_input(event, true)
 
 
+func _tap_control(control: Control) -> void:
+	for pressed in [true, false]:
+		var event := InputEventScreenTouch.new()
+		event.pressed = pressed
+		event.position = control.get_global_rect().get_center()
+		_run.get_viewport().push_input(event, true)
+
+
 func _run_smoke() -> void:
 	var args := OS.get_cmdline_user_args()
 	if args.size() not in [0, 1, 3]:
@@ -153,7 +161,7 @@ func _run_smoke() -> void:
 		if option == null or not option.is_visible_in_tree() or option.disabled:
 			_fail("starting weapon unavailable: %s" % weapon_id)
 			return
-	_click_control(weapons.get_node(START_WEAPON) as Control)
+	_tap_control(weapons.get_node(START_WEAPON) as Control)
 	_click_control(confirm)
 	if _run.get_run_state() == null or _run.get_run_state().seed_value != SEED:
 		_fail("valid seed submission did not start seed %d" % SEED)
@@ -351,8 +359,8 @@ func _swap_weapon_after_boss(floor_index: int) -> bool:
 	if not view.visible or not _run.is_awaiting_weapon_reselect():
 		_fail("missing weapon swap screen after floor %d" % (floor_index + 1))
 		return false
-	_click_control(view.get_node("Actions/" + weapon_id) as Control)
-	_click_control(view.get_node("Actions/ConfirmSwap") as Control)
+	_tap_control(view.get_node("Actions/" + weapon_id) as Control)
+	_tap_control(view.get_node("Actions/ConfirmSwap") as Control)
 	var route_view := _run.get_node("RouteView") as RouteView
 	if (view.visible or not route_view.visible or _run.is_awaiting_weapon_reselect()
 			or not route_view.is_node_selectable(floor_index + 1, 0)

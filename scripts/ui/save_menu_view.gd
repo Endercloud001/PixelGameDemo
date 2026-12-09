@@ -69,3 +69,12 @@ func _on_button_input(event: InputEvent, action: Callable) -> void:
 	get_viewport().set_input_as_handled()
 	if _input_grace_ticks == 0:
 		action.call()
+
+
+func _accept_touch(button: Button, action: Callable) -> void:
+	button.gui_input.connect(func(event: InputEvent) -> void:
+		if event is InputEventScreenTouch and event.pressed and not button.disabled:
+			button.accept_event()
+			if _input_grace_ticks == 0:
+				action.call()
+	)

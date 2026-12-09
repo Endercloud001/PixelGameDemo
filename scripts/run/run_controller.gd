@@ -93,6 +93,13 @@ var _settlement_text := ""
 
 func _ready() -> void:
 	if OS.has_feature("android") and OS.is_debug_build():
+		var marker := "user://staff_load_smoke.once"
+		if FileAccess.file_exists(marker) and DirAccess.remove_absolute(marker) == OK:
+			# Only the debuggable APK can be armed through adb run-as.
+			hide()
+			add_sibling.call_deferred(load("res://scripts/demo/staff_load_smoke.gd").new())
+			queue_free()
+			return
 		RenderingServer.frame_post_draw.connect(_record_battle_frame)
 	UiFont.apply_tree(_message)
 	UiFont.apply_emphasis(_message_label)

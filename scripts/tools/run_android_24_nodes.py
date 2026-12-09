@@ -1022,6 +1022,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--seed", type=int, default=1, choices=(1,), help="局内种子。")
     parser.add_argument("--device-label", default="", help="设备标签，如 'MuMu 12' 或手机型号。")
     parser.add_argument("--expected-apk-sha256", help="要求设备已安装的 APK 与候选包 SHA-256 一致。")
+    parser.add_argument("--heavy-load", action="store_true", help="独立运行同一 debug APK 的法杖重负载夹具。")
     parser.add_argument(
         "--gameplay-only", action="store_true",
         help="只判定设备上的玩法流程，保留采样且不应用 FPS/PSS 门槛。",
@@ -1248,6 +1249,51 @@ def fight(
     raise RuntimeError(f"Battle still active after {timeout:.0f}s and {attacks} attacks")
 
 
+def run_staff_load(adb: AdbClient, args: argparse.Namespace, component: str,
+                   apk_sha256: str, out_dir: Path, log) -> int:
+    log(adb.shell("am", "force-stop", args.package))
+    marker = "files/staff_load_smoke.once"
+    adb.shell("run-as", args.package, "mkdir", "-p", "files")
+    adb.shell("run-as", args.package, "touch", marker)
+    adb.run("logcat", "-c")
+    collector = None
+    smoke = {}
+    raw = ""
+    try:
+        log(adb.shell("am", "start", "-W", "-n", component))
+        layer = find_blast_layer(adb, component)
+        collector = PerfCollector(adb, layer or "", args.package)
+        collector.start()
+        deadline = time.monotonic() + 12
+        while time.monotonic() < deadline:
+            raw = adb.shell("logcat", "-d", "-v", "raw", "-s", "godot:*")
+            (out_dir / "logcat-godot.txt").write_text(raw, encoding="utf-8")
+            record = next((line for line in raw.splitlines() if line.startswith("STAFF_LOAD ")), None)
+            if record:
+                smoke = json.loads(record.removeprefix("STAFF_LOAD "))
+                break
+            time.sleep(0.25)
+    finally:
+        if collector:
+            collector.stop()
+        adb.shell("run-as", args.package, "rm", "-f", marker)
+    capture_png(adb, out_dir / "staff-load.png")
+    pss = [value for _, value in collector.pss_samples] if collector else []
+    fps = smoke.get("fps", [])
+    passed = bool(smoke.get("complete") and len(fps) >= 2 and min(fps) >= 45
+                  and 0 < max(pss, default=0) * 1024 <= 250_000_000)
+    errors, warnings = classify_logcat(raw)
+    evidence = {"device": args.device_label, "installed_apk_sha256": apk_sha256,
+                "Godot": {"source": RENDERED_FPS_SOURCE, "complete_seconds": len(fps), **smoke},
+                "surfaceflinger": {"source": SURFACEFLINGER_FPS_SOURCE, "fps": None,
+                                   "frame_timestamps_ns": sorted(collector.frames_ns) if collector else []},
+                "pss": {"source": "adb dumpsys meminfo TOTAL PSS", "samples_kb": pss},
+                "errors": errors, "warnings": warnings, "passed": passed and not errors}
+    (out_dir / "staff-load.json").write_text(json.dumps(evidence, ensure_ascii=False, indent=2), encoding="utf-8")
+    log(f"Staff heavy load: fps={fps} max_pss_kb={max(pss, default=0)} pass={evidence['passed']}")
+    return 0 if evidence["passed"] else 1
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
@@ -1269,7 +1315,6 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.connect:
         log(f"adb connect {args.connect}: {adb.connect(args.connect)}")
     log(f"adb: {adb_path} (serial={serial or '<default>'})")
-    keyboard = None if args.emulator_keyboard else mumu_keyboard(adb)
     package_paths = adb.shell("pm", "path", args.package)
     base_apk = re.search(r"(?m)^package:(/[\w./~+=-]+/base\.apk)\s*$", package_paths)
     if not base_apk:
@@ -1278,6 +1323,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     log(f"installed APK sha256: {apk_sha256}")
     if args.expected_apk_sha256 and apk_sha256.lower() != args.expected_apk_sha256.lower():
         raise RuntimeError(f"Installed APK does not match candidate SHA-256: {args.expected_apk_sha256}")
+    if args.heavy_load:
+        return run_staff_load(adb, args, launch_component(args.package, args.activity), apk_sha256, out_dir, log)
+    keyboard = None if args.emulator_keyboard else mumu_keyboard(adb)
 
     if args.width and args.height:
         screen_w, screen_h = landscape_resolution(args.width, args.height)

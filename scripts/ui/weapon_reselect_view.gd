@@ -37,12 +37,14 @@ func _ready() -> void:
 		var button := _make_button(weapon_id, Rect2(16 + index * 154, 56, 146, 38))
 		button.text = ContractView.weapon_name(weapon_id)
 		button.pressed.connect(select_target.bind(weapon_id))
+		_accept_touch(button, select_target.bind(weapon_id))
 		_target_buttons.append(button)
 	for index in WeaponCarryoverScript.CANDIDATE_COUNT:
 		var button := _make_button("Candidate%d" % index, Rect2(
 			16 + (index % 2) * 310, CANDIDATES_TOP + floori(index / 2.0) * 52, CANDIDATE_WIDTH, 46
 		))
 		button.pressed.connect(select_candidate.bind(index))
+		_accept_touch(button, select_candidate.bind(index))
 		button.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		_candidate_buttons.append(button)
 	_details.name = "BuildDetails"
@@ -57,6 +59,7 @@ func _ready() -> void:
 	_confirm_button = _make_button("ConfirmSwap", Rect2(432, 312, 192, 36))
 	_confirm_button.text = "确认换武器"
 	_confirm_button.pressed.connect(submit_confirm)
+	_accept_touch(_confirm_button, submit_confirm)
 	_conflict.name = "ConflictDialog"
 	add_child(_conflict)
 	UiFont.apply_tree(self)

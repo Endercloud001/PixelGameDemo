@@ -9,8 +9,12 @@ extends RefCounted
 ## 不需要改事件数据格式、存档相位或控制器事务代码。
 
 const STUB_ID := "stub"
+const STACK_SORT_ID := "stack_sort"
+const KLOTSKI_ID := "klotski"
 const DEFAULT_PANELS := {
 	STUB_ID: preload("res://scripts/ui/minigames/stub_minigame.gd"),
+	STACK_SORT_ID: preload("res://scripts/ui/minigames/stack_sort_minigame.gd"),
+	KLOTSKI_ID: preload("res://scripts/ui/minigames/klotski_minigame.gd"),
 }
 
 static var _panels: Dictionary = {}

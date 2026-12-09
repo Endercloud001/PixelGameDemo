@@ -4,7 +4,7 @@ extends GdUnitTestSuite
 ## 阶段 5 为第 2、3 层追加专属事件后，六次事件抽取的确定性顺序随之更新。
 const SEED := 14
 const RunSceneFixture = preload("res://tests/support/run_scene_fixture.gd")
-const EVENT_IDS := ["pawn_step", "lost_knife", "second_stamp", "warm_stone", "night_watch", "empty_drawer"]
+const EVENT_IDS := ["pawn_step", "lost_knife", "back_alley", "rust_nest", "empty_drawer", "hollow_crown"]
 
 var _run: RunController
 

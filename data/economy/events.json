@@ -214,6 +214,42 @@
         {"id": "shield", "label": "付 10 货币，恢复 15 生命", "cost": {"currency": 10}, "outcomes": [{"weight": 1, "result": {"heal": 15}}], "lethal_warning": false, "is_free": false},
         {"id": "leave", "label": "免费离开", "cost": {}, "outcomes": [{"weight": 1, "result": {}}], "lethal_warning": false, "is_free": true}
       ]
+    },
+    {
+      "id": "stack_sort_stall",
+      "title": "三列色块",
+      "desc": "摊主把三列色块推到你面前，说摆齐了才给钱。",
+      "floor_min": 2,
+      "floor_max": 3,
+      "weight": 2,
+      "once_per_run": true,
+      "choices": [
+        {"id": "sort", "label": "玩三列堆叠排序", "cost": {}, "minigame": {"id": "stack_sort", "tiers": [
+          {"min_score": 0, "result": {}},
+          {"min_score": 40, "result": {"currency": 12}},
+          {"min_score": 70, "result": {"currency": 24}},
+          {"min_score": 100, "top": {"cash": 40, "contract": 36}}
+        ]}, "lethal_warning": false, "is_free": false},
+        {"id": "leave", "label": "免费离开", "cost": {}, "outcomes": [{"weight": 1, "result": {}}], "lethal_warning": false, "is_free": true}
+      ]
+    },
+    {
+      "id": "klotski_box",
+      "title": "木匣滑块",
+      "desc": "木匣里的滑块卡在出口上方，推出去就归你。",
+      "floor_min": 2,
+      "floor_max": 3,
+      "weight": 2,
+      "once_per_run": true,
+      "choices": [
+        {"id": "slide", "label": "玩木匣滑块", "cost": {}, "minigame": {"id": "klotski", "tiers": [
+          {"min_score": 0, "result": {}},
+          {"min_score": 40, "result": {"currency": 12}},
+          {"min_score": 70, "result": {"currency": 24}},
+          {"min_score": 100, "top": {"cash": 40, "contract": 36}}
+        ]}, "lethal_warning": false, "is_free": false},
+        {"id": "leave", "label": "免费离开", "cost": {}, "outcomes": [{"weight": 1, "result": {}}], "lethal_warning": false, "is_free": true}
+      ]
     }
   ]
 }

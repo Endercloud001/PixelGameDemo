@@ -101,6 +101,12 @@ func test_room_switches_only_the_visuals_and_keeps_the_collision_layout() -> voi
 		assert_that(snapshot["floor"]).is_not_equal(default_snapshot["floor"])
 		assert_int(_room.get_theme_decor_count()).is_greater(0)
 		assert_int(snapshot["decor"].size()).is_equal(_room.get_theme_decor_count())
+		# 主题装饰必须落在可见区域：不压进地板视觉（164..180）被整块遮住。
+		var floor_visual := _room.get_node("Floor/Visual") as ColorRect
+		var floor_top := (_room.get_node("Floor") as StaticBody2D).position.y + floor_visual.position.y
+		for entry: Dictionary in snapshot["decor"]:
+			var decor_rect: Rect2 = entry["rect"]
+			assert_float(decor_rect.end.y).is_less_equal(floor_top)
 		# 共享碰撞布局与视觉矩形都不随主题变化。
 		assert_array(_collision_layout(_room)).is_equal(default_layout)
 		assert_array(_visual_layout(_room)).is_equal(default_visuals)

@@ -87,14 +87,18 @@ func get_band_rect() -> Rect2:
 
 
 ## 预警带内由敌人一侧向终点推进的亮色填充（世界矩形，进度 0 时为空）。
+##
+## 锚点始终在敌人一侧：向左冲锋时锚定 `band.end.x`（敌人位置），向右冲锋时
+## 锚定 `band.position.x`；只有另一侧随进度向终点推进。
 func get_fill_rect() -> Rect2:
 	if not _active:
 		return Rect2()
 	var band := get_band_rect()
+	var anchor_x := band.end.x if _direction < 0 else band.position.x
 	if _progress <= 0.0:
-		return Rect2(band.position, Vector2(0.0, band.size.y))
+		return Rect2(anchor_x, band.position.y, 0.0, band.size.y)
 	var fill_width := band.size.x * _progress
-	var fill_left := band.position.x if _direction < 0 else band.end.x - fill_width
+	var fill_left := band.end.x - fill_width if _direction < 0 else band.position.x
 	return Rect2(fill_left, band.position.y, fill_width, band.size.y)
 
 

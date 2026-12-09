@@ -60,6 +60,73 @@ func _arm_wave(kinds: Array, spawn_xs: Array, profiles: Array = [], damage := 15
 	_room.parameters.edit("enemy.contact_damage", damage)
 
 
+## 采集一个冲锋方向的填充几何：首次预警 tick（进度 0）与约 1/3 窗口后的两次样本。
+func _sample_fill(direction: int) -> Dictionary:
+	var spawn_x := 340.0
+	_player.position = Vector2(120.0, GROUND_Y)
+	if direction > 0:
+		spawn_x = 300.0
+		_player.position = Vector2(560.0, GROUND_Y)
+	_player.velocity = Vector2.ZERO
+	_drive([])
+	_arm_wave([Enemy.KIND_ELITE], [spawn_x])
+	var elite := _room.get_enemy()
+	for i in 120:
+		await _advance(1)
+		if elite.get_behavior_state() != Enemy.BEHAVIOR_WINDUP:
+			continue
+		var telegraph := elite.get_charge_telegraph()
+		var start_fill := telegraph.get_fill_rect()
+		var start_progress := telegraph.get_progress()
+		var band := telegraph.get_band_rect()
+		await _advance(10)
+		return {
+			"direction": telegraph.get_direction(),
+			"band": band,
+			"fill_start": start_fill,
+			"progress_start": start_progress,
+			"fill_mid": telegraph.get_fill_rect(),
+			"progress_mid": telegraph.get_progress(),
+		}
+	return {}
+
+
+func test_fill_anchors_on_the_enemy_side_for_both_charge_directions() -> void:
+	var left := await _sample_fill(-1)
+	assert_int(int(left.get("direction", 0))).is_equal(-1)
+	var left_band: Rect2 = left["band"]
+	var left_start: Rect2 = left["fill_start"]
+	var left_mid: Rect2 = left["fill_mid"]
+	assert_float(float(left["progress_start"])).is_equal_approx(0.0, 0.001)
+	assert_float(float(left["progress_mid"])).is_greater(0.0)
+	# 向左：锚点在敌人一侧（band.end.x），填充从锚点向左侧终点推进。
+	assert_float(left_start.end.x).is_equal_approx(left_band.end.x, 0.01)
+	assert_float(left_start.size.x).is_equal_approx(0.0, 0.01)
+	assert_float(left_mid.end.x).is_equal_approx(left_band.end.x, 0.01)
+	assert_float(left_mid.position.x).is_equal_approx(
+		left_band.end.x - left_band.size.x * float(left["progress_mid"]), 0.01
+	)
+	assert_float(left_mid.position.x).is_less(left_start.position.x)
+	assert_float(left_mid.size.x).is_greater(left_start.size.x)
+
+	var right := await _sample_fill(1)
+	assert_int(int(right.get("direction", 0))).is_equal(1)
+	var right_band: Rect2 = right["band"]
+	var right_start: Rect2 = right["fill_start"]
+	var right_mid: Rect2 = right["fill_mid"]
+	assert_float(float(right["progress_start"])).is_equal_approx(0.0, 0.001)
+	assert_float(float(right["progress_mid"])).is_greater(0.0)
+	# 向右：锚点在敌人一侧（band.position.x），填充从锚点向右侧终点推进。
+	assert_float(right_start.position.x).is_equal_approx(right_band.position.x, 0.01)
+	assert_float(right_start.size.x).is_equal_approx(0.0, 0.01)
+	assert_float(right_mid.position.x).is_equal_approx(right_band.position.x, 0.01)
+	assert_float(right_mid.end.x).is_equal_approx(
+		right_band.position.x + right_band.size.x * float(right["progress_mid"]), 0.01
+	)
+	assert_float(right_mid.end.x).is_greater(right_start.end.x)
+	assert_float(right_mid.size.x).is_greater(right_start.size.x)
+
+
 func test_a_plus_b_opens_for_exactly_the_elite_windup_window() -> void:
 	_arm_wave([Enemy.KIND_ELITE], [340.0])
 	var elite := _room.get_enemy()
@@ -100,10 +167,15 @@ func test_a_plus_b_opens_for_exactly_the_elite_windup_window() -> void:
 				elite.get_visual_anchor().y + ChargeTelegraph.BAND_GROUND_OFFSET, 0.01
 			)
 			assert_int(telegraph.get_arrow_points().size()).is_equal(3)
-			# 进度填充只从敌人一侧向终点增长。
+			# 进度填充锚在敌人一侧（向左冲锋时锚点 = band.end.x），只向终点推进。
 			progress.append(elite.get_charge_telegraph_progress())
 			var fill := telegraph.get_fill_rect()
+			assert_int(telegraph.get_direction()).is_equal(-1)
 			assert_float(fill.size.x).is_equal_approx(band.size.x * progress.back(), 0.01)
+			assert_float(fill.end.x).is_equal_approx(band.end.x, 0.01)
+			assert_float(fill.position.x).is_equal_approx(
+				band.end.x - band.size.x * progress.back(), 0.01
+			)
 			# B 通道：朝向一侧拉伸、垂直压缩；纯视觉缩放。
 			var scale := elite.get_visual_scale()
 			assert_float(scale.x).is_less(0.0)

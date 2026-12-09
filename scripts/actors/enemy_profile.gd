@@ -63,12 +63,6 @@ const REAL_FIELDS: Array[String] = [
 	"outline_margin",
 ]
 
-const VECTOR_FIELDS: Array[String] = [
-	"body_size",
-	"patch_size",
-	"patch_offset",
-]
-
 const COLOR_FIELDS: Array[String] = [
 	"body_color",
 	"outline_color",

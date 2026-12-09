@@ -1113,44 +1113,31 @@ func _apply_profile_visual() -> void:
 	var outline := _visual.get_node_or_null("Outline") as ColorRect
 	var patch := _visual.get_node_or_null("Patch") as ColorRect
 	var body_size: Variant = _profile.get("body_size")
-	if body_size is Vector2:
+	var size_changed := body_size is Vector2
+	if size_changed:
 		body.size = body_size
 		body.position = -body_size * 0.5
 		_apply_profile_eyes(body_size)
-		if outline != null:
-			# 外形放大后边框必须跟着改，否则边框会停在 KIND 默认尺寸上。
-			var outline_margin := float(_profile.get("outline_margin", 2.0))
-			var outline_shown := (
-				outline.visible
-				or _profile.has("outline_color")
-				or _profile.has("outline_margin")
-			) and outline_margin > 0.0
-			var outline_color: Color = outline.color
-			if _profile.has("outline_color") and _profile["outline_color"] is Color:
-				outline_color = _profile["outline_color"]
-			if outline_shown:
-				_set_outline(
-					outline,
-					Rect2(
-						-body_size * 0.5 - Vector2(outline_margin, outline_margin),
-						body_size + Vector2(outline_margin, outline_margin) * 2.0
-					),
-					true,
-					outline_color
-				)
-			else:
-				_set_outline(outline, Rect2(), false, outline_color)
 	if _profile.has("body_color"):
 		body.color = _profile["body_color"]
-	if _profile.has("outline_color") and not (body_size is Vector2) and outline != null:
-		# 只换边框颜色时按当前外形重新贴合。
-		var margin := float(_profile.get("outline_margin", 2.0))
-		_set_outline(
-			outline,
-			Rect2(-body.size * 0.5 - Vector2(margin, margin), body.size + Vector2(margin, margin) * 2.0),
-			margin > 0.0,
-			_profile["outline_color"]
-		)
+	# 边框统一按当前外形重算：外形变化时跟随，单独配置 outline_margin / outline_color
+	# 也生效（例如 {"outline_margin": 0.0} 必须把边框收起）。
+	var outline_configured := _profile.has("outline_color") or _profile.has("outline_margin")
+	if outline != null and (size_changed or outline_configured):
+		var outline_margin := float(_profile.get("outline_margin", 2.0))
+		var outline_shown := (outline.visible or outline_configured) and outline_margin > 0.0
+		var outline_color: Color = outline.color
+		if _profile.has("outline_color") and _profile["outline_color"] is Color:
+			outline_color = _profile["outline_color"]
+		if outline_shown:
+			_set_outline(
+				outline,
+				EnemyProfile.body_box(body.size).grow(outline_margin),
+				true,
+				outline_color
+			)
+		else:
+			_set_outline(outline, Rect2(), false, outline_color)
 	if _profile.has("patch_color"):
 		var patch_color: Variant = _profile["patch_color"]
 		if patch != null:

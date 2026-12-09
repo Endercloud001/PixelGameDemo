@@ -44,10 +44,6 @@ func _advance(ticks: int) -> void:
 		await _probe.ticked
 
 
-func _neutral() -> ActionState:
-	return ActionState.of_axis(0.0)
-
-
 func _drive(frames: Array[ActionState]) -> void:
 	var source := ScriptedInputSource.new()
 	source.set_frames(frames)
@@ -257,6 +253,20 @@ func test_pool_borrow_and_return_never_leaks_instance_config() -> void:
 	assert_int(rebound.get_max_health()).is_equal(80)
 	assert_int(rebound.get_contact_damage()).is_equal(3)
 	assert_float(rebound.get_move_speed()).is_equal(5.0)
+
+
+func test_outline_margin_works_without_body_size_or_color() -> void:
+	# 只传 outline_margin 也必须生效：0.0 收起边框，正值按当前外形重新贴合。
+	_arm_wave([Enemy.KIND_ELITE], [420.0], [{"outline_margin": 0.0}])
+	var hidden := _room.get_enemy()
+	assert_bool((hidden.get_node("Visual/Outline") as ColorRect).visible).is_false()
+
+	_arm_wave([Enemy.KIND_ELITE], [420.0], [{"outline_margin": 6.0}])
+	var expanded := _room.get_enemy()
+	var outline := expanded.get_node("Visual/Outline") as ColorRect
+	assert_bool(outline.visible).is_true()
+	assert_vector(outline.position).is_equal(Vector2(-19.0, -19.0))
+	assert_vector(outline.size).is_equal(Vector2(38.0, 38.0))
 
 
 func test_invalid_instance_profile_is_rejected_without_mutating_the_enemy() -> void:

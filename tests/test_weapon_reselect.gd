@@ -1,0 +1,295 @@
+extends GdUnitTestSuite
+
+var _catalog := ContractDraft.load_catalog(ContractDraft.CATALOG_PATH)
+
+
+func _contract(id: String) -> Dictionary:
+	for contract: Dictionary in _catalog:
+		if contract["id"] == id:
+			return contract
+	return {}
+
+
+func _pending_reward(weapon_id: String, ids: Array) -> RunState:
+	var state := RunState.new(1, [], weapon_id)
+	state.advance_to(0, 0)
+	state.begin_battle()
+	state.report_battle_result(true)
+	for id: String in ids:
+		state.claim_contract_reward(state.pending_reward_id(), _contract(id), true)
+		var snapshot := state.snapshot()
+		snapshot["reward_pending"] = true
+		snapshot["node_settled"] = false
+		state = RunState.from_snapshot(snapshot)
+	return state
+
+
+func test_reward_replaces_both_marks_of_the_old_source_and_keeps_other_slot() -> void:
+	var state := _pending_reward("staff", ["staff_super_beam", "staff_accelerando"])
+	assert_bool(state.claim_contract_reward(state.pending_reward_id(), _contract("staff_ice_lance"))).is_true()
+	assert_array(state.all_marks().map(func(mark: Dictionary) -> String: return mark["id"])).is_equal([
+		"staff_accelerando_up", "staff_ice_lance_up", "staff_accelerando_down", "staff_ice_lance_down",
+	])
+	assert_array(state.selected_marks.map(func(mark: Dictionary) -> String: return mark["id"])).is_equal([
+		"staff_accelerando_up", "staff_accelerando_down", "staff_ice_lance_up", "staff_ice_lance_down",
+	])
+
+
+func _ready_to_swap(weapon_id: String, ids: Array) -> RunState:
+	var state := _pending_reward(weapon_id, ids)
+	var snapshot := state.snapshot()
+	snapshot["floor_index"] = 0
+	snapshot["node_index"] = 7
+	snapshot["current_node_type"] = RouteGenerator.TYPE_BOSS
+	snapshot["reward_pending"] = false
+	snapshot["weapon_reselect_pending"] = true
+	snapshot["floors_cleared"] = 1
+	return RunState.from_snapshot(snapshot)
+
+
+func test_swap_preserves_enhanced_and_purified_claim_and_rejects_invalid_selection() -> void:
+	var state := _ready_to_swap("longsword", ["longsword_heavy_slash", "longsword_blade_wave"])
+	var snapshot := state.snapshot()
+	var positive: Dictionary = snapshot["positive_marks"][0]
+	positive["enhanced"] = true
+	positive["amount"] = 1.0
+	positive["negative_purified"] = true
+	snapshot["negative_marks"].pop_front()
+	state = RunState.from_snapshot(snapshot)
+	assert_bool(state.has_method("preview_weapon_reselect")).is_true()
+	if not state.has_method("preview_weapon_reselect"):
+		return
+	var preview: Dictionary = state.call("preview_weapon_reselect", "bow")
+	assert_int(preview["points"]).is_greater(0)
+	assert_array(preview["candidates"]).has_size(6)
+	assert_bool(state.call("commit_weapon_reselect", "bow", ["staff_super_beam"])).is_false()
+	assert_dict(state.snapshot()).is_equal(snapshot)
+	assert_bool(state.call("commit_weapon_reselect", "bow")).is_true()
+	assert_str(state.weapon_id).is_equal("bow")
+	assert_str(state.initial_weapon_id).is_equal("longsword")
+	assert_array(state.negative_marks).is_empty()
+	assert_array(state.positive_marks).has_size(1)
+	var converted: Dictionary = state.positive_marks[0]
+	assert_str(converted["source_contract_id"]).is_equal("bow_heavy_shot")
+	assert_int(converted["claim_id"]).is_equal(positive["claim_id"])
+	assert_bool(converted["enhanced"] and converted["negative_purified"]).is_true()
+	assert_float(converted["amount"]).is_equal(1.0)
+	assert_bool(state.call("commit_weapon_reselect", "longsword")).is_false()
+	assert_int(state.currency).is_equal(snapshot["currency"])
+
+func test_bow_reward_cancel_keeps_offer_then_confirm_grants_rapid_shot() -> void:
+	var state := _pending_reward("bow", ["bow_scatter_shot", "bow_heavy_shot"])
+	var view := auto_free(load("res://scenes/ui/contract_view.tscn").instantiate()) as ContractView
+	add_child(view)
+	var rapid := _contract("bow_rapid_shot")
+	view.show_contracts([rapid], state)
+	view.contract_chosen.connect(func(_id: String) -> void:
+		assert_bool(state.claim_contract_reward(state.pending_reward_id(), rapid, view.is_conflict_confirmed())).is_true()
+	)
+	var before := state.snapshot()
+	assert_bool(state.claim_contract_reward(state.pending_reward_id(), rapid)).is_false()
+	assert_bool(view.choose(0)).is_true()
+	var dialog := view.get_node("ConflictDialog") as ContractConflictDialog
+	assert_bool(dialog.visible).is_true()
+	assert_str(dialog.get_message()).contains("散雨射击")
+	assert_str(dialog.get_message()).contains("沉重射击")
+	dialog.dismiss()
+	assert_bool(view.is_choosable()).is_true()
+	assert_dict(state.snapshot()).is_equal(before)
+	assert_bool(view.choose(0)).is_true()
+	dialog.confirm()
+	assert_bool(dialog.visible).is_false()
+	assert_bool(view.is_choosable()).is_false()
+	assert_array(state.positive_marks).has_size(3)
+
+
+func test_staff_reward_preview_labels_the_occupied_charge_slot() -> void:
+	var state := _pending_reward("staff", ["staff_super_beam", "staff_accelerando"])
+	var view := auto_free(load("res://scenes/ui/contract_view.tscn").instantiate()) as ContractView
+	add_child(view)
+	view.show_contracts([_contract("staff_ice_lance")], state)
+	assert_str(view.get_card_text(0, "Replacement")).is_equal("将替换 超能光束")
+
+
+func test_swap_keeps_the_strongest_target_id_and_counts_a_duplicate_surplus_once() -> void:
+	var state := _ready_to_swap("longsword", [
+		"longsword_heavy_slash", "longsword_blade_wave", "longsword_blade_wave",
+	])
+	var snapshot := state.snapshot()
+	var existing: Dictionary = _contract("bow_heavy_shot")["mark"].duplicate(true)
+	existing.merge({
+		"claim_id": 4, "source_contract_id": "bow_heavy_shot", "rarity": "epic",
+		"enhanced": true, "amount": 1.0, "negative_purified": true,
+	}, true)
+	snapshot["positive_marks"].append(existing)
+	snapshot["next_claim_id"] = 5
+	state = RunState.from_snapshot(snapshot)
+	var preview := state.preview_weapon_reselect("bow")
+	assert_int(preview["points"]).is_equal(6)
+	assert_array(preview["positive_marks"]).has_size(1)
+	assert_int(preview["positive_marks"][0]["claim_id"]).is_equal(4)
+	assert_float(preview["positive_marks"][0]["amount"]).is_equal(1.0)
+	assert_array(preview["converted"]).is_empty()
+
+
+func test_bow_carryover_cancel_keeps_points_and_confirm_selects_without_committing() -> void:
+	var state := _ready_to_swap("longsword", [
+		"longsword_heavy_slash", "longsword_blade_wave", "longsword_guard_barrier",
+	])
+	var rapid_index := -1
+	var snapshot := state.snapshot()
+	for seed in range(1, 100):
+		snapshot["seed_value"] = seed
+		state = RunState.from_snapshot(snapshot)
+		var candidates: Array = state.preview_weapon_reselect("bow")["candidates"]
+		for index in candidates.size():
+			if candidates[index]["contract"]["id"] == "bow_rapid_shot":
+				rapid_index = index
+				break
+		if rapid_index >= 0:
+			break
+	assert_int(rapid_index).is_greater_equal(0)
+	var view := auto_free(load("res://scenes/ui/weapon_reselect_view.tscn").instantiate()) as WeaponReselectView
+	add_child(view)
+	view.show_reselect(state)
+	assert_bool(view.select_target("bow")).is_true()
+	assert_bool(view.select_candidate(rapid_index)).is_true()
+	var dialog := view.get_node("ConflictDialog") as ContractConflictDialog
+	assert_bool(dialog.visible).is_true()
+	assert_str(dialog.get_message()).contains("沉重射击")
+	dialog.dismiss()
+	assert_str(view.get_body_text()).contains("剩余 12")
+	assert_bool(view.select_candidate(rapid_index)).is_true()
+	dialog.confirm()
+	assert_str(view.get_body_text()).contains("剩余 4")
+	assert_str(state.weapon_id).is_equal("longsword")
+	assert_bool(state.commit_weapon_reselect("bow", ["bow_rapid_shot"])).is_false()
+	view.submitted.connect(func(target: String, ids: Array[String], confirmed: Array[String]) -> void:
+		assert_bool(state.commit_weapon_reselect(target, ids, confirmed)).is_true()
+	)
+	assert_bool(view.submit_confirm()).is_true()
+	assert_str(state.weapon_id).is_equal("bow")
+	assert_bool(view.submit_confirm()).is_false()
+	assert_array(state.contract_conflicts(_contract("bow_bloom_shot"))).is_equal(["绽放射击"])
+
+func test_shop_conflict_cancel_preserves_money_then_confirm_buys_the_perfect_shot() -> void:
+	var state := RunState.new(5, [], "bow")
+	var shop := _advance_with_contracts(state, RouteGenerator.TYPE_SHOP, ["bow_rapid_shot"])
+	assert_bool(state.advance_to(0, shop)).is_true()
+	assert_bool(state.begin_node_option()).is_true()
+	var contract := _contract("bow_bloom_shot")
+	var first: Dictionary = state.shop_slots()[0]
+	first["contract"] = contract
+	first["item_id"] = contract["id"]
+	var price: int = first["price"]
+	var view := auto_free(load("res://scenes/ui/shop_view.tscn").instantiate()) as ShopView
+	add_child(view)
+	view.show_shop(state)
+	view.purchase_requested.connect(func(index: int, confirmed: bool) -> void:
+		assert_bool(state.commit_shop_purchase(index, confirmed)).is_true()
+		view.refresh_view()
+	)
+	var before := state.snapshot()
+	assert_bool(state.commit_shop_purchase(0)).is_false()
+	view.request_purchase(0)
+	var dialog := view.get_node("ConflictDialog") as ContractConflictDialog
+	assert_bool(dialog.visible).is_true()
+	assert_str(dialog.get_message()).contains("绽放射击")
+	dialog.dismiss()
+	assert_dict(state.snapshot()).is_equal(before)
+	view.request_purchase(0)
+	dialog.confirm()
+	assert_int(state.currency).is_equal(int(before["currency"]) - price)
+	assert_bool(state.shop_slots()[0]["sold"]).is_true()
+	assert_array(state.positive_marks).has_size(2)
+
+
+func test_actual_rest_and_shop_actions_inherit_into_the_bow_counterpart() -> void:
+	var state := RunState.new(5)
+	var shop := _advance_with_contracts(state, RouteGenerator.TYPE_SHOP, ["longsword_heavy_slash"])
+	assert_bool(state.advance_to(0, shop)).is_true()
+	assert_bool(state.begin_node_option()).is_true()
+	assert_bool(state.commit_shop_purify()).is_true()
+	assert_bool(state.commit_node_leave()).is_true()
+	var rest := _advance_with_contracts(state, RouteGenerator.TYPE_REST, [])
+	assert_bool(state.advance_to(0, rest)).is_true()
+	assert_bool(state.begin_node_option()).is_true()
+	assert_bool(state.commit_rest_enhance(0)).is_true()
+	var boss := _advance_with_contracts(state, RouteGenerator.TYPE_BOSS, [])
+	assert_bool(state.advance_to(0, boss)).is_true()
+	state.begin_battle()
+	assert_bool(state.report_battle_result(true)).is_true()
+	var claim: int = state.positive_marks[0]["claim_id"]
+	assert_bool(state.commit_weapon_reselect("bow")).is_true()
+	assert_array(state.negative_marks).is_empty()
+	assert_int(state.positive_marks[0]["claim_id"]).is_equal(claim)
+	assert_str(state.positive_marks[0]["source_contract_id"]).is_equal("bow_heavy_shot")
+	assert_bool(state.positive_marks[0]["enhanced"]).is_true()
+	assert_bool(state.positive_marks[0]["negative_purified"]).is_true()
+
+
+func _advance_with_contracts(state: RunState, stop_type: String, ids: Array[String]) -> int:
+	var to_grant := ids.duplicate()
+	for index in range(state.node_index + 1, RouteGenerator.NODES_PER_FLOOR):
+		var node := RouteGenerator.node_at(state.get_route(), 0, index)
+		if node["type"] == stop_type:
+			return index
+		assert_bool(state.advance_to(0, index)).is_true()
+		if node["type"] in RunState.COMBAT_NODE_TYPES:
+			state.begin_battle()
+			assert_bool(state.report_battle_result(true)).is_true()
+			var reward := state.pending_reward_id()
+			if to_grant.is_empty():
+				assert_bool(state.claim_reward(reward, [])).is_true()
+			else:
+				assert_bool(state.claim_contract_reward(reward, _contract(to_grant.pop_front()))).is_true()
+		else:
+			assert_bool(state.begin_node_option()).is_true()
+			assert_bool(state.commit_node_leave()).is_true()
+	return -1
+
+func test_two_affordable_charge_offers_cannot_both_be_bought() -> void:
+	var state := _ready_to_swap("bow", ["bow_rapid_shot", "bow_scatter_shot", "bow_sky_shot", "bow_bloom_shot"])
+	var snapshot := state.snapshot()
+	snapshot["floor_index"] = 1
+	snapshot["floors_cleared"] = 2
+	var chosen: Array[String] = []
+	for seed in range(1, 100):
+		snapshot["seed_value"] = seed
+		state = RunState.from_snapshot(snapshot)
+		var preview := state.preview_weapon_reselect("staff")
+		chosen.clear()
+		for candidate: Dictionary in preview["candidates"]:
+			if candidate["contract"].get("exclusive_group") == "charge":
+				chosen.append(candidate["contract"]["id"])
+		if chosen.size() >= 2:
+			break
+	assert_int(chosen.size()).is_greater_equal(2)
+	var preview := state.preview_weapon_reselect("staff")
+	assert_int(preview["points"]).is_equal(24)
+	assert_bool(state.commit_weapon_reselect("staff", chosen.slice(0, 2))).is_false()
+	assert_dict(state.snapshot()).is_equal(snapshot)
+	assert_bool(state.commit_weapon_reselect("staff", [chosen[0]])).is_true()
+	assert_str(state.weapon_id).is_equal("staff")
+	assert_int(state.currency).is_equal(snapshot["currency"])
+
+func test_repeated_charge_reward_preserves_the_enhanced_purified_claim() -> void:
+	var contract := _contract("staff_super_beam")
+	var state := _pending_reward("staff", ["staff_super_beam"])
+	var snapshot := state.snapshot()
+	snapshot["positive_marks"][0]["amount"] = 1.0
+	snapshot["positive_marks"][0]["enhanced"] = true
+	snapshot["positive_marks"][0]["negative_purified"] = true
+	snapshot["selected_marks"][0]["amount"] = 1.0
+	snapshot["negative_marks"].clear()
+	snapshot["selected_marks"].pop_back()
+	state = RunState.from_snapshot(snapshot)
+	var view := auto_free(load("res://scenes/ui/contract_view.tscn").instantiate()) as ContractView
+	add_child(view)
+	view.show_contracts([contract], state)
+	assert_str(view.get_card_text(0, "Replacement")).is_equal("数值不变")
+	assert_bool(state.claim_contract_reward(state.pending_reward_id(), contract)).is_true()
+	assert_array(state.positive_marks).is_equal(snapshot["positive_marks"])
+	assert_array(state.negative_marks).is_empty()
+	assert_array(state.selected_marks).is_equal(snapshot["selected_marks"])
+	assert_int(state.snapshot()["next_claim_id"]).is_equal(snapshot["next_claim_id"])

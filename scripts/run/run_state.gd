@@ -9,6 +9,9 @@ extends RefCounted
 
 signal changed
 
+const ContractSelectionScript := preload("res://scripts/build/contract_selection.gd")
+const WeaponCarryoverScript := preload("res://scripts/build/weapon_carryover.gd")
+
 ## 新开一局的满血，对应玩家默认最大生命。
 const INITIAL_HEALTH := 30
 ## 新开一局的初始局内货币。
@@ -90,6 +93,7 @@ var positive_marks: Array = []
 var negative_marks: Array = []
 ## 下一个奖励序号，从 0 开始。
 var reward_index: int = 0
+var initial_weapon_id: String = ContractDraft.DEFAULT_WEAPON
 var weapon_id: String = ContractDraft.DEFAULT_WEAPON
 ## 当前怜悯偏移，单位万分比。
 var pity_offset_permille: int = INITIAL_PITY_OFFSET_PERMILLE
@@ -97,6 +101,8 @@ var pity_offset_permille: int = INITIAL_PITY_OFFSET_PERMILLE
 var elite_wins: int = 0
 ## 本局已通过的层数（击败对应层 Boss 计 1）。
 var floors_cleared: int = 0
+
+static var _carryover: WeaponCarryoverScript
 
 var _next_claim_id: int = 1
 var _route: Array[Dictionary] = []
@@ -122,6 +128,7 @@ func _init(run_seed: int = 0, saved_route: Array[Dictionary] = [], starting_weap
 func reset(run_seed: int, saved_route: Array[Dictionary] = [], starting_weapon: String = ContractDraft.DEFAULT_WEAPON) -> void:
 	seed_value = run_seed
 	weapon_id = ContractDraft.DEFAULT_WEAPON if starting_weapon == "sword" else starting_weapon
+	initial_weapon_id = weapon_id
 	_route = RouteGenerator.generate(run_seed) if saved_route.is_empty() else saved_route
 	floor_index = -1
 	node_index = -1
@@ -313,7 +320,7 @@ func is_battle_in_progress() -> bool:
 ##
 ## 仅在战斗进行中才接受上报：
 ## - 普通/精英胜利：发放对应货币（精英额外累加 elite_wins）并打开待领契约；
-## - Boss 胜利：发放货币并累加 floors_cleared，第 1/2 层打开重选武器占位，第 3 层标记通关；
+## - Boss 胜利：发放货币并累加 floors_cleared，第 1/2 层打开重选武器，第 3 层标记通关；
 ## - 失败：不发放奖励，清空待领状态并标记败北。
 func report_battle_result(
 	won: bool, new_health: int = -1, remaining_last_stand_charges: int = -1
@@ -355,21 +362,55 @@ func report_battle_result(
 	return true
 
 
-## 当前是否处于第 1/2 层 Boss 后的重选主武器占位阶段。
+## 当前是否处于第 1/2 层 Boss 后的重选主武器阶段。
 func is_weapon_reselect_pending() -> bool:
 	return _weapon_reselect_pending
 
 
-## 提交第 1/2 层 Boss 后的重选主武器占位确认：解除阶段锁，允许推进到下一层。
-func commit_weapon_reselect() -> bool:
-	if not _weapon_reselect_pending or _battle_in_progress or _reward_pending or _node_option_pending:
+## 预览不会更改构筑、货币或层进度。读档后由同一份快照重算。
+func preview_weapon_reselect(target: String) -> Dictionary:
+	if not _can_reselect() or not ContractDraft.is_weapon(target) or target == weapon_id:
+		return {}
+	if _carryover == null:
+		var catalog := ContractDraft.load_catalog(ContractDraft.CATALOG_PATH)
+		var mappings := ContractDraft.load_counterparts(catalog)
+		var rules := WeaponCarryoverScript.load_rules()
+		if catalog.is_empty() or mappings.is_empty() or rules.is_empty():
+			return {}
+		_carryover = WeaponCarryoverScript.new(catalog, mappings, rules)
+	return _carryover.preview(snapshot(), target)
+
+
+## 保留 Boss 游标作为已结算检查点，开放下一层首节点。
+func commit_weapon_reselect(target := "", candidate_ids: Array = [], confirmed_ids: Array = []) -> bool:
+	if not _can_reselect():
 		return false
-	if _run_completed or _run_defeated:
-		return false
+	if target.is_empty() or target == weapon_id:
+		if not candidate_ids.is_empty():
+			return false
+	else:
+		var draft := WeaponCarryoverScript.select(preview_weapon_reselect(target), candidate_ids, confirmed_ids)
+		if draft.is_empty():
+			return false
+		var old_max := effective_max_health()
+		weapon_id = target
+		positive_marks = draft["positive_marks"]
+		negative_marks = draft["negative_marks"]
+		selected_marks = draft["selected_marks"]
+		_next_claim_id = draft["next_claim_id"]
+		_apply_max_health_delta(old_max)
 	_weapon_reselect_pending = false
 	_node_settled = true
 	changed.emit()
 	return true
+
+
+func _can_reselect() -> bool:
+	return _weapon_reselect_pending and not _battle_in_progress and not _reward_pending \
+		and not _node_option_pending and not _run_completed and not _run_defeated \
+		and floor_index >= 0 and floor_index < RouteGenerator.FLOOR_COUNT - 1 \
+		and node_index == RouteGenerator.NODES_PER_FLOOR - 1 \
+		and _current_node_type == RouteGenerator.TYPE_BOSS
 
 
 ## 第 3 层 Boss 击败后是否已通关。
@@ -430,11 +471,13 @@ func claim_reward(reward_id: String, marks: Array) -> bool:
 ## 领取一份契约奖励：显式记录正面印记与（可选的）负面印记及来源契约 id。
 ##
 ## `selected_marks` 仍保存未加来源字段的原始印记，保持旧快照与合并计算的兼容。
-func claim_contract_reward(reward_id: String, contract: Dictionary) -> bool:
+func claim_contract_reward(reward_id: String, contract: Dictionary, conflict_confirmed := false) -> bool:
 	if not can_claim_reward(reward_id):
 		return false
 	var positive: Variant = contract.get("mark")
-	if not positive is Dictionary:
+	if not positive is Dictionary or not ContractDraft.is_available(contract, weapon_id):
+		return false
+	if not conflict_confirmed and not contract_conflicts(contract).is_empty():
 		return false
 	var old_max := effective_max_health()
 	_apply_contract_marks(contract)
@@ -806,7 +849,7 @@ func can_buy_shop_slot(slot: Variant = 0) -> bool:
 	if not _shop_action_allowed():
 		return false
 	var slots := shop_slots()
-	var slot_index := _resolve_shop_slot_index(slots, slot)
+	var slot_index := shop_slot_index(slot)
 	if slot_index < 0 or slot_index >= slots.size():
 		return false
 	var entry: Variant = slots[slot_index]
@@ -819,7 +862,7 @@ func can_buy_shop_slot(slot: Variant = 0) -> bool:
 		ShopInventory.CATEGORY_CONTRACT:
 			var contract: Variant = (entry as Dictionary).get("contract")
 			return contract is Dictionary \
-					and (contract as Dictionary).get("mark") is Dictionary
+					and ContractDraft.is_available(contract, weapon_id)
 		ShopInventory.CATEGORY_SUPPLEMENT:
 			var item: Variant = (entry as Dictionary).get("item")
 			return item is Dictionary and _supplement_applicable(item as Dictionary)
@@ -834,11 +877,11 @@ func can_buy_shop_slot(slot: Variant = 0) -> bool:
 ## 扣费、应用效果、标记已售，但保持店内驻留；只有 commit_node_leave() 才结算。
 ## 重复购买同一槽位、余额不足、满血时购买即时回血或赐福重复持有都会返回 false
 ## 且不改动任何字段。
-func commit_shop_purchase(slot: Variant = 0) -> bool:
+func commit_shop_purchase(slot: Variant = 0, conflict_confirmed := false) -> bool:
 	if not _shop_action_allowed() or not _ensure_shop_state():
 		return false
 	var slots := shop_slots()
-	var slot_index := _resolve_shop_slot_index(slots, slot)
+	var slot_index := shop_slot_index(slot)
 	if slot_index < 0 or slot_index >= slots.size():
 		return false
 	if not can_buy_shop_slot(slot_index):
@@ -849,7 +892,10 @@ func commit_shop_purchase(slot: Variant = 0) -> bool:
 	var old_max := effective_max_health()
 	match category:
 		ShopInventory.CATEGORY_CONTRACT:
-			_apply_contract_marks(entry.get("contract"))
+			var contract: Dictionary = entry["contract"]
+			if not conflict_confirmed and not contract_conflicts(contract).is_empty():
+				return false
+			_apply_contract_marks(contract)
 		ShopInventory.CATEGORY_SUPPLEMENT:
 			_apply_supplement(entry.get("item"))
 		ShopInventory.CATEGORY_BENEDICTION:
@@ -919,7 +965,8 @@ func commit_shop_refresh() -> bool:
 	return true
 
 
-func _resolve_shop_slot_index(slots: Array, slot: Variant) -> int:
+func shop_slot_index(slot: Variant) -> int:
+	var slots := shop_slots()
 	if slot is int or slot is float:
 		return int(slot)
 	if slot is String:
@@ -983,11 +1030,12 @@ func _reprice_shop_slots() -> void:
 
 ## 购买和战斗奖励应用整份契约，事件可单独应用其中一枚印记。
 func _apply_contract_marks(contract: Dictionary) -> void:
-	if not contract.get("mark") is Dictionary:
-		return
-	var claim_id := _allocate_claim_id()
-	_append_contract_mark(contract, "mark", positive_marks, claim_id)
-	_append_contract_mark(contract, "negative_mark", negative_marks, claim_id)
+	if ContractSelectionScript.apply(contract, positive_marks, negative_marks, selected_marks, _next_claim_id):
+		_next_claim_id += 1
+
+
+func contract_conflicts(contract: Dictionary) -> Array[String]:
+	return ContractSelectionScript.bow_conflicts(contract, positive_marks, negative_marks)
 
 
 func _allocate_claim_id() -> int:
@@ -997,19 +1045,9 @@ func _allocate_claim_id() -> int:
 
 
 func _append_contract_mark(contract: Dictionary, key: String, marks: Array, claim_id: int = 0) -> void:
-	var mark: Variant = contract.get(key)
-	if not mark is Dictionary:
-		return
-	var tracked: Dictionary = mark.duplicate(true)
-	ContractDraft.normalize_mark(tracked)
-	selected_marks.append(tracked.duplicate(true))
-	tracked["rarity"] = str(contract.get("rarity", ""))
-	tracked["source_contract_id"] = str(contract.get("id", ""))
-	tracked["claim_id"] = claim_id if claim_id > 0 else _allocate_claim_id()
-	if key == "mark":
-		# An event can grant only the benefit of a contract.
-		tracked["negative_purified"] = claim_id == 0 and contract.get("negative_mark") is Dictionary
-	marks.append(tracked)
+	if contract.get(key) is Dictionary:
+		var instance_id := claim_id if claim_id > 0 else _allocate_claim_id()
+		ContractSelectionScript.append_mark(contract, key, marks, selected_marks, instance_id, claim_id == 0)
 
 
 ## 购买补给物：即时回血直接结算；临时增益写入 active_supplements 并带生命周期。
@@ -1047,17 +1085,7 @@ func _supplement_applicable(item: Dictionary) -> bool:
 
 ## 移除 selected_marks 中与已净化负面印记对应的原始条目（按 id + amount 匹配）。
 func _remove_selected_mark(removed: Dictionary) -> void:
-	var target_id := str(removed.get("id", ""))
-	var target_amount := float(removed.get("amount", 0.0))
-	for index in selected_marks.size():
-		var entry: Variant = selected_marks[index]
-		if not entry is Dictionary:
-			continue
-		if str((entry as Dictionary).get("id", "")) != target_id:
-			continue
-		if is_equal_approx(float((entry as Dictionary).get("amount", 0.0)), target_amount):
-			selected_marks.remove_at(index)
-			return
+	ContractSelectionScript.remove_selected(selected_marks, removed)
 
 
 func _clear_supplements_with_scope(scope: String) -> void:
@@ -1196,6 +1224,7 @@ func snapshot() -> Dictionary:
 	return {
 		"seed_value": seed_value,
 		"weapon_id": weapon_id,
+		"initial_weapon_id": initial_weapon_id,
 		"next_claim_id": _next_claim_id,
 		"floor_index": floor_index,
 		"node_index": node_index,
@@ -1258,6 +1287,7 @@ static func from_snapshot(data: Dictionary, saved_route: Array[Dictionary] = [])
 		int(data.get("seed_value", 0)), saved_route, str(data.get("weapon_id", ContractDraft.DEFAULT_WEAPON))
 	)
 
+	state.initial_weapon_id = str(data.get("initial_weapon_id", state.weapon_id))
 	state._next_claim_id = int(data.get("next_claim_id", 1))
 	state.floor_index = int(data.get("floor_index", -1))
 	state.node_index = int(data.get("node_index", -1))

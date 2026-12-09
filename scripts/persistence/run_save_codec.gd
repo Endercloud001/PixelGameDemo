@@ -48,6 +48,7 @@ static func _normalize_v1(payload: Dictionary) -> Dictionary:
 		return {}
 	payload["run_state"] = state
 	state["weapon_id"] = ContractDraft.DEFAULT_WEAPON
+	state["initial_weapon_id"] = ContractDraft.DEFAULT_WEAPON
 	for field in ["selected_marks", "positive_marks", "negative_marks"]:
 		var marks: Variant = state.get(field)
 		if marks is Array:
@@ -202,6 +203,8 @@ static func validation_error(
 static func _state_error(state: Dictionary, version: int) -> String:
 	if not ContractDraft.is_weapon(state.get("weapon_id")):
 		return "weapon_id"
+	if state.has("initial_weapon_id") and not ContractDraft.is_weapon(state["initial_weapon_id"]):
+		return "initial_weapon_id"
 	var ranges := {
 		"seed_value": [0, RouteView.MAX_SEED],
 		"floor_index": [-1, RouteGenerator.FLOOR_COUNT - 1],

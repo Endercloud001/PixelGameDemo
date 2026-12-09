@@ -123,7 +123,7 @@ func _ready() -> void:
 	_event_view.lethal_confirmed.connect(confirm_event_lethal)
 	_event_view.lethal_cancelled.connect(cancel_event_lethal)
 	_event_view.result_closed.connect(leave_event_result)
-	_weapon_reselect_view.continued.connect(_on_weapon_reselect_continued)
+	_weapon_reselect_view.submitted.connect(_on_weapon_reselect_submitted)
 	_restart_same_seed_button.gui_input.connect(_on_restart_same_seed_input)
 	_return_title_button.gui_input.connect(_on_return_title_input)
 	for button: ColorRect in [_restart_same_seed_button, _return_title_button]:
@@ -160,10 +160,10 @@ func _on_reset_meta_confirmed() -> void:
 	_present_title("" if error == OK else "重置失败，请重试")
 
 
-func _on_new_slot_requested(slot_index: int, seed_value: int) -> void:
+func _on_new_slot_requested(slot_index: int, seed_value: int, weapon_id: String) -> void:
 	var slots := _settlement.reconcile()
 	if slots[slot_index].status == SettlementCoordinator.SlotStatus.EMPTY:
-		var error := start_run(seed_value, slot_index)
+		var error := start_run(seed_value, slot_index, weapon_id)
 		if error == OK:
 			_route_view.arm_input_grace()
 			return
@@ -301,7 +301,7 @@ func _show_checkpoint() -> void:
 			_present_map(true)
 		RunSaveCodec.CONTRACT_DRAFT:
 			_awaiting_contract = true
-			_contract_view.show_contracts(_offered)
+			_contract_view.show_contracts(_offered, _run_state)
 		RunSaveCodec.SHOP, RunSaveCodec.REST, RunSaveCodec.EVENT_CHOICE, \
 				RunSaveCodec.EVENT_LETHAL_CONFIRM, RunSaveCodec.EVENT_RESULT:
 			_show_node_option(_run_state.current_node_type())
@@ -610,7 +610,11 @@ func _finish_rest_submission(accepted: bool) -> bool:
 
 ## 购买商店槽位（下标或 item_id）；成功后界面保持驻留等待下一次操作。
 func submit_shop_purchase(slot: Variant = 0) -> bool:
-	return _submit_shop_action(func() -> bool: return _run_state.commit_shop_purchase(slot))
+	if _checkpoint_error != OK or not _awaiting_shop or not _run_state.can_buy_shop_slot(slot):
+		return false
+	var index := _run_state.shop_slot_index(slot)
+	_shop_view.request_purchase(index)
+	return bool(_run_state.shop_slots()[index].get("sold", false))
 
 
 ## 自选净化第 negative_index 个负面印记；成功后界面保持驻留。
@@ -680,7 +684,7 @@ func restart_same_seed() -> bool:
 		if slot.status != SettlementCoordinator.SlotStatus.EMPTY:
 			_message_label.text += "\n该栏位暂不可用"
 			return false
-	var error := start_run(_run_state.seed_value, _slot_index, _run_state.weapon_id)
+	var error := start_run(_run_state.seed_value, _slot_index, _run_state.initial_weapon_id)
 	if error != OK and _awaiting_restart:
 		_message_label.text = get_summary_text() + "\n该栏位暂不可用"
 	return error == OK
@@ -796,10 +800,10 @@ func _show_node_option(node_type: String) -> void:
 	_node_option_view.show_option(node_type, _run_state)
 
 
-func _on_shop_purchase_requested(slot_index: int) -> void:
-	if not _awaiting_shop:
-		return
-	submit_shop_purchase(slot_index)
+func _on_shop_purchase_requested(slot_index: int, conflict_confirmed: bool) -> void:
+	_submit_shop_action(func() -> bool:
+		return _run_state.commit_shop_purchase(slot_index, conflict_confirmed)
+	)
 
 
 func _on_shop_purify_requested(negative_index: int) -> void:
@@ -960,7 +964,7 @@ func _on_battle_won() -> void:
 	# 怜悯在玩家选择前结算，重开界面不会重掷或再次累加。
 	_run_state.apply_pity_update(ContractDraft.next_offset(_run_state.pity_offset_permille, _offered))
 	_awaiting_contract = true
-	_contract_view.show_contracts(_offered)
+	_contract_view.show_contracts(_offered, _run_state)
 	_checkpoint(RunSaveCodec.CONTRACT_DRAFT)
 
 
@@ -970,7 +974,7 @@ func _on_contract_chosen(contract_id: String) -> void:
 	for contract: Dictionary in _offered:
 		if contract.get("id") != contract_id:
 			continue
-		if not _run_state.claim_contract_reward(_run_state.pending_reward_id(), contract):
+		if not _run_state.claim_contract_reward(_run_state.pending_reward_id(), contract, _contract_view.is_conflict_confirmed()):
 			return
 		_awaiting_contract = false
 		_offered = []
@@ -980,10 +984,12 @@ func _on_contract_chosen(contract_id: String) -> void:
 		return
 
 
-func _on_weapon_reselect_continued() -> void:
+func _on_weapon_reselect_submitted(
+	target: String, candidate_ids: Array[String], confirmed_ids: Array[String],
+) -> void:
 	if _checkpoint_error != OK or not _awaiting_weapon_reselect:
 		return
-	if not _run_state.commit_weapon_reselect():
+	if not _run_state.commit_weapon_reselect(target, candidate_ids, confirmed_ids):
 		_weapon_reselect_view.unlock()
 		return
 	_awaiting_weapon_reselect = false

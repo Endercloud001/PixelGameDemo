@@ -1,6 +1,9 @@
 class_name ContractView
 extends CanvasLayer
 
+const ContractConflictDialogScript := preload("res://scripts/ui/contract_conflict_dialog.gd")
+const ContractSelectionScript := preload("res://scripts/build/contract_selection.gd")
+
 ## 战后三选一契约界面：三张卡片并排，显示稀有度、正面印记与负面印记。
 ##
 ## 每次 show_contracts 后只接受一次选择，发一次 contract_chosen；
@@ -16,6 +19,7 @@ const BORDER := 4.0
 const MINUS_SIGN := "-"
 const NO_NEGATIVE_TEXT := "无负面"
 
+const WEAPON_NAMES := {"longsword": "长剑", "dual_blades": "双刃", "bow": "弓", "staff": "法杖"}
 const RARITY_NAMES := {"common": "普通", "rare": "罕见", "epic": "稀有"}
 const RARITY_COLORS := {
 	"common": Color(0.62, 0.62, 0.66),
@@ -47,6 +51,9 @@ const CHOSEN_DIM := 0.5
 var _cards: Array[ColorRect] = []
 var _contracts: Array = []
 var _chosen_index := -1
+var _state: RunState
+var _conflict_confirmed := false
+var _conflict := ContractConflictDialogScript.new()
 
 @onready var _container: Control = $Cards
 
@@ -56,9 +63,14 @@ func _ready() -> void:
 	UiFont.apply_emphasis($Title)
 	for index in CARD_COUNT:
 		_cards.append(_build_card(index))
+	_conflict.name = "ConflictDialog"
+	add_child(_conflict)
 
 
-func show_contracts(contracts: Array) -> void:
+func show_contracts(contracts: Array, state: RunState = null) -> void:
+	_state = state
+	_conflict_confirmed = false
+	_conflict.dismiss()
 	_contracts = contracts.slice(0, CARD_COUNT)
 	_chosen_index = -1
 	visible = true
@@ -71,17 +83,33 @@ func get_card_rect(index: int) -> Control:
 
 
 func choose(index: int) -> bool:
-	if _chosen_index >= 0 or index < 0 or index >= _contracts.size():
+	if not visible or _conflict.visible or _chosen_index >= 0 or index < 0 or index >= _contracts.size():
 		return false
+	if _state != null:
+		var lost := _state.contract_conflicts(_contracts[index])
+		if not lost.is_empty():
+			_conflict.prompt(lost, _commit_choice.bind(index, true))
+			return true
+	_commit_choice(index, false)
+	return true
+
+
+func is_conflict_confirmed() -> bool:
+	return _conflict_confirmed
+
+
+func _commit_choice(index: int, conflict_confirmed: bool) -> void:
+	if not visible or _chosen_index >= 0:
+		return
+	_conflict_confirmed = conflict_confirmed
 	_chosen_index = index
 	for card_index in _cards.size():
 		_cards[card_index].modulate = Color.WHITE if card_index == index else Color(1, 1, 1, CHOSEN_DIM)
 	contract_chosen.emit(str(_contracts[index].get("id", "")))
-	return true
 
 
 func is_choosable() -> bool:
-	return _chosen_index < 0 and not _contracts.is_empty()
+	return _chosen_index < 0 and not _conflict.visible and not _contracts.is_empty()
 
 
 func get_card_text(index: int, part: String) -> String:
@@ -90,8 +118,25 @@ func get_card_text(index: int, part: String) -> String:
 	return label.text if label != null else ""
 
 
+static func weapon_name(weapon_id: String) -> String:
+	return WEAPON_NAMES.get(weapon_id, weapon_id)
+
+
 static func rarity_name(rarity: String) -> String:
 	return RARITY_NAMES.get(rarity, rarity)
+
+
+static func contract_name(mark: Dictionary) -> String:
+	return describe_mark(mark).get_slice("：", 0)
+
+
+static func replacement_text(contract: Dictionary, positive: Array) -> String:
+	var names: Array[String] = []
+	for mark: Dictionary in ContractSelectionScript.replacements(contract, positive):
+		var title := contract_name(mark)
+		if title not in names:
+			names.append(title)
+	return "" if names.is_empty() else "将替换 " + "、".join(names)
 
 
 static func describe_mark(mark: Variant) -> String:
@@ -123,8 +168,9 @@ func _build_card(index: int) -> ColorRect:
 	fill.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	card.add_child(fill)
 	fill.add_child(_make_label("Rarity", 8.0, 28.0, fill.size.x))
-	fill.add_child(_make_label("Positive", 48.0, 88.0, fill.size.x))
-	fill.add_child(_make_label("Negative", 144.0, 88.0, fill.size.x))
+	fill.add_child(_make_label("Replacement", 36.0, 36.0, fill.size.x))
+	fill.add_child(_make_label("Positive", 74.0, 80.0, fill.size.x))
+	fill.add_child(_make_label("Negative", 156.0, 80.0, fill.size.x))
 	_container.add_child(card)
 	return card
 
@@ -153,6 +199,12 @@ func _render_card(index: int) -> void:
 	card.color = RARITY_COLORS.get(rarity, RARITY_COLORS["common"])
 	var fill := card.get_node("Fill")
 	(fill.get_node("Rarity") as Label).text = rarity_name(rarity)
+	var replacement := fill.get_node("Replacement") as Label
+	replacement.text = ""
+	if _state != null:
+		replacement.text = "数值不变" if ContractSelectionScript.is_held_exclusive_contract(
+			contract, _state.positive_marks
+		) else replacement_text(contract, _state.positive_marks)
 	(fill.get_node("Positive") as Label).text = "正面：\n" + describe_mark(contract.get("mark"))
 	var negative: Variant = contract.get("negative_mark")
 	(fill.get_node("Negative") as Label).text = \

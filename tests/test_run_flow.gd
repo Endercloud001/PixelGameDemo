@@ -1138,8 +1138,8 @@ func test_full_three_floor_24_node_run_verifies_hp_currency_boss_reselect_and_va
 						assert_str(state.pending_reward_id()).is_empty()
 						var reselect := _weapon_reselect_view()
 						assert_bool(reselect.visible).is_true()
-						assert_str(reselect.get_body_text()).contains("当前仅长剑可用")
-						assert_str(reselect.get_continue_text()).is_equal("继续")
+						assert_str(reselect.get_body_text()).contains("当前武器：长剑")
+						assert_str(reselect.get_continue_text()).is_equal("继续当前武器")
 						# 未点击继续前不得推进到下一层。
 						assert_bool(_run.select_node(f + 1, 0)).is_false()
 						var continue_center := reselect.get_continue_button().get_global_rect().get_center()

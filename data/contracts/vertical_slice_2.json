@@ -176,6 +176,42 @@
 			"negative_mark": {"id": "dual_blades_shadow_leech_down", "kind": "dual_blades", "effect": "mechanic.shadow_leech", "amount": -0.5, "description": "第二斩落空时损失生命"}
 		},
 		{
+			"id": "longsword_cleave_arc",
+			"rarity": "rare",
+			"mechanic_id": "cleave_arc",
+			"params": {"sweep_scale": 0.6, "sweep_radius_pixels": 46, "main_damage_scale": 0.8},
+			"enhanced": {"sweep_scale": 0.7},
+			"mark": {"id": "longsword_cleave_arc_up", "kind": "longsword", "effect": "mechanic.cleave_arc", "amount": 0.5, "description": "回旋斩： 挥砍时横扫周围敌人"},
+			"negative_mark": {"id": "longsword_cleave_arc_down", "kind": "longsword", "effect": "mechanic.cleave_arc", "amount": -0.5, "description": "正面单体伤害降低"}
+		},
+		{
+			"id": "longsword_execution",
+			"rarity": "epic",
+			"mechanic_id": "execution",
+			"params": {"execute_threshold_ratio": 0.35, "execute_damage_scale": 2.2, "healthy_damage_scale": 0.7},
+			"enhanced": {"execute_damage_scale": 2.6},
+			"mark": {"id": "longsword_execution_up", "kind": "longsword", "effect": "mechanic.execution", "amount": 0.5, "description": "处决斩： 对低生命敌人伤害提高"},
+			"negative_mark": {"id": "longsword_execution_down", "kind": "longsword", "effect": "mechanic.execution", "amount": -0.5, "description": "对高生命敌人伤害降低"}
+		},
+		{
+			"id": "dual_blades_whirl_blades",
+			"rarity": "rare",
+			"mechanic_id": "whirl_blades",
+			"params": {"sweep_scale": 0.6, "sweep_radius_pixels": 42, "main_damage_scale": 0.8},
+			"enhanced": {"sweep_scale": 0.8},
+			"mark": {"id": "dual_blades_whirl_blades_up", "kind": "dual_blades", "effect": "mechanic.whirl_blades", "amount": 0.5, "description": "旋刃： 双斩横扫周围敌人"},
+			"negative_mark": {"id": "dual_blades_whirl_blades_down", "kind": "dual_blades", "effect": "mechanic.whirl_blades", "amount": -0.5, "description": "正面单体伤害降低"}
+		},
+		{
+			"id": "dual_blades_overdrive",
+			"rarity": "epic",
+			"mechanic_id": "overdrive",
+			"params": {"damage_bonus_scale": 1.2, "heal_ratio": 0.4, "self_damage": 1},
+			"enhanced": {"damage_bonus_scale": 1.4},
+			"mark": {"id": "dual_blades_overdrive_up", "kind": "dual_blades", "effect": "mechanic.overdrive", "amount": 0.5, "description": "超频双刃： 双斩伤害提高并吸取生命"},
+			"negative_mark": {"id": "dual_blades_overdrive_down", "kind": "dual_blades", "effect": "mechanic.overdrive", "amount": -0.5, "description": "每次挥斩损失生命"}
+		},
+		{
 			"id": "bow_rapid_shot",
 			"rarity": "rare",
 			"mechanic_id": "rapid_shot",

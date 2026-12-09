@@ -580,6 +580,12 @@ func _advance_melee() -> void:
 
 func _start_melee_active(actions: WeaponActionsScript, mechanics: Dictionary) -> void:
 	_melee_base_damage = _player.get_attack_damage()
+	# 超频自损先于同帧横扫与主判定结算；自损致死时整次出手短路，避免死后仍结算伤害。
+	var overdrive: Dictionary = mechanics.get("overdrive", {})
+	if not overdrive.is_empty() and mechanics.has("-overdrive"):
+		_player.spend_health(int(mechanics["-overdrive"].get("self_damage", 0)))
+		if _player.get_health() <= 0:
+			return
 	var origin := _player.get_visual_anchor()
 	var facing := actions.melee().facing()
 	var barrier := int(mechanics.get("guard_barrier", {}).get("barrier_hp", 0))
@@ -599,6 +605,36 @@ func _start_melee_active(actions: WeaponActionsScript, mechanics: Dictionary) ->
 			"velocity": Vector2(facing * travel * Engine.physics_ticks_per_second / TRAVEL_TICKS, 0.0),
 			"damage": _melee_base_damage, "base_damage": _melee_base_damage, "lifetime_ticks": TRAVEL_TICKS,
 			"color": Color(0.62, 0.87, 1.0)}], "primary")
+	var sweep: Dictionary = mechanics.get("cleave_arc", mechanics.get("whirl_blades", {}))
+	if not sweep.is_empty():
+		_sweep_melee(actions, sweep)
+
+
+## 回旋斩/旋刃：一次挥砍的开帧额外扫到攻击框之外、半径以内的敌人。
+## 同一攻击编号仍共用 3× 预算；正面目标只走主判定，避免同帧重复结算。
+func _sweep_melee(actions: WeaponActionsScript, params: Dictionary) -> void:
+	var origin := _player.get_visual_anchor()
+	var box := _player.get_attack_box()
+	var radius := float(params.get("sweep_radius_pixels", 0.0))
+	var scale := float(params.get("sweep_scale", 0.0))
+	if radius <= 0.0 or scale <= 0.0:
+		return
+	var base_damage := _melee_base_damage
+	for enemy in _enemies.duplicate():
+		if not is_instance_valid(enemy) or not enemy.is_targetable():
+			continue
+		if HitboxResolver.overlaps(box, enemy.get_hurt_box()):
+			continue
+		var point: Vector2 = enemy.get_visual_anchor()
+		if origin.distance_squared_to(point) > radius * radius:
+			continue
+		if not _solid_wall_hit(origin, point).is_empty():
+			continue
+		_apply_damage(enemy, actions.melee_attack_id, maxi(1, roundi(float(base_damage) * scale)),
+			origin, base_damage, "primary", 0.0, false)
+		# 登记横扫目标：同一挥砍内即使随后移入攻击框也不再被主判定重复命中。
+		_player.register_attack_target(enemy)
+		_trace(origin, point, Color(0.72, 0.92, 1.0), 1.0)
 
 
 func _settle_player_attack(enemy: Enemy, actions: WeaponActionsScript, mechanics: Dictionary) -> void:
@@ -611,6 +647,17 @@ func _settle_player_attack(enemy: Enemy, actions: WeaponActionsScript, mechanics
 	var scale := float(mechanics.get("heavy_slash", {}).get("damage_scale", 1.0))
 	scale *= float(mechanics.get("-blade_wave", {}).get("melee_damage_scale", 1.0))
 	scale *= float(mechanics.get("-bleeding_slash", {}).get("first_hit_scale", 1.0))
+	scale *= float(mechanics.get("-cleave_arc", {}).get("main_damage_scale", 1.0))
+	scale *= float(mechanics.get("-whirl_blades", {}).get("main_damage_scale", 1.0))
+	scale *= float(mechanics.get("overdrive", {}).get("damage_bonus_scale", 1.0))
+	var execution: Dictionary = mechanics.get("execution", {})
+	if not execution.is_empty():
+		var health_ratio := float(enemy.get_health()) / float(maxi(1, enemy.get_max_health()))
+		if health_ratio <= float(execution.get("execute_threshold_ratio", 0.0)):
+			scale *= float(execution.get("execute_damage_scale", 1.0))
+		else:
+			# 健康目标降伤挂在负向印记上；商店净化后 -execution 消失，主判定恢复全额。
+			scale *= float(mechanics.get("-execution", {}).get("healthy_damage_scale", 1.0))
 	var rear := (origin.x - enemy.get_visual_anchor().x) * enemy.get_facing() < 0.0
 	var crit_bonus := float(mechanics.get("backstab", {}).get("crit_ratio", 0.0)) if rear else 0.0
 	if not rear:
@@ -634,6 +681,13 @@ func _settle_player_attack(enemy: Enemy, actions: WeaponActionsScript, mechanics
 	if restored > 0:
 		_player.heal(restored)
 		_trace(point, origin, Color(0.71, 0.45, 0.88))
+	var overdrive: Dictionary = mechanics.get("overdrive", {})
+	if not overdrive.is_empty() and float(overdrive.get("heal_ratio", 0.0)) > 0.0:
+		# 与疾影吸血同一口径：只按扣除过量伤害后的实际生命损失回血。
+		var drained := roundi(float(receipt.actual_hp_loss) * float(overdrive.heal_ratio))
+		if drained > 0:
+			_player.heal(drained)
+			_trace(point, point + Vector2(-4, -6), Color(0.98, 0.61, 0.43))
 	var bleed: Dictionary = mechanics.get("bleeding_slash", {})
 	if not bleed.is_empty() and not receipt.is_lethal:
 		const BLEED_INTERVAL := 30

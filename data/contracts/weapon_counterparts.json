@@ -96,6 +96,10 @@
 		"staff_petrification": {"longsword": null,"dual_blades": null,"bow": null},
 		"staff_cold_current": {"longsword": "longsword_guard_barrier","dual_blades": null,"bow": null},
 		"staff_ice_lance": {"longsword": null,"dual_blades": null,"bow": null},
-		"staff_hailstorm": {"longsword": null,"dual_blades": null,"bow": null}
+		"staff_hailstorm": {"longsword": null,"dual_blades": null,"bow": null},
+		"longsword_cleave_arc": {"dual_blades": "dual_blades_whirl_blades","bow": null,"staff": null},
+		"longsword_execution": {"dual_blades": null,"bow": null,"staff": null},
+		"dual_blades_whirl_blades": {"longsword": "longsword_cleave_arc","bow": null,"staff": null},
+		"dual_blades_overdrive": {"longsword": null,"bow": null,"staff": null}
 	}
 }

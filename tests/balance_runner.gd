@@ -68,8 +68,8 @@ const MODEL_FILES: Array[String] = [
 ## 已知模型近似：只标注、不改变生产玩法；完整证据见 reports/。
 const MODEL_LIMITATIONS: Array[Dictionary] = [
 	{
-		"id": "time_distortion_projectiles_only",
-		"note": "生产延异视阈只处理敌弹；模拟不建模敌弹减速，只保留可说明的法杖普通攻击，不额外记施放伤害或通用减速",
+		"id": "time_distortion_short_tap_proxy",
+		"note": "生产延异视阈只影响敌弹；DPS 代理按真实可执行短按输出（短按倍率/节奏），关闭基础长按加成，不模拟敌弹",
 	},
 	{
 		"id": "floor_2_3_boss_proxy",
@@ -764,7 +764,7 @@ static func _run_paired_matrix(data: SimData, carryover: WeaponCarryover, queue_
 		"boss_not_killed": boss_non_kill,
 		"completed": boss_killed,
 		"died_before_boss": maxi(0, reached_floor - boss_samples),
-		"interrupted": 0,
+		"interrupted": maxi(0, reached_floor - boss_killed),
 		"note": "第 3 层来自 fork-1 keep 实际分支；keep 已执行即使 swap 对照失败也保留；事务错误/无效不算死亡",
 	}
 
@@ -990,6 +990,10 @@ static func _run_arbitrage_matrix(data: SimData, carryover: WeaponCarryover, que
 					},
 					"endpoints": endpoints,
 					"invariant_failures": invariant_failures,
+					"transaction_errors": transaction_errors,
+					"deaths": not_reached_first + not_reached_second_aa \
+						+ not_reached_second_ab + not_reached_second_both,
+					"evidence_error": transaction_errors > 0,
 					"finding": computed and (
 						(ratio_vs_upper != null and float(ratio_vs_upper) > 1.0001)
 						or invariant_failures > 0
@@ -1183,6 +1187,15 @@ static func _advance_failure_classification(defeated: bool) -> String:
 
 static func _report_failure_classification(ok: bool) -> String:
 	return "ok" if ok else "transaction"
+
+
+## 延异视阈的 DPS 代理：复用真实短按分支，关闭基础长按加成；不模拟敌弹。
+static func _staff_uses_tap(mechs: Dictionary, snowball_ticks: int) -> bool:
+	if mechs.has("time_distortion"):
+		return true
+	return (mechs.has("ice_lance") or (
+		mechs.has("cold_current") and not mechs.has("sweeping_ray") and not mechs.has("super_beam")
+	)) and (snowball_ticks > 0 or not mechs.has("accelerando"))
 
 
 static func _simulate_single_floor(state, data: SimData, strategy: String, floor_idx: int) -> Dictionary:
@@ -1594,9 +1607,8 @@ static func _run_encounter(
 				uptime *= 0.90
 			uptime = clampf(uptime + (speed_mult - 1.0) * 0.08, 0.65, 0.96)
 
-			# 判断本周期策略：若持有冰之长枪/寒流且无长按独占形态，按点按流转；否则按长按优先级
-			var use_tap := (mechs.has("ice_lance") or (mechs.has("cold_current") and not mechs.has("sweeping_ray") and not mechs.has("super_beam"))) \
-				and (snowball_ticks > 0 or not mechs.has("accelerando"))
+			# 判断本周期策略：延异视阈强制走真实短按；其余按冰枪/寒流点按或长按优先级。
+			var use_tap := _staff_uses_tap(mechs, snowball_ticks)
 
 			if use_tap:
 				var interval_scale := float(mechs.get("-electrodynamics", {}).get("interval_scale", 1.0))
@@ -2286,6 +2298,17 @@ static func _evaluate_diagnostics(
 				"strategy": pair_res["strategy"], "attempts": int(pair_res.get("attempts", 0)),
 				"queue_size": queue_size,
 			})
+		var pair_transaction_errors := int(pair_res.get("transaction_errors",
+			pair_res.get("denominators", {}).get("transaction_errors", 0)))
+		if pair_transaction_errors > 0:
+			# 事务错误直接记证据错误；已完成的真实终点仍随 pair 输出。
+			evidence_failures.append({
+				"kind": "arbitrage_transaction_error", "pair": pair_res["pair"],
+				"strategy": pair_res["strategy"], "transaction_errors": pair_transaction_errors,
+				"valid_sets": int(pair_res.get("valid_sets", 0)),
+				"endpoints": pair_res.get("endpoints", {}),
+				"denominators": pair_res.get("denominators", {}),
+			})
 		if not bool(pair_res["denominators"].get("sum_matches_attempts", false)):
 			evidence_failures.append({
 				"kind": "arbitrage_denominator_mismatch", "pair": pair_res["pair"],
@@ -2486,9 +2509,10 @@ static func _write_reports(output_dir: String, report: Dictionary) -> bool:
 
 	var json_path := abs_dir.path_join("balance_report.json")
 	var md_path := abs_dir.path_join("balance_summary.md")
-	# 目标被目录占用时先拒绝：绝不破坏已有完整报告。
-	if DirAccess.dir_exists_absolute(md_path) or DirAccess.dir_exists_absolute(json_path):
-		push_error("balance_runner: 报告目标被目录占用（%s / %s）" % [md_path, json_path])
+	# 一次性写入：任一工件已存在（文件或目录）就拒绝，保留原工件；复跑请指定新目录。
+	if FileAccess.file_exists(md_path) or FileAccess.file_exists(json_path) \
+			or DirAccess.dir_exists_absolute(md_path) or DirAccess.dir_exists_absolute(json_path):
+		push_error("balance_runner: 报告目录已有工件，拒绝覆盖（%s）；请为本次复跑指定新目录" % abs_dir)
 		return false
 
 	var suffix := ".%d.%s" % [OS.get_process_id(), Crypto.new().generate_random_bytes(4).hex_encode()]
@@ -2500,38 +2524,14 @@ static func _write_reports(output_dir: String, report: Dictionary) -> bool:
 		_cleanup_report_files([tmp_md, tmp_json])
 		return false
 
-	# 先发布 Markdown，再把 JSON 作为完成标记；任一步失败都回滚到旧报告。
-	var md_backup := md_path + ".bak" + suffix
-	var json_backup := json_path + ".bak" + suffix
-	var had_md := FileAccess.file_exists(md_path)
-	var had_json := FileAccess.file_exists(json_path)
-	if had_md and DirAccess.rename_absolute(md_path, md_backup) != OK:
-		_cleanup_report_files([tmp_md, tmp_json])
-		return false
+	# 先发布 Markdown，最后发布 JSON 作为完成标记；任一步失败不留新 complete JSON。
 	if DirAccess.rename_absolute(tmp_md, md_path) != OK:
-		if had_md:
-			DirAccess.rename_absolute(md_backup, md_path)
-		_cleanup_report_files([tmp_md, tmp_json])
-		return false
-
-	if had_json and DirAccess.rename_absolute(json_path, json_backup) != OK:
-		DirAccess.remove_absolute(md_path)
-		if had_md:
-			DirAccess.rename_absolute(md_backup, md_path)
 		_cleanup_report_files([tmp_md, tmp_json])
 		return false
 	if DirAccess.rename_absolute(tmp_json, json_path) != OK:
-		DirAccess.remove_absolute(md_path)
-		if had_md:
-			DirAccess.rename_absolute(md_backup, md_path)
-		if had_json:
-			DirAccess.rename_absolute(json_backup, json_path)
 		_cleanup_report_files([tmp_md, tmp_json])
 		return false
-
-	var published := FileAccess.file_exists(md_path) and FileAccess.file_exists(json_path)
-	_cleanup_report_files([md_backup, json_backup, tmp_md, tmp_json])
-	if not published:
+	if not FileAccess.file_exists(md_path) or not FileAccess.file_exists(json_path):
 		push_error("balance_runner: 报告发布后校验失败（%s / %s）" % [md_path, json_path])
 		return false
 	return true

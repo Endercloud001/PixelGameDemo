@@ -130,14 +130,15 @@ func _valid_arbitrage(queue: int = QUEUE) -> Dictionary:
 			"weapon_a": "longsword", "weapon_b": "bow",
 			"queue_size": queue, "attempts": queue, "valid_sets": 300, "samples": 300,
 			"denominators": {
-				"not_reached_first_reselect": 100, "prefix_transaction_errors": 0,
-				"preview_invalid": 20, "commit_invalid": 30, "transaction_errors": 50,
+				"not_reached_first_reselect": 150, "prefix_transaction_errors": 0,
+				"preview_invalid": 0, "commit_invalid": 0, "transaction_errors": 0,
 				"not_reached_second_reselect_aa": 25,
 				"not_reached_second_reselect_ab": 25,
 				"not_reached_second_reselect_both": 0,
 				"valid_sets": 300,
 				"sum": queue, "sum_matches_attempts": true,
 			},
+			"deaths": 200, "transaction_errors": 0, "evidence_error": false,
 			"condition": "test",
 			"conditional": {
 				"computed": true, "mean_dps_aaa": 10.0, "mean_dps_abb": 10.0,
@@ -167,7 +168,9 @@ func test_small_run_is_diagnostic_and_keeps_denominators() -> void:
 	var report := BalanceRunner.run_simulation(SMALL_QUEUE, "", false, true)
 	assert_str(str(report["meta"]["tier"])).is_equal("quick")
 	assert_bool(bool(report["meta"]["no_formal_acceptance"])).is_true()
-	assert_bool(str(report["status"]) in ["DIAGNOSTIC_IN_BAND", "DIAGNOSTIC_OUT_OF_BAND"]).is_true()
+	assert_bool(str(report["status"]) in [
+		"DIAGNOSTIC_IN_BAND", "DIAGNOSTIC_OUT_OF_BAND", "EVIDENCE_ERROR",
+	]).is_true()
 	assert_dict(report).contains_keys([
 		"meta", "status", "evidence", "diagnostics", "cells", "arbitrage_pairs",
 		"boss_comparison", "production_regressions", "seed_plan", "model_limitations",
@@ -486,12 +489,29 @@ func test_markdown_directory_blocks_publication_and_preserves_old_json() -> void
 		assert_bool(file_name.contains(".tmp") or file_name.contains(".bak")).is_false()
 
 	assert_int(DirAccess.remove_absolute(md_dir)).is_equal(OK)
+	assert_int(DirAccess.remove_absolute(old_json)).is_equal(OK)
 	var published := BalanceRunner.run_simulation(1, root + "/", true, true)
 	assert_str(str(published["status"])).is_not_equal("EVIDENCE_ERROR")
-	assert_bool(FileAccess.file_exists(abs_root.path_join("balance_summary.md"))).is_true()
-	var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(old_json))
+	var md_path := abs_root.path_join("balance_summary.md")
+	var json_path := abs_root.path_join("balance_report.json")
+	assert_bool(FileAccess.file_exists(md_path)).is_true()
+	assert_bool(FileAccess.file_exists(json_path)).is_true()
+	var md_bytes := FileAccess.get_file_as_string(md_path)
+	var json_bytes := FileAccess.get_file_as_string(json_path)
+	var parsed: Variant = JSON.parse_string(json_bytes)
 	assert_bool(parsed is Dictionary).is_true()
 	assert_bool(bool(parsed["evidence"]["complete"])).is_true()
+
+	var rerun := BalanceRunner.run_simulation(1, root + "/", true, true)
+	assert_str(str(rerun["status"])).is_equal("EVIDENCE_ERROR")
+	var rerun_kinds: Array = rerun["evidence"]["failures"].map(
+		func(failure: Dictionary) -> String: return str(failure["kind"])
+	)
+	assert_array(rerun_kinds).contains(["report_write_failed"])
+	assert_str(FileAccess.get_file_as_string(md_path)).is_equal(md_bytes)
+	assert_str(FileAccess.get_file_as_string(json_path)).is_equal(json_bytes)
+	for file_name in DirAccess.get_files_at(abs_root):
+		assert_bool(file_name.contains(".tmp") or file_name.contains(".bak")).is_false()
 
 	for file_name in DirAccess.get_files_at(abs_root):
 		assert_int(DirAccess.remove_absolute(abs_root.path_join(file_name))).is_equal(OK)
@@ -547,3 +567,42 @@ func test_keep_actual_is_counted_when_comparison_fails() -> void:
 		func(failure: Dictionary) -> String: return str(failure["kind"])
 	)
 	assert_array(bad_kinds).contains(["keep_denominator_mismatch"])
+
+
+func test_arbitrage_transaction_error_is_evidence_error_and_not_a_zero_dps_sample() -> void:
+	var arbitrage := _valid_arbitrage()
+	var pair: Dictionary = arbitrage["pairs"][0]
+	pair["transaction_errors"] = 1
+	pair["denominators"]["prefix_transaction_errors"] = 1
+	pair["denominators"]["transaction_errors"] = 1
+	pair["denominators"]["not_reached_first_reselect"] = 149
+	pair["denominators"]["sum"] = QUEUE
+	pair["endpoints"]["aaa"]["completed"] = 7
+	pair["evidence_error"] = true
+	var result := _evaluate(_valid_paired(), arbitrage)
+	assert_str(str(result["status"])).is_equal("EVIDENCE_ERROR")
+	var kinds: Array = result["evidence"]["failures"].map(
+		func(failure: Dictionary) -> String: return str(failure["kind"])
+	)
+	assert_array(kinds).contains(["arbitrage_transaction_error"])
+	var matched: Array = result["evidence"]["failures"].filter(
+		func(failure: Dictionary) -> bool: return str(failure["kind"]) == "arbitrage_transaction_error"
+	)
+	assert_array(matched).has_size(1)
+	assert_int(int(matched[0]["endpoints"]["aaa"]["completed"])).is_equal(7)
+	# 事务失败组不进有效组，不会被当成 0 DPS 的可比较样本。
+	assert_int(int(pair["valid_sets"])).is_equal(300)
+	assert_bool(bool(pair["conditional"]["computed"])).is_true()
+
+
+func test_time_distortion_uses_real_short_tap_proxy() -> void:
+	assert_bool(BalanceRunner._staff_uses_tap(
+		{"time_distortion": {"charge_ticks": 20}, "accelerando": {}}, 0
+	)).is_true()
+	assert_bool(BalanceRunner._staff_uses_tap({"accelerando": {}}, 0)).is_false()
+	assert_bool(BalanceRunner._staff_uses_tap({"ice_lance": {}}, 0)).is_true()
+	var notes: Array = BalanceRunner.MODEL_LIMITATIONS.filter(
+		func(item: Dictionary) -> bool: return item["id"] == "time_distortion_short_tap_proxy"
+	)
+	assert_array(notes).has_size(1)
+	assert_str(str(notes[0]["note"])).contains("短按")

@@ -420,13 +420,31 @@ static func _start_slot_revision(previous: SaveStore.ReadResult) -> int:
 	return 0
 
 
-## 首层普通战斗按 `hash("seed:battle:floor:node")` 确定性生成 1–2 怪组合；
-## 精英/Boss 使用专属原型；第 2、3 层继续沿用阶段 1 单只占位敌人。
+## 首层普通战斗按 `hash("seed:battle:floor:node")` 确定性生成 1–2 怪组合，
+## 精英/Boss 使用专属原型，行为与参数保持阶段 2 基线 100% 不变。
+##
+## 第 2、3 层按 `EnemyWaveCatalog` 的三大家族目录生成：普通战 1–2 只覆盖
+## 追击与远程组合，精英战一只冲撞精英，配置随波次一并下发。第 2、3 层 Boss
+## 仍维持阶段 1 的单只追击虫占位，留待 T2a/T2b 替换。
 static func battle_wave_kinds(
+	seed_value: int, floor_index: int, node_index: int, node_type: String,
+	route_variant: String = "",
+) -> Array[String]:
+	if floor_index <= 0:
+		return _floor_one_wave_kinds(seed_value, floor_index, node_index, node_type)
+	if node_type == RouteGenerator.TYPE_BOSS:
+		return _kind_list([Enemy.KIND_CHASER])
+	var plan := EnemyWaveCatalog.wave_for(
+		seed_value, floor_index, node_index, node_type, route_variant
+	)
+	if plan.is_empty():
+		return _kind_list([Enemy.KIND_CHASER])
+	return _kind_list(plan["kinds"])
+
+
+static func _floor_one_wave_kinds(
 	seed_value: int, floor_index: int, node_index: int, node_type: String
 ) -> Array[String]:
-	if floor_index > 0:
-		return _kind_list([Enemy.KIND_CHASER])
 	match node_type:
 		RouteGenerator.TYPE_ELITE:
 			return _kind_list([Enemy.KIND_ELITE])
@@ -440,6 +458,26 @@ static func battle_wave_kinds(
 			return _kind_list([Enemy.KIND_CHASER, Enemy.KIND_PLANT])
 		_:
 			return _kind_list([Enemy.KIND_PLANT, Enemy.KIND_CHASER])
+
+
+## 与 `battle_wave_kinds()` 槽位对齐的实例配置；首层、Boss 与未知节点返回空数组。
+##
+## 第 2、3 层普通/精英战从这里拿到家族外观与参数，随 `configure_wave()` 一次
+## 下发给房间；同一次进战的 kinds / profiles 由同一份确定性计划推出。
+static func battle_wave_profiles(
+	seed_value: int, floor_index: int, node_index: int, node_type: String,
+	route_variant: String = "",
+) -> Array[Dictionary]:
+	var result: Array[Dictionary] = []
+	if floor_index <= 0:
+		return result
+	var plan := EnemyWaveCatalog.wave_for(
+		seed_value, floor_index, node_index, node_type, route_variant
+	)
+	for profile: Variant in plan.get("profiles", []):
+		if profile is Dictionary:
+			result.append(profile)
+	return result
 
 
 static func battle_contact_damage(floor_index: int, node_type: String) -> int:
@@ -1080,15 +1118,21 @@ func _enter_battle(node_type: String = RouteGenerator.TYPE_COMBAT) -> void:
 	_run_state.begin_battle()
 	var floor_index := _run_state.floor_index
 	var node_index := _run_state.node_index
+	# 进战按当前节点坐标读取既有 route.variant：二层决定主题与敌群家族。
+	var route_entry := RouteGenerator.node_at(_route, floor_index, node_index)
+	var route_variant := str(route_entry.get("variant", ""))
 	var kinds := battle_wave_kinds(
-		_run_state.seed_value, floor_index, node_index, node_type
+		_run_state.seed_value, floor_index, node_index, node_type, route_variant
+	)
+	var profiles := battle_wave_profiles(
+		_run_state.seed_value, floor_index, node_index, node_type, route_variant
 	)
 	_room = ROOM_SCENE.instantiate() as BattleRoom
 	_room.set_node_mode(true)
 	# 进战按当前节点坐标读取既有 route.variant，切换二层共享地形主题外观。
 	_room.configure_scene_theme(battle_theme_id(_route, floor_index, node_index))
-	# 入树前写入波次，房间 _ready 时一次出生整场敌人。
-	_room.configure_wave(kinds)
+	# 入树前写入波次与家族配置，房间 _ready 时一次出生整场敌人。
+	_room.configure_wave(kinds, [], profiles)
 	_room_slot.add_child(_room)
 	_room.parameters.edit(
 		"enemy.max_health", int(ENEMY_MAX_HEALTH_BY_TYPE.get(node_type, 30))

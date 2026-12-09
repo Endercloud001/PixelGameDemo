@@ -120,6 +120,10 @@ START_WEAPON = "longsword"
 BOSS_SWAP_WEAPONS = ("bow", "staff")
 # Retain the seed-1 longsword route's established approach distance.
 WEAPON_ATTACK_RANGES = {"longsword": 48, "bow": 84, "staff": 84}
+# 跳躲冲锋精英：水平距离进入该像素带，或按当前速度预计撞击时间进入该秒数
+# 窗口时起跳；与跳躲敌弹共用 fight() 的同一个跳跃入口。
+CHARGE_JUMP_NEAR_PIXELS = 72.0
+CHARGE_JUMP_REACTION_SECONDS = 0.38
 FORCE_STOP_STEPS = ("non_combat_checkpoint", "battle_rollback")
 FORCE_STOP_ROUTE_INDEX = 1
 
@@ -1436,6 +1440,29 @@ def read_battle_log(process: subprocess.Popen, messages: queue.Queue, evidence: 
                 messages.put(line.strip())
 
 
+def should_jump_for_charge(player_x: float, foes) -> bool:
+    """纯函数：是否已有冲锋精英进入必须起跳躲避的窗口。
+
+    `foes` 为 `RUN_BATTLE_STATE` 的 `[x, velocity_x, charging]` 列表。仅当敌人
+    处于冲锋状态、速度方向朝向玩家，且水平距离 `<= 72 px`（贴身）或按当前
+    速度预计 `< 0.38 s` 撞上玩家（反应窗口）时为真；普通追击、背向冲锋与
+    过远目标都不会触发。第 2、3 层精英冲撞与首层冲锋同源，因此跳躲也复用
+    玩家真实玩法里的跳跃。
+    """
+    for foe in foes or ():
+        if len(foe) < 3 or not foe[2]:
+            continue
+        enemy_x, velocity = float(foe[0]), float(foe[1])
+        gap = player_x - enemy_x
+        if velocity * gap <= 0:
+            continue
+        if abs(gap) <= CHARGE_JUMP_NEAR_PIXELS:
+            return True
+        if abs(velocity) > 0 and abs(gap) / abs(velocity) < CHARGE_JUMP_REACTION_SECONDS:
+            return True
+    return False
+
+
 def fight(
     adb: AdbClient, mapping: ViewportMapping, timeout: float,
     keyboard: BattleInput | None, messages: queue.Queue, floor: int, node: int, weapon_id: str,
@@ -1480,11 +1507,16 @@ def fight(
                     attack_at = now
                     attacks += 1
             if state["grounded"] and now - jump_at > 0.45:
-                for x, y, vx in state["shots"]:
-                    closing = vx - (direction * 80 if direction else state["vx"])
-                    if closing and abs(y - state["y"]) < 22 and 0 < (player_x - x) / closing < 0.26:
-                        jump_at = now
-                        break
+                if weapon_id in BOSS_SWAP_WEAPONS and should_jump_for_charge(player_x, state["foes"]):
+                    # 第 2/3 层远程站桩武器遇到冲锋精英进入反应窗口时起跳躲避；
+                    # 首层近战长剑保留原有贴脸压制节奏，避免对 Boss 反复空挥耗死。
+                    jump_at = now
+                else:
+                    for x, y, vx in state["shots"]:
+                        closing = vx - (direction * 80 if direction else state["vx"])
+                        if closing and abs(y - state["y"]) < 22 and 0 < (player_x - x) / closing < 0.26:
+                            jump_at = now
+                            break
             if keyboard:
                 keyboard.update(direction, now - jump_at < 0.18, now - attack_at < hold_time)
             else:

@@ -404,3 +404,44 @@ func test_touch_state_follows_the_current_player_input_source() -> void:
 	assert_bool(restored.attack_pressed).is_true()
 	_touch(1, jump, true)
 	assert_bool(replacement.poll(3).jump_pressed).is_true()
+
+
+func test_aim_mode_is_available_without_a_touch_and_persists() -> void:
+	assert_bool(_settings.visible).is_true()
+	assert_str(_room.get_player().aim_mode).is_equal("cone_60")
+	_tap_button("Open")
+	_tap_button("Menu/Aim")
+	_tap_button("Menu/Done")
+	assert_str(_room.get_player().aim_mode).is_equal("omni")
+
+	var saved := ConfigFile.new()
+	assert_int(saved.load(_preferences_path)).is_equal(OK)
+	assert_str(saved.get_value("controls", "aim_mode")).is_equal("omni")
+	_settings.load_preferences(_preferences_path + ".missing")
+	assert_str(_room.get_player().aim_mode).is_equal("cone_60")
+	_settings.load_preferences(_preferences_path)
+	assert_str(_room.get_player().aim_mode).is_equal("omni")
+
+	saved.set_value("controls", "aim_mode", "unsupported")
+	assert_int(saved.save(_preferences_path)).is_equal(OK)
+	_settings.load_preferences(_preferences_path)
+	assert_str(_room.get_player().aim_mode).is_equal("cone_60")
+
+
+func test_attack_has_distinct_tap_release_and_touch_cancel_edges() -> void:
+	var attack := _controls.layout.attack_button.get_center()
+	_touch(0, attack, true)
+	_touch(0, attack, false)
+	var tap := _poll()
+	assert_bool(tap.attack_pressed).is_true()
+	assert_bool(tap.attack_held).is_false()
+	assert_bool(tap.attack_released).is_true()
+	assert_bool(tap.attack_canceled).is_false()
+
+	_touch(0, attack, true)
+	assert_bool(_poll().attack_held).is_true()
+	_touch(0, attack, false, true)
+	var interrupted := _poll()
+	assert_bool(interrupted.attack_held).is_false()
+	assert_bool(interrupted.attack_released).is_false()
+	assert_bool(interrupted.attack_canceled).is_true()

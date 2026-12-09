@@ -67,6 +67,7 @@ var _enemy_pool: ObjectPool
 var _projectile_pool: ObjectPool
 ## 当前在场敌人；胜利条件以整个数组清空为准。
 var _active_enemies: Array[Enemy] = []
+var _next_spawn_serial := 0
 ## 节点模式波次配置；run controller 在入树前写入，_ready 再按配置出生。
 var _wave_kinds: Array[String] = []
 var _wave_spawn_x: Array[float] = []
@@ -139,7 +140,10 @@ func _physics_process(delta: float) -> void:
 
 
 func _on_enemy_hit_for_hit_stop(_damage: int, _direction: int, lethal: bool) -> void:
-	request_hit_stop(HitStopTable.Level.HEAVY if lethal else HitStopTable.Level.MEDIUM)
+	if _player.get_weapon_id() == WeaponActions.DUAL_BLADES:
+		request_hit_stop(HitStopTable.Level.LIGHT)
+	else:
+		request_hit_stop(HitStopTable.Level.HEAVY if lethal else HitStopTable.Level.MEDIUM)
 
 
 func _on_contact_for_hit_stop(_damage: int) -> void:
@@ -330,6 +334,8 @@ func _acquire_enemy(kind: String, spawn_x: float) -> Enemy:
 	var enemy := _enemy_pool.acquire() as Enemy
 	if enemy == null:
 		return null
+	_next_spawn_serial += 1
+	enemy.spawn_serial = _next_spawn_serial
 	_active_enemies.append(enemy)
 	if enemy.get_parent() == _idle_enemies:
 		_idle_enemies.remove_child(enemy)
@@ -470,6 +476,7 @@ func get_pool_stats() -> Dictionary:
 	var result: Dictionary = $HitFeedback.pool_stats()
 	result["enemy"] = _enemy_pool.stats()
 	result["enemy_projectile"] = _projectile_pool.stats()
+	result["player_projectile"] = _combat.get_player_projectile_stats()
 	return result
 
 
@@ -478,3 +485,4 @@ func clear_pools() -> void:
 	$HitFeedback.clear_active()
 	_clear_active_enemies()
 	_projectile_pool.clear_active()
+	_combat.clear_player_projectiles()

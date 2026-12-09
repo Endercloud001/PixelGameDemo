@@ -194,13 +194,17 @@ var _parameters_bound := false
 	get: return parameters.read("player.last_stand_invulnerability_ticks")
 	set(value): _edit_parameter("player.last_stand_invulnerability_ticks", value)
 
+@export_enum("longsword", "dual_blades", "bow", "staff") var starting_weapon := WeaponActions.LONGSWORD
+
 var facing: int = 1
+var aim_mode := TouchSettings.CONE_60
+var _ranged_input := ActionState.new()
 
 var _input_source: InputSource
 var _coyote: CoyoteTimer
 var _input_buffer: InputBuffer
 var _slash: LongswordSlash
-var _queued_slash: bool = false
+var weapon_actions: WeaponActions
 var _tick: int = 0
 var _jumps_used: int = 0
 var _jumping: bool = false
@@ -269,7 +273,8 @@ func _ready() -> void:
 		attack_box
 	)
 	_slash.turn_window_ticks = attack_turn_ticks
-	_queued_slash = false
+	weapon_actions = WeaponActions.new(_slash)
+	weapon_actions.equip(starting_weapon)
 	_apply_effective_values_to_slash()
 	_crit_rng.seed = 0
 	_health = get_max_health()
@@ -287,6 +292,7 @@ func _apply_economy_defaults() -> void:
 func set_input_source(source: InputSource) -> void:
 	if source == _input_source:
 		return
+	cancel_attack_input()
 	_input_source = source
 	input_source_changed.emit(source)
 
@@ -310,8 +316,8 @@ func reset_for_room(spawn_position: Vector2) -> void:
 	_floor_contact_valid = false
 	_coyote.reset()
 	_input_buffer.clear_all()
-	_slash.reset()
-	_queued_slash = false
+	weapon_actions.reset()
+	cancel_attack_input()
 	_invulnerable_ticks = 0
 	_hitstun_ticks = 0
 	_knockback_velocity_x = 0.0
@@ -390,24 +396,60 @@ func set_health(value: int) -> void:
 	if clamped == _health:
 		return
 	_health = clamped
+	if _health == 0:
+		_cancel_attack_on_death()
 	health_changed.emit(_health, get_max_health())
 
 
+func equip_weapon(id: String) -> bool:
+	if not weapon_actions.equip(id):
+		return false
+	cancel_attack_input()
+	_update_slash_visual()
+	return true
+
+
+func cancel_attack_input() -> void:
+	_ranged_input = ActionState.new()
+	if _input_source is DeviceInputSource:
+		(_input_source as DeviceInputSource).cancel_attack()
+	if weapon_actions != null:
+		weapon_actions.cancel_input()
+		_input_buffer.clear(InputBuffer.ATTACK)
+
+
+func _cancel_attack_on_death() -> void:
+	if weapon_actions != null:
+		weapon_actions.reset()
+		cancel_attack_input()
+		_update_slash_visual()
+
+
+func consume_ranged_input() -> ActionState:
+	var input := _ranged_input
+	_ranged_input = ActionState.new()
+	return input
+
+
+func get_weapon_id() -> String:
+	return weapon_actions.weapon_id
+
+
 func get_slash_phase() -> int:
-	return _slash.phase()
+	return weapon_actions.melee().phase()
 
 
 func get_slash_phase_frame() -> int:
-	return _slash.phase_frame()
+	return weapon_actions.melee().phase_frame()
 
 
 func is_slashing() -> bool:
-	return not _slash.is_idle()
+	return not weapon_actions.melee().is_idle()
 
 
 ## 有效帧内为真；有效帧外没有攻击框。
 func has_attack_box() -> bool:
-	return _slash.has_attack_box()
+	return weapon_actions.melee().has_attack_box()
 
 
 ## 渲染与判定共用的整像素视觉锚点。物理位置保持原样，不在这里量化。
@@ -427,15 +469,15 @@ func get_hurt_box() -> Rect2:
 
 ## 未偏移、朝右的攻击基准框（32×24），供对照与测试保留。
 func get_attack_base_box() -> Rect2:
-	return _slash.base_attack_box()
+	return weapon_actions.melee().base_attack_box()
 
 
 ## 实际攻击框（世界整数像素）：32×24 基准框每边扩张 attackbox_outset_pixels。
 ## 只在有效帧存在，其余时刻返回空矩形。
 func get_attack_box() -> Rect2:
-	if not _slash.has_attack_box():
+	if not weapon_actions.melee().has_attack_box():
 		return Rect2()
-	return _resolve_hit_box(_slash.base_attack_box(), _slash.facing(), attackbox_outset_pixels)
+	return _resolve_hit_box(weapon_actions.melee().base_attack_box(), weapon_actions.melee().facing(), attackbox_outset_pixels)
 
 
 func _resolve_hit_box(base_box: Rect2, direction: int, per_side_offset: int) -> Rect2:
@@ -449,6 +491,11 @@ func _resolve_hit_box(base_box: Rect2, direction: int, per_side_offset: int) -> 
 
 ## 本次攻击伤害：印记缓存值，可再叠加「背水增伤」与下场攻击补给物加成。
 func get_attack_damage() -> int:
+	var damage := _build_attack_damage()
+	return maxi(1, roundi(float(damage) * 0.5)) if get_weapon_id() == WeaponActions.DUAL_BLADES else damage
+
+
+func _build_attack_damage() -> int:
 	var bonus := _supplement_attack_bonus
 	if _is_desperate_power_active():
 		bonus += DESPERATE_POWER_DAMAGE_BONUS
@@ -611,6 +658,7 @@ func take_damage(amount: int, source_position: Vector2) -> bool:
 		last_stand_charges_changed.emit(_last_stand_charges)
 		last_stand_triggered.emit()
 	elif _health == 0:
+		_cancel_attack_on_death()
 		health_depleted.emit()
 	return true
 
@@ -631,15 +679,25 @@ func _knockback_direction(source_position: Vector2) -> float:
 
 ## 登记本次挥砍已结算的目标；同一目标重复登记返回 false。
 func register_attack_target(target: Variant) -> bool:
-	return _slash.register_resolved_target(target)
+	return weapon_actions.melee().register_resolved_target(target)
 
 
 func forget_attack_target(target: Variant) -> void:
-	_slash.forget_resolved_target(target)
+	weapon_actions.melee().forget_resolved_target(target)
 
 
 func is_attack_target_resolved(target: Variant) -> bool:
-	return _slash.is_target_resolved(target)
+	return weapon_actions.melee().is_target_resolved(target)
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if _input_source is DeviceInputSource:
+		(_input_source as DeviceInputSource).capture_unhandled(event)
+
+
+func _notification(what: int) -> void:
+	if what in [NOTIFICATION_WM_WINDOW_FOCUS_OUT, NOTIFICATION_APPLICATION_FOCUS_OUT, NOTIFICATION_APPLICATION_PAUSED]:
+		cancel_attack_input()
 
 
 func _physics_process(delta: float) -> void:
@@ -653,20 +711,30 @@ func _physics_process(delta: float) -> void:
 	_input_buffer.advance(tick)
 	if actions.jump_pressed:
 		_input_buffer.record(InputBuffer.JUMP, tick)
-	if actions.attack_pressed:
-		_input_buffer.record(InputBuffer.ATTACK, tick)
+	if actions.attack_canceled:
+		weapon_actions.cancel_input()
+		_input_buffer.clear(InputBuffer.ATTACK)
+		_ranged_input = ActionState.new()
+	if _health > 0:
+		if get_weapon_id() in [WeaponActions.BOW, WeaponActions.STAFF]:
+			_ranged_input.attack_pressed = _ranged_input.attack_pressed or actions.attack_pressed
+			_ranged_input.attack_released = _ranged_input.attack_released or actions.attack_released
+			_ranged_input.attack_held = actions.attack_held
+		elif actions.attack_pressed:
+			_input_buffer.record(InputBuffer.ATTACK, tick)
 
 	if _combat_simulation != null and _combat_simulation.is_combat_tick_frozen():
 		return
 
 	_update_invulnerability_visual()
-	_update_slash(tick)
+	weapon_actions.advance_melee(_input_buffer, tick, facing, _hitstun_ticks <= 0)
 	if _hitstun_ticks > 0:
 		_update_hitstun(delta)
 	else:
 		_update_facing(actions.move_axis)
 		_update_horizontal(actions.move_axis, delta)
 		_update_vertical(actions, delta, tick)
+	weapon_actions.finish_movement(_jump_started_this_tick, facing)
 	move_and_slide()
 	_floor_contact_valid = true
 	_update_grounded_state(tick)
@@ -677,38 +745,6 @@ func _physics_process(delta: float) -> void:
 		_hitstun_ticks -= 1
 	if _jumping:
 		_jump_elapsed_ticks += 1
-
-
-## 挥砍推进与攻击输入的消费点。攻击动作只从 InputBuffer.ATTACK 消费。
-##
-## 待机时消费一次按下立即出剑；后摇任一帧把未消费的按下取到手中，最多预约一剑，
-## 后摇结束后的首帧开始下一剑。预存窗口（6 tick）短于后摇（8 帧），因此
-## 早后摇的按下不能等到后摇结束才取，否则会被窗口丢掉。
-func _update_slash(tick: int) -> void:
-	# 硬直期间只推进已经挥出的剑，不接受新的攻击输入；按下仍留在预存里。
-	if _hitstun_ticks > 0:
-		if not _slash.is_idle():
-			_slash.advance()
-		return
-
-	if not _slash.is_idle():
-		_slash.advance()
-
-	if _slash.is_idle():
-		if _queued_slash:
-			_queued_slash = false
-			_start_slash()
-		elif _input_buffer.consume(InputBuffer.ATTACK, tick):
-			_start_slash()
-		return
-
-	if _slash.is_recovering():
-		if _input_buffer.consume(InputBuffer.ATTACK, tick):
-			_queued_slash = true
-
-
-func _start_slash() -> void:
-	_slash.start(facing)
 
 
 ## 无敌按真实物理 tick 计时，闪烁画面随战斗模拟暂停。
@@ -739,12 +775,12 @@ func _update_visual_anchor() -> void:
 
 
 func _update_slash_visual() -> void:
-	var active := _slash.has_attack_box()
+	var active := weapon_actions.melee().has_attack_box()
 	_slash_visual.visible = active
 	if active:
 		# 攻击范围印记会缩放有效攻击框，占位挥砍色块同步跟随，判定与画面一致。
-		_slash_visual.position = _effective_attack_box.position
-		_slash_visual.size = _effective_attack_box.size
+		_slash_visual.position = get_attack_base_box().position
+		_slash_visual.size = get_attack_base_box().size
 
 
 func _update_facing(axis: float) -> void:
@@ -752,19 +788,19 @@ func _update_facing(axis: float) -> void:
 		return
 	var new_facing := 1 if axis > 0.0 else -1
 	# 挥砍中只有前摇前 2 帧能改朝向，其余阶段方向键不生效。
-	if not _slash.is_idle() and not _slash.turn(new_facing):
+	if not weapon_actions.melee().is_idle() and not weapon_actions.melee().turn(new_facing):
 		return
 	facing = new_facing
 	_visual.scale.x = facing
 
 
 func _update_horizontal(axis: float, delta: float) -> void:
-	var speed_cap := _effective_max_speed if _slash.is_idle() else _effective_attack_move_speed
+	var speed_cap := _effective_max_speed if weapon_actions.melee().is_idle() else _effective_attack_move_speed
 	var grounded := is_grounded()
 	var accel := acceleration if grounded else air_acceleration
 	var decel := deceleration if grounded else air_deceleration
 	# 挥砍期间把已有速度也直接压到上限：进攻首帧不能保留地面最高速度。
-	if not _slash.is_idle():
+	if not weapon_actions.melee().is_idle():
 		velocity.x = clampf(velocity.x, -speed_cap, speed_cap)
 	if axis != 0.0:
 		velocity.x = move_toward(velocity.x, axis * speed_cap, accel * delta)

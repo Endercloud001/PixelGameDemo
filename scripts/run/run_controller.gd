@@ -1143,6 +1143,8 @@ func _on_return_title_input(event: InputEvent) -> void:
 ## 停住房间推进，菜单期间的按键与触点不会进入玩家输入。
 func _freeze_room() -> void:
 	_clear_room_input()
+	var controls := _room.get_node("TouchControls") as TouchControls
+	controls.set_gameplay_enabled(false)
 	_room.process_mode = Node.PROCESS_MODE_DISABLED
 
 
@@ -1158,12 +1160,11 @@ func _discard_room() -> void:
 func _clear_room_input() -> void:
 	if _room == null:
 		return
-	var source := _room.get_player().get_input_source() as DeviceInputSource
-	if source == null:
-		return
-	source.clear_touch_state()
-	# 点菜单的鼠标左键可能仍按着，松开前不算作攻击。
-	source.mouse_attack_requires_release = Input.is_action_pressed("attack_mouse")
+	var player := _room.get_player()
+	player.cancel_attack_input()
+	var source := player.get_input_source() as DeviceInputSource
+	if source != null:
+		source.clear_touch_state()
 
 
 static func _is_button_activate(event: InputEvent) -> bool:

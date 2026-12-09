@@ -580,6 +580,12 @@ func _advance_melee() -> void:
 
 func _start_melee_active(actions: WeaponActionsScript, mechanics: Dictionary) -> void:
 	_melee_base_damage = _player.get_attack_damage()
+	# 超频自损先于同帧横扫与主判定结算；自损致死时整次出手短路，避免死后仍结算伤害。
+	var overdrive: Dictionary = mechanics.get("overdrive", {})
+	if not overdrive.is_empty() and mechanics.has("-overdrive"):
+		_player.spend_health(int(mechanics["-overdrive"].get("self_damage", 0)))
+		if _player.get_health() <= 0:
+			return
 	var origin := _player.get_visual_anchor()
 	var facing := actions.melee().facing()
 	var barrier := int(mechanics.get("guard_barrier", {}).get("barrier_hp", 0))
@@ -602,9 +608,6 @@ func _start_melee_active(actions: WeaponActionsScript, mechanics: Dictionary) ->
 	var sweep: Dictionary = mechanics.get("cleave_arc", mechanics.get("whirl_blades", {}))
 	if not sweep.is_empty():
 		_sweep_melee(actions, sweep)
-	var overdrive: Dictionary = mechanics.get("overdrive", {})
-	if not overdrive.is_empty() and mechanics.has("-overdrive"):
-		_player.spend_health(int(mechanics["-overdrive"].get("self_damage", 0)))
 
 
 ## 回旋斩/旋刃：一次挥砍的开帧额外扫到攻击框之外、半径以内的敌人。
@@ -625,8 +628,12 @@ func _sweep_melee(actions: WeaponActionsScript, params: Dictionary) -> void:
 		var point: Vector2 = enemy.get_visual_anchor()
 		if origin.distance_squared_to(point) > radius * radius:
 			continue
+		if not _solid_wall_hit(origin, point).is_empty():
+			continue
 		_apply_damage(enemy, actions.melee_attack_id, maxi(1, roundi(float(base_damage) * scale)),
 			origin, base_damage, "primary", 0.0, false)
+		# 登记横扫目标：同一挥砍内即使随后移入攻击框也不再被主判定重复命中。
+		_player.register_attack_target(enemy)
 		_trace(origin, point, Color(0.72, 0.92, 1.0), 1.0)
 
 
@@ -646,10 +653,11 @@ func _settle_player_attack(enemy: Enemy, actions: WeaponActionsScript, mechanics
 	var execution: Dictionary = mechanics.get("execution", {})
 	if not execution.is_empty():
 		var health_ratio := float(enemy.get_health()) / float(maxi(1, enemy.get_max_health()))
-		var execute_key := "healthy_damage_scale"
 		if health_ratio <= float(execution.get("execute_threshold_ratio", 0.0)):
-			execute_key = "execute_damage_scale"
-		scale *= float(execution.get(execute_key, 1.0))
+			scale *= float(execution.get("execute_damage_scale", 1.0))
+		else:
+			# 健康目标降伤挂在负向印记上；商店净化后 -execution 消失，主判定恢复全额。
+			scale *= float(mechanics.get("-execution", {}).get("healthy_damage_scale", 1.0))
 	var rear := (origin.x - enemy.get_visual_anchor().x) * enemy.get_facing() < 0.0
 	var crit_bonus := float(mechanics.get("backstab", {}).get("crit_ratio", 0.0)) if rear else 0.0
 	if not rear:

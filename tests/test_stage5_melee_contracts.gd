@@ -129,6 +129,18 @@ func _melee_pair(behind_x := 170) -> Array:
 	return enemies
 
 
+## 在指定位置放一道 2×100 的实墙，供横扫射线阻挡回归使用。
+func _thin_wall(at: Vector2) -> void:
+	var wall := StaticBody2D.new()
+	wall.position = at
+	var collision := CollisionShape2D.new()
+	var rectangle := RectangleShape2D.new()
+	rectangle.size = Vector2(2, 100)
+	collision.shape = rectangle
+	wall.add_child(collision)
+	_room.add_child(wall)
+
+
 # --- 数据与路线 -------------------------------------------------------------
 
 
@@ -213,6 +225,35 @@ func test_cleave_arc_sweeps_enemies_outside_the_attack_box(enhanced: bool, sweep
 	assert_int(enemies[1].get_health()).is_equal(30 - sweep_damage)
 
 
+## 横扫命中后必须登记目标：同一挥砍中敌人跨帧移入攻击框也不能被主判定二次结算。
+func test_sweep_registers_the_target_so_one_slash_cannot_hit_it_twice() -> void:
+	var enemies := _melee_pair()
+	_player.apply_run_marks(_contract_marks("longsword_cleave_arc"))
+	var hits := _receipts()
+	_source.set_frames(_hold(20))
+	var elapsed := 0
+	while hits.is_empty() and elapsed < 10:
+		await _advance(1)
+		elapsed += 1
+	assert_array(_raw_damage(hits)).is_equal([6, 8])
+	enemies[1].position.x = 225
+	await _advance(10)
+	assert_array(_raw_damage(hits)).is_equal([6, 8])
+	assert_int(enemies[1].get_health()).is_equal(24)
+
+
+## 横扫射线必须被实墙阻挡，不能隔墙命中。
+func test_sweep_is_blocked_by_a_solid_wall() -> void:
+	var enemies := _melee_pair()
+	_thin_wall(Vector2(185, 150))
+	_player.apply_run_marks(_contract_marks("longsword_cleave_arc"))
+	var hits := _receipts()
+	_source.set_frames(_hold(12))
+	await _advance(12)
+	assert_array(_raw_damage(hits)).is_equal([8])
+	assert_int(enemies[1].get_health()).is_equal(30)
+
+
 func test_execution_amplifies_low_health_targets(enhanced: bool, damage: int,
 		test_parameters := [[false, 22], [true, 26]]) -> void:
 	_enemy.position = Vector2(225, 150)
@@ -234,6 +275,23 @@ func test_execution_penalizes_healthy_targets() -> void:
 	await _advance(10)
 	assert_array(_raw_damage(hits)).is_equal([7])
 	assert_int(_enemy.get_health()).is_equal(23)
+
+
+## 商店净化去掉 -execution 后，健康目标不再吃 0.7 降伤，主判定恢复全额。
+func test_purified_execution_restores_full_damage_on_healthy_targets() -> void:
+	var state := RunState.new(5)
+	var shop := _advance_with_contracts(state, RouteGenerator.TYPE_SHOP, ["longsword_execution"])
+	assert_bool(state.advance_to(0, shop)).is_true()
+	assert_bool(state.begin_node_option()).is_true()
+	assert_bool(state.commit_shop_purify()).is_true()
+	assert_array(state.negative_marks).is_empty()
+	_player.apply_run_marks(state.all_marks())
+	_enemy.position = Vector2(225, 150)
+	var hits := _receipts()
+	_source.set_frames(_hold(10))
+	await _advance(10)
+	assert_array(_raw_damage(hits)).is_equal([10])
+	assert_int(_enemy.get_health()).is_equal(20)
 
 
 func test_whirl_blades_sweeps_on_both_slashes_while_shrinking_the_main_hit(
@@ -281,6 +339,28 @@ func test_overdrive_lifesteal_ignores_overkill_and_still_pays_self_damage() -> v
 	assert_int(hits[0]["actual_hp_loss"]).is_equal(2)
 	# 第一斩自损 1 后按实际 2 点损失回血 1；第二斩无目标但仍自损 1。
 	assert_int(_player.get_health()).is_equal(9)
+
+
+## 超频自损先于同帧横扫/主判定：1 HP 时先吃锁血保护；无锁血次数则整次出手短路。
+func test_overdrive_self_damage_respects_last_stand_and_skips_lethal_followups(
+		charges: int, expected_health: int, expected_hits: int,
+		test_parameters := [[1, 4, 2], [0, 0, 0]]) -> void:
+	# 节点模式避免训练房自动复位把阵亡后的生命重置回满值。
+	_room.set_node_mode(true)
+	_room.configure_wave([Enemy.KIND_CHASER], [225])
+	_enemy = _room.get_enemy()
+	_enemy.set_physics_process(false)
+	_enemy.position.y = 150
+	_equip("dual_blades")
+	_player.apply_run_marks(_contract_marks("dual_blades_overdrive"))
+	_player.set_health(1)
+	_player.set_last_stand_charges(charges)
+	var hits := _receipts()
+	_source.set_frames(_hold(30))
+	await _advance(30)
+	assert_int(_player.get_health()).is_equal(expected_health)
+	assert_int(_player.get_last_stand_charges()).is_zero()
+	assert_int(hits.size()).is_equal(expected_hits)
 
 
 func test_stacked_melee_mechanics_stop_at_the_three_times_budget() -> void:
@@ -383,10 +463,25 @@ func test_weapon_swap_turns_a_signature_epic_into_surplus_points_in_one_screen()
 	assert_array(preview["candidates"]).has_size(6)
 	assert_array(preview["converted"]).is_empty()
 	assert_array(preview["positive_marks"]).is_empty()
-	assert_bool(state.commit_weapon_reselect("dual_blades")).is_true()
+	var chosen := ""
+	var price := 0
+	for candidate: Dictionary in preview["candidates"]:
+		if int(candidate["price"]) <= int(preview["points_left"]):
+			chosen = str(candidate["contract"]["id"])
+			price = int(candidate["price"])
+			break
+	assert_bool(chosen.is_empty()).is_false()
+	if chosen.is_empty():
+		return
+	var currency_before := state.currency
+	assert_bool(state.commit_weapon_reselect("dual_blades", [chosen])).is_true()
 	assert_str(state.weapon_id).is_equal("dual_blades")
-	assert_array(state.positive_marks).is_empty()
-	assert_array(state.negative_marks).is_empty()
+	# 折算点数在同一屏内消费，不流入局内货币；未花零头作废而不是退款。
+	assert_int(state.currency).is_equal(currency_before)
+	assert_int(price).is_less_equal(int(preview["points"]))
+	assert_array(state.positive_marks).has_size(1)
+	assert_str(state.positive_marks[0]["source_contract_id"]).is_equal(chosen)
+	assert_int(int(state.positive_marks[0]["claim_id"])).is_greater(0)
 
 
 func test_enhanced_signature_surplus_uses_the_stage4_rate_and_cap() -> void:

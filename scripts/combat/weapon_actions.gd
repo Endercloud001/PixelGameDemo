@@ -26,24 +26,32 @@ var bow_charge_ticks := 58
 var bow_perfect_start := 0.72
 var bow_perfect_end := 0.88
 var bow_overload_ticks := 30
+var bow_light_interval_ticks := 5
 var staff_hold_ticks := 12
 var staff_repeat_ticks := 12
 
 var bow_phase := BowPhase.IDLE
-var bow_charge := 0
+var bow_charge := 0.0
 var entered_perfect := false
 var _bow_cued := false
+var _bow_light_cooldown := 0
 var _staff_started := false
 var _staff_elapsed := 0
 var _staff_next_shot := 0
 
 var weapon_id := LONGSWORD
 var melee_attack_id := 0
+var melee_mechanics: Dictionary = {}
+var melee_landed := false
+var is_second_slash := false
+var _mechanics: Dictionary = {}
 
 var _longsword: LongswordSlash
 var _blades := LongswordSlash.new(2, 3, 6, 5, Rect2(6, -10, 25, 20))
 var _queued_slash := false
 var _second_slash_pending := false
+var _first_slash_landed := false
+var _next_combo_haste := 0.0
 var _next_attack_id := 0
 
 
@@ -63,7 +71,38 @@ func reset() -> void:
 	_longsword.reset()
 	_blades.reset()
 	melee_attack_id = 0
+	melee_mechanics = {}
+	melee_landed = false
+	is_second_slash = false
+	_first_slash_landed = false
+	_next_combo_haste = 0.0
+	_bow_light_cooldown = 0
 	cancel_input()
+
+
+func configure_mechanics(marks: Array) -> void:
+	_mechanics = RunBuild.mechanic_parameters(marks, weapon_id)
+
+
+func mechanic(id: String) -> Dictionary:
+	return _mechanics.get(id, {})
+
+
+func penalty(id: String, key: String, fallback: float) -> float:
+	return float(mechanic("-" + id).get(key, fallback))
+
+
+func allows_bow_charge() -> bool:
+	return mechanic("-rapid_shot").is_empty()
+
+
+func move_scale(held: bool, pressed: bool) -> float:
+	if weapon_id != BOW:
+		return 1.0
+	var scale := penalty("bloom_shot", "move_scale", 1.0)
+	if held and allows_bow_charge() and (bow_phase == BowPhase.CHARGING or pressed):
+		scale *= penalty("heavy_shot", "held_move_scale", 1.0)
+	return scale
 
 
 func cancel_input() -> void:
@@ -86,6 +125,8 @@ func advance_melee(buffer: InputBuffer, tick: int, facing: int, can_start: bool)
 		_advance_longsword(buffer, tick, facing, can_start)
 	elif weapon_id == DUAL_BLADES:
 		_blades.advance()
+		if _blades.is_recovering() and _blades.phase_frame() == 1:
+			_finish_slash_hits()
 		if _blades.is_idle() and not _second_slash_pending and can_start:
 			if buffer.consume(InputBuffer.ATTACK, tick):
 				_start_melee(_blades, facing)
@@ -102,7 +143,7 @@ func finish_movement(jumped: bool, facing: int, can_start: bool) -> void:
 		_second_slash_pending = false
 	elif can_start and _blades.is_idle():
 		_second_slash_pending = false
-		_start_melee(_blades, facing)
+		_start_melee(_blades, facing, true)
 
 
 func _advance_longsword(buffer: InputBuffer, tick: int, facing: int, can_start: bool) -> void:
@@ -117,9 +158,31 @@ func _advance_longsword(buffer: InputBuffer, tick: int, facing: int, can_start: 
 		_queued_slash = true
 
 
-func _start_melee(slash: LongswordSlash, facing: int) -> void:
+func _start_melee(slash: LongswordSlash, facing: int, second := false) -> void:
+	melee_mechanics = _mechanics
+	melee_landed = false
+	is_second_slash = second
+	slash.windup_scale = 1.0
+	slash.recovery_scale = 1.0
+	if weapon_id == LONGSWORD:
+		slash.windup_scale = penalty("heavy_slash", "windup_scale", 1.0)
+		slash.recovery_scale = penalty("guard_barrier", "recovery_scale", 1.0)
+	elif not second:
+		_first_slash_landed = false
+		slash.windup_scale = 1.0 - _next_combo_haste
+		slash.recovery_scale = slash.windup_scale
+		_next_combo_haste = 0.0
 	slash.start(facing)
 	melee_attack_id = next_attack_id()
+
+
+func _finish_slash_hits() -> void:
+	if not is_second_slash:
+		_first_slash_landed = melee_landed
+	elif not melee_landed:
+		_blades.recovery_scale = float(melee_mechanics.get("-combo_haste", {}).get("miss_recovery_scale", 1.0))
+	elif _first_slash_landed:
+		_next_combo_haste = float(melee_mechanics.get("combo_haste", {}).get("haste_ratio", 0.0))
 
 
 func _cancel_ranged() -> void:
@@ -148,6 +211,9 @@ func bow_progress() -> float:
 
 
 func _advance_bow(input: ActionState, can_start: bool) -> RangedAttack:
+	_bow_light_cooldown = maxi(0, _bow_light_cooldown - 1)
+	if not allows_bow_charge():
+		return _light_arrow() if input.attack_pressed and can_start else null
 	if bow_phase == BowPhase.WAIT_RELEASE:
 		if input.attack_released:
 			_rearm_bow(input, can_start)
@@ -163,8 +229,10 @@ func _advance_bow(input: ActionState, can_start: bool) -> RangedAttack:
 	if not input.attack_held:
 		return null
 
-	bow_charge += 1
-	if not _bow_cued and _in_perfect_window():
+	var previous := bow_progress()
+	bow_charge += float(mechanic("heavy_shot").get("charge_rate_scale", 1.0))
+	if not _bow_cued and bow_perfect_start < bow_perfect_end \
+			and previous < bow_perfect_end and bow_progress() >= bow_perfect_start:
 		_bow_cued = true
 		entered_perfect = true
 	if bow_charge >= maxi(1, bow_charge_ticks) + maxi(1, bow_overload_ticks):
@@ -199,8 +267,17 @@ func _release_bow(overloaded: bool) -> RangedAttack:
 		return RangedAttack.new("perfect", 560.0, 0.9, 2)
 	var progress := bow_progress()
 	if progress < 0.12:
-		return RangedAttack.new("tap", 310.0, 0.2)
+		return _light_arrow()
 	return RangedAttack.new("charge", lerpf(310.0, 470.0, progress), lerpf(0.2, 0.7, progress))
+
+
+func _light_arrow() -> RangedAttack:
+	if _bow_light_cooldown > 0:
+		return null
+	var interval := penalty("scatter_shot", "light_interval_scale", 1.0)
+	if interval > 1.0:
+		_bow_light_cooldown = ceili(bow_light_interval_ticks * interval)
+	return RangedAttack.new("tap", 310.0, 0.2 * penalty("repeat_shot", "light_damage_scale", 1.0))
 
 
 func _advance_staff(input: ActionState, can_start: bool) -> RangedAttack:

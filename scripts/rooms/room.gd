@@ -96,6 +96,8 @@ func _enter_tree() -> void:
 
 
 func _exit_tree() -> void:
+	if is_instance_valid(_player):
+		_player.clear_barrier()
 	get_tree().physics_frame.disconnect(_begin_debug_step)
 
 
@@ -154,6 +156,7 @@ func _on_contact_for_hit_stop(_damage: int) -> void:
 
 
 func _on_player_health_depleted() -> void:
+	_player.clear_barrier()
 	if _node_mode:
 		if _battle_resolved:
 			return
@@ -183,6 +186,7 @@ func is_node_mode() -> bool:
 
 ## 进入下一节点前清空胜负守卫，参数与对象池保持不变。
 func reset_battle_state() -> void:
+	_player.clear_barrier()
 	_battle_resolved = false
 	_battle_lost_pending = false
 	_player_defeated = false
@@ -416,6 +420,8 @@ func _on_enemy_fade_finished(enemy: Enemy = null) -> void:
 			return
 		if _active_enemies.is_empty():
 			_battle_resolved = true
+			_player.clear_barrier()
+			_combat.clear_player_projectiles()
 			battle_won.emit()
 		return
 	_spawn_point.schedule_respawn()
@@ -483,6 +489,7 @@ func get_pool_stats() -> Dictionary:
 
 
 func clear_pools() -> void:
+	_player.clear_barrier()
 	_spawn_point.cancel_respawn()
 	$HitFeedback.clear_active()
 	_clear_active_enemies()

@@ -61,6 +61,7 @@ signal last_stand_charges_changed(remaining: int)
 
 ## 生命变化是画面角落生命格的唯一数据源。
 signal health_changed(current_health: int, max_health: int)
+signal barrier_changed(current_barrier: int)
 signal input_source_changed(source: InputSource)
 
 const PARAMETER_DEFAULTS := {
@@ -218,6 +219,7 @@ var _was_on_floor: bool = false
 var _floor_contact_valid: bool = true
 var _health: int = DEFAULT_MAX_HEALTH
 var _invulnerable_ticks: int = 0
+var _barrier := 0
 var _hitstun_ticks: int = 0
 var _knockback_velocity_x: float = 0.0
 
@@ -304,6 +306,7 @@ func get_input_source() -> InputSource:
 
 
 func reset_for_room(spawn_position: Vector2) -> void:
+	clear_barrier()
 	global_position = spawn_position
 	velocity = Vector2.ZERO
 	facing = 1
@@ -340,6 +343,7 @@ func apply_run_marks(marks: Array) -> void:
 	var old_max := get_max_health()
 	# 先按同 id 取绝对值更大者合并，再算倍率，避免重复印记被加总。
 	_run_marks = RunBuild.merge([], marks)
+	weapon_actions.configure_mechanics(_run_marks)
 	_run_multipliers = RunBuild.multipliers(_run_marks)
 	_refresh_effective_values()
 	_sync_run_coyote()
@@ -384,12 +388,13 @@ func get_crit_chance() -> float:
 
 
 ## 本次攻击是否暴击；固定种子的 RNG 保证同输入可复现，0%/100% 直接短路。
-func roll_crit() -> bool:
-	if _effective_crit_chance <= 0.0:
+func roll_crit(bonus := 0.0) -> bool:
+	var chance := _effective_crit_chance + bonus
+	if chance <= 0.0:
 		return false
-	if _effective_crit_chance >= 1.0:
+	if chance >= 1.0:
 		return true
-	return _crit_rng.randf() < _effective_crit_chance
+	return _crit_rng.randf() < chance
 
 
 ## 直接设置当前生命（跨房间传递用），钳制在 0..max_health。
@@ -406,6 +411,7 @@ func set_health(value: int) -> void:
 func equip_weapon(id: String) -> bool:
 	if not weapon_actions.equip(id):
 		return false
+	weapon_actions.configure_mechanics(_run_marks)
 	cancel_attack_input()
 	_update_slash_visual()
 	return true
@@ -421,6 +427,7 @@ func cancel_attack_input() -> void:
 
 
 func _cancel_attack_on_death() -> void:
+	clear_barrier()
 	if weapon_actions != null:
 		weapon_actions.reset()
 		cancel_attack_input()
@@ -523,6 +530,36 @@ func _is_desperate_power_active() -> bool:
 
 func get_health() -> int:
 	return _health
+
+
+func get_barrier() -> int:
+	return _barrier
+
+
+func add_barrier(amount: int) -> void:
+	if amount > 0 and _health > 0:
+		_set_barrier(_barrier + amount)
+
+
+func clear_barrier() -> void:
+	_set_barrier(0)
+
+
+func _set_barrier(amount: int) -> void:
+	if amount != _barrier:
+		_barrier = amount
+		barrier_changed.emit(_barrier)
+
+
+func heal(amount: int) -> void:
+	if amount > 0 and _health > 0:
+		set_health(_health + amount)
+
+
+## 契约自损直接消耗生命，沿用锁血与战败判定。
+func spend_health(amount: int) -> void:
+	if amount > 0 and _health > 0:
+		_lose_health(amount)
 
 
 ## 注入本场战斗剩余的锁血保护次数；负数按 0 处理，值变化时通知观察者。
@@ -646,15 +683,23 @@ func take_damage(amount: int, source_position: Vector2) -> bool:
 		)
 		_first_damage_guard = false
 
-	var last_stand := _last_stand_charges > 0 and _health - effective_amount <= 0
+	var absorbed := mini(_barrier, effective_amount)
+	_set_barrier(_barrier - absorbed)
+	_invulnerable_ticks = _effective_invulnerability_ticks
+	_apply_hit_feedback(source_position)
+	if absorbed < effective_amount:
+		_lose_health(effective_amount - absorbed)
+	return true
+
+
+func _lose_health(amount: int) -> void:
+	var last_stand := _last_stand_charges > 0 and _health - amount <= 0
 	if last_stand:
 		_last_stand_charges -= 1
 		_health = 1
 		_invulnerable_ticks = maxi(_effective_invulnerability_ticks, last_stand_invulnerability_ticks)
 	else:
-		_health = maxi(_health - effective_amount, 0)
-		_invulnerable_ticks = _effective_invulnerability_ticks
-	_apply_hit_feedback(source_position)
+		_health = maxi(_health - amount, 0)
 	health_changed.emit(_health, get_max_health())
 	if last_stand:
 		last_stand_charges_changed.emit(_last_stand_charges)
@@ -662,7 +707,6 @@ func take_damage(amount: int, source_position: Vector2) -> bool:
 	elif _health == 0:
 		_cancel_attack_on_death()
 		health_depleted.emit()
-	return true
 
 
 ## 受击硬直与远离来源的击退；锁血拦截与正常扣血共用同一条反馈路径。
@@ -800,11 +844,13 @@ func _update_facing(axis: float) -> void:
 
 func _update_horizontal(axis: float, delta: float) -> void:
 	var speed_cap := _effective_max_speed if weapon_actions.melee().is_idle() else _effective_attack_move_speed
+	var mechanic_scale := weapon_actions.move_scale(_ranged_input.attack_held, _ranged_input.attack_pressed)
+	speed_cap *= mechanic_scale
 	var grounded := is_grounded()
 	var accel := acceleration if grounded else air_acceleration
 	var decel := deceleration if grounded else air_deceleration
 	# 挥砍期间把已有速度也直接压到上限：进攻首帧不能保留地面最高速度。
-	if not weapon_actions.melee().is_idle():
+	if not weapon_actions.melee().is_idle() or mechanic_scale < 1.0:
 		velocity.x = clampf(velocity.x, -speed_cap, speed_cap)
 	if axis != 0.0:
 		velocity.x = move_toward(velocity.x, axis * speed_cap, accel * delta)

@@ -4,6 +4,10 @@ extends CharacterBody2D
 ## 每次从房间池借出都换新，节点复用不会继承旧弹的命中或锁定。
 var spawn_serial := 0
 
+
+func get_spawn_id() -> int:
+	return spawn_serial if spawn_serial > 0 else -get_instance_id()
+
 ## 紫红色占位敌人（#11 追击与接触伤害，#12 受击与死亡）。
 ##
 ## 追击语义与实际接触判定彼此独立：
@@ -208,6 +212,11 @@ var _volley_windup_ticks: int = 0
 var _volley_serial: int = 0
 var _charge_direction: int = 0
 var _phase_two: bool = false
+const STATUS_CONFIG := "res://data/enemies/status_resistance.json"
+static var _duration_scales := _load_duration_scales()
+var _statuses: Dictionary = {}
+var _status_tick := 0
+var status_duration_scale := 1.0
 
 @onready var _visual: Node2D = $Visual
 
@@ -229,6 +238,9 @@ func _ready() -> void:
 ## 重置到对象池默认的追击虫形态；训练房与首层追击虫都走这一条路径。
 func reset_for_spawn() -> void:
 	_kind = KIND_CHASER
+	_statuses.clear()
+	_status_tick = 0
+	status_duration_scale = _duration_scales.get(_kind, 1.0)
 	_behavior_state = BEHAVIOR_CHASE
 	_state_ticks = 0
 	_action_cooldown = 0
@@ -258,6 +270,7 @@ func set_kind(kind: String) -> void:
 	if not ENEMY_KINDS.has(kind):
 		kind = KIND_CHASER
 	_kind = kind
+	status_duration_scale = _duration_scales.get(_kind, 1.0)
 	_behavior_state = BEHAVIOR_CHASE
 	_state_ticks = 0
 	_volley_windup_ticks = 0
@@ -281,6 +294,70 @@ func set_kind(kind: String) -> void:
 
 func get_kind() -> String:
 	return _kind
+
+
+static func _load_duration_scales() -> Dictionary:
+	var config: Variant = JSON.parse_string(FileAccess.get_file_as_string(STATUS_CONFIG))
+	if not config is Dictionary or config.get("version") != 1 or not config.get("enemies") is Dictionary:
+		push_error("%s 缺少 version=1 或 enemies 对象" % STATUS_CONFIG)
+		return {}
+	var scales := {}
+	for kind: String in config.enemies:
+		var profile: Variant = config.enemies[kind]
+		if kind not in ENEMY_KINDS or not profile is Dictionary:
+			push_error("%s 原型无效：%s" % [STATUS_CONFIG, kind])
+			return {}
+		var scale_value: Variant = profile.get("status_duration_scale", 1.0)
+		if not (scale_value is float or scale_value is int) or not is_finite(float(scale_value)) or scale_value < 0:
+			push_error("%s 的 %s.status_duration_scale 无效" % [STATUS_CONFIG, kind])
+			return {}
+		scales[kind] = float(scale_value)
+	return scales
+
+
+## 同一来源可同时施加多种状态。重复登记替换该来源的同类状态。
+func apply_status(source: StringName, kind: StringName, magnitude: float, duration_ticks: int,
+		permanent := false) -> void:
+	if not is_targetable():
+		return
+	var duration := roundi(duration_ticks * status_duration_scale)
+	if not permanent and duration <= 0:
+		return
+	var effects: Dictionary = _statuses.get_or_add(source, {})
+	effects[kind] = {"kind": kind, "magnitude": magnitude,
+		"expire_tick": _status_tick + duration, "permanent": permanent}
+
+
+func remove_status(source: StringName, kind: StringName) -> void:
+	if _statuses.has(source):
+		_statuses[source].erase(kind)
+		if _statuses[source].is_empty():
+			_statuses.erase(source)
+
+
+func get_slow_ratio() -> float:
+	var strongest := 0.0
+	for effects: Dictionary in _statuses.values():
+		if effects.has(&"slow"):
+			strongest = maxf(strongest, effects[&"slow"].magnitude)
+	return clampf(strongest, 0.0, 1.0)
+
+
+func is_petrified() -> bool:
+	for effects: Dictionary in _statuses.values():
+		if effects.has(&"petrify"):
+			return true
+	return false
+
+
+func _advance_statuses() -> void:
+	_status_tick += 1
+	for source: StringName in _statuses.keys():
+		var effects: Dictionary = _statuses[source]
+		for kind: StringName in effects.keys():
+			var effect: Dictionary = effects[kind]
+			if not effect.permanent and effect.expire_tick <= _status_tick:
+				remove_status(source, kind)
 
 
 func get_behavior_state() -> String:
@@ -436,19 +513,26 @@ func notify_contact_landed() -> void:
 ## 死亡后（含生命已归零）与零伤害直接拒绝，且不刷新任何计时器或状态。
 ## 返回本次是否真的造成了伤害。
 func take_damage(amount: int, source_position: Vector2) -> bool:
-	if amount <= 0 or _dying or _health <= 0:
-		return false
+	return apply_damage(amount, source_position) > 0
 
-	_health = maxi(_health - amount, 0)
-	_last_knockback_direction = _knockback_direction_away_from(source_position)
-	_knockback_velocity_x = float(_last_knockback_direction) * knockback_speed
+
+## 周期伤害照样扣血与触发死亡，但不刷新击退和硬直。
+func apply_damage(amount: int, source_position: Vector2, hit_feedback := true) -> int:
+	if amount <= 0 or _dying or _health <= 0:
+		return 0
+
+	var actual_hp_loss := mini(_health, amount)
+	_health -= actual_hp_loss
+	if hit_feedback:
+		_last_knockback_direction = _knockback_direction_away_from(source_position)
+		_knockback_velocity_x = float(_last_knockback_direction) * knockback_speed
 	if _health <= 0:
 		_begin_death()
-	else:
+	elif hit_feedback:
 		_hitstun_ticks = hitstun_ticks
 	_apply_visual_state()
 	health_changed.emit(_health, max_health)
-	return true
+	return actual_hp_loss
 
 
 ## 朝远离伤害来源的方向击退；同 x 时退向敌人自己的背后，避免零向量。
@@ -460,6 +544,7 @@ func _knockback_direction_away_from(source_position: Vector2) -> int:
 
 
 func _begin_death() -> void:
+	_statuses.clear()
 	_dying = true
 	_hitstun_ticks = 0
 	_death_elapsed_ticks = 0
@@ -485,15 +570,25 @@ func _physics_process(delta: float) -> void:
 	if _contact_cooldown > 0:
 		_contact_cooldown -= 1
 
+	var petrified := is_petrified()
 	if _hitstun_ticks > 0:
-		_update_hitstun(delta)
-		_hitstun_ticks -= 1
+		if petrified:
+			velocity = Vector2.ZERO
+		else:
+			_update_hitstun(delta)
 	else:
 		_update_behavior()
-		_apply_gravity(delta)
-		move_and_slide()
-		_clamp_after_move()
-		_post_behavior_move()
+		if petrified:
+			velocity = Vector2.ZERO
+		else:
+			velocity.x *= 1.0 - get_slow_ratio()
+			_apply_gravity(delta)
+			move_and_slide()
+			_clamp_after_move()
+			_post_behavior_move()
+	if _hitstun_ticks > 0:
+		_hitstun_ticks -= 1
+	_advance_statuses()
 
 	_update_visual_anchor()
 	_apply_visual_state()

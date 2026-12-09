@@ -1,0 +1,9 @@
+{
+	"version": 1,
+	"enemies": {
+		"chaser": {},
+		"plant": {},
+		"elite": {"status_duration_scale": 0.5},
+		"chimera_boss": {}
+	}
+}

@@ -6,6 +6,8 @@ signal contact_damage_dealt(amount: int)
 signal enemy_hit(damage: int, direction: int, lethal: bool)
 signal enemy_hit_at(damage: int, world_point: Vector2)
 signal damage_resolved(attack_id: int, source: Player, target: Enemy, health_lost: int)
+## raw_damage 已结算预算与暴击，actual_hp_loss 另外扣除过量伤害。
+signal damage_receipt(receipt: Dictionary)
 signal bow_perfect_cue
 signal player_volley_fired(attack_id: int, kind: String, count: int)
 
@@ -27,6 +29,7 @@ const BOW_DIM := Color(0.65, 0.88, 0.98, 0.28)
 @export_range(1, 180) var staff_repeat_ticks := 12
 @export_range(0.0, 3.0) var overflow_coefficient := 0.6
 @export_range(0.0, 3.0) var full_pool_damage_bonus := 0.35
+@export_range(1.0, 3.0) var mechanic_damage_cap := RunBuild.MAX_MECHANIC_MULTIPLIER
 
 var _player: Player
 var _enemies: Array[Enemy] = []
@@ -35,6 +38,12 @@ var _hit_count := 0
 var _wall_query := PhysicsRayQueryParameters2D.new()
 var _projectile_pool: ObjectPool
 var _pending_volleys: Array[Dictionary] = []
+var _damage_budgets: Dictionary = {}
+var _delayed_hits: Array[Dictionary] = []
+var _combat_tick := 0
+var _rapid_main_shots := 0
+var _melee_base_damage := 0
+var _impact_traces: Array[Dictionary] = []
 var _full_pool_charge := false
 var _aim_target: Enemy
 var _aim_spawn_serial := -1
@@ -85,13 +94,23 @@ func get_hit_count() -> int:
 
 
 ## 所有调用者将同一 tick 的弹道交给同一入口。提交顺序决定余槽选取。
-## 每项含 origin、velocity、damage，另可指定 primary、penetration、bounces、lifetime_ticks 和 color。
+## 每项含 origin、velocity、damage，另可指定弹道属性。首弹的 base_damage 确定整组预算。
 func request_player_volley(specs: Array, kind := "primary") -> int:
 	if specs.is_empty():
 		return 0
 	var id := _player.weapon_actions.next_attack_id()
-	_pending_volleys.append({"id": id, "kind": kind, "specs": specs.duplicate(true)})
+	_queue_player_volley(id, specs, kind)
 	return id
+
+
+func _queue_player_volley(id: int, specs: Array, kind: String) -> void:
+	var copies := specs.duplicate(true)
+	var base_damage: float = copies[0].get("base_damage", maxf(1.0, float(copies[0].damage)))
+	for spec: Dictionary in copies:
+		spec["base_damage"] = base_damage
+		if not spec.has("source_kind"):
+			spec["source_kind"] = kind if kind in ["tap", "hold", "dot", "chain", "beam"] else "primary"
+	_pending_volleys.append({"id": id, "kind": kind, "specs": copies})
 
 
 func get_player_projectiles() -> Array[Object]:
@@ -105,6 +124,10 @@ func get_player_projectile_stats() -> Dictionary:
 func clear_player_projectiles() -> void:
 	_projectile_pool.clear_active()
 	_pending_volleys.clear()
+	_delayed_hits.clear()
+	_damage_budgets.clear()
+	_rapid_main_shots = 0
+	_impact_traces.clear()
 	_full_pool_charge = false
 	_aim_target = null
 	_aim_spawn_serial = -1
@@ -114,7 +137,8 @@ func clear_player_projectiles() -> void:
 
 func get_bow_preview() -> Dictionary:
 	return {"target": _aim_target if _valid_lock() else null,
-		"blocked": _aim_blocked, "charge": _player.weapon_actions.bow_progress()}
+		"blocked": _aim_blocked, "charge": _player.weapon_actions.bow_progress(),
+		"can_charge": _player.weapon_actions.allows_bow_charge()}
 
 
 func _physics_process(delta: float) -> void:
@@ -124,11 +148,14 @@ func _physics_process(delta: float) -> void:
 	if not is_instance_valid(_player):
 		return
 
+	_combat_tick += 1
+	var needs_trace_redraw := not _impact_traces.is_empty()
+	while not _impact_traces.is_empty() and _impact_traces.front().expire <= _combat_tick:
+		_impact_traces.pop_front()
 	if _player.get_health() > 0:
+		_advance_delayed_hits()
 		_advance_ranged()
-		for enemy in _enemies.duplicate():
-			if is_instance_valid(enemy):
-				_settle_player_attack(enemy)
+		_advance_melee()
 
 	# 本 tick 新弹先按当前空槽统一分配，从下一 tick 开始移动。
 	var flying := _projectile_pool.active_items()
@@ -138,8 +165,9 @@ func _physics_process(delta: float) -> void:
 		var projectile := item as PlayerProjectileScript
 		if not projectile.advance(delta, targets, _solid_wall_hit, _settle_projectile):
 			_projectile_pool.release(projectile)
+	_prune_damage_budgets()
 	var ranged_visible := _projectile_pool.active_count() > 0 or _has_bow_preview()
-	if ranged_visible or _ranged_visible:
+	if ranged_visible or _ranged_visible or needs_trace_redraw or not _impact_traces.is_empty():
 		queue_redraw()
 	_ranged_visible = ranged_visible
 
@@ -190,12 +218,66 @@ func _fire_ranged(attack: WeaponActionsScript.RangedAttack, target: Enemy, origi
 		var offset := target.get_visual_anchor() - origin
 		if not offset.is_zero_approx():
 			direction = offset.normalized()
-	var color := BOW_GOLD if attack.kind == "perfect" else Color(0.67, 0.91, 1.0)
-	request_player_volley([{"origin": origin, "velocity": direction * attack.speed,
-		"damage": float(_player.get_attack_damage()) * attack.damage_scale,
-		"penetration": attack.penetration, "color": color}], attack.kind)
+	var base_damage := _player.get_attack_damage()
+	var main := {"origin": origin, "velocity": direction * attack.speed,
+		"damage": base_damage * attack.damage_scale, "base_damage": base_damage,
+		"penetration": attack.penetration, "color": Color(0.67, 0.91, 1.0)}
+	if _player.get_weapon_id() != WeaponActionsScript.BOW:
+		request_player_volley([main], attack.kind)
+		return
+	var actions := _player.weapon_actions
+	var perfect := attack.kind == "perfect"
+	var airborne := not _player.is_grounded()
+	var sky := actions.mechanic("sky_shot")
+	main.damage *= float(sky.get("air_damage_scale", 1.0)) if airborne else \
+		actions.penalty("sky_shot", "ground_damage_scale", 1.0)
+	if not sky.is_empty() and airborne:
+		main.color = Color(0.7, 0.83, 1.0)
+	if perfect:
+		main.damage *= float(actions.mechanic("heavy_shot").get("perfect_damage_scale", 1.0))
+		main.color = BOW_GOLD
+	var effects := {}
+	if perfect and not actions.mechanic("bloom_shot").is_empty():
+		effects["heal_ratio"] = actions.mechanic("bloom_shot").heal_ratio
+		main.color = Color(0.59, 1.0, 0.66)
+	if attack.kind != "tap":
+		main["source_kind"] = "hold"
+		var repeat := actions.mechanic("repeat_shot")
+		if not repeat.is_empty():
+			effects["repeat"] = repeat
+	main["hit_effects"] = effects
+	var rapid := actions.mechanic("rapid_shot")
+	main["count_rapid"] = not rapid.is_empty()
+	var specs: Array[Dictionary] = [main]
+	var scatter := actions.mechanic("scatter_shot") if perfect else {}
+	if not scatter.is_empty():
+		specs = _spread_arrows(main, int(scatter.arrow_count), float(scatter.spread_degrees))
+	if not rapid.is_empty() and (_rapid_main_shots + 1) % int(rapid.shots_per_bonus) == 0:
+		var bonus := main.duplicate()
+		bonus["primary"] = false
+		bonus["count_rapid"] = false
+		bonus.velocity = main.velocity.rotated(deg_to_rad(3.0))
+		bonus.damage *= float(rapid.bonus_damage_scale)
+		bonus.color = Color(1.0, 0.87, 0.6)
+		specs.append(bonus)
+	request_player_volley(specs, attack.kind)
 
 
+func _spread_arrows(main: Dictionary, count: int, spacing: float) -> Array[Dictionary]:
+	var specs: Array[Dictionary] = []
+	var first_offset := 0.0 if count % 2 == 1 else 0.5
+	for index in count:
+		var arrow := main.duplicate()
+		var offset := 0.0
+		if first_offset == 0.0:
+			offset = ceili(index * 0.5) * (1.0 if index % 2 == 0 else -1.0)
+		else:
+			offset = (floori(index * 0.5) + first_offset) * (1.0 if index % 2 == 0 else -1.0)
+		arrow.velocity = main.velocity.rotated(deg_to_rad(offset * spacing))
+		arrow["primary"] = index == 0
+		arrow["count_rapid"] = index == 0 and main.count_rapid
+		specs.append(arrow)
+	return specs
 
 func _valid_lock() -> bool:
 	return is_instance_valid(_aim_target) and _aim_target.spawn_serial == _aim_spawn_serial \
@@ -264,41 +346,182 @@ func _launch_pending_volleys() -> void:
 				_full_pool_charge = false
 			var projectile := _projectile_pool.acquire() as PlayerProjectileScript
 			projectile.launch(spec, volley["id"], concentration * bonus)
+			if spec.get("count_rapid", false):
+				_rapid_main_shots += 1
 			count += 1
 			remaining -= 1
 		if count > 0:
 			player_volley_fired.emit(volley["id"], volley["kind"], count)
 
 
-func _settle_player_attack(enemy: Enemy) -> void:
+func _advance_melee() -> void:
+	var actions := _player.weapon_actions
+	var slash := actions.melee()
+	var mechanics := actions.melee_mechanics
+	if _player.has_attack_box():
+		if slash.phase_frame() == 1:
+			_start_melee_active(actions, mechanics)
+		for enemy in _enemies.duplicate():
+			if is_instance_valid(enemy):
+				_settle_player_attack(enemy, actions, mechanics)
+	elif actions.is_second_slash and slash.is_recovering() and slash.phase_frame() == 1:
+		if not actions.melee_landed:
+			_player.spend_health(int(mechanics.get("-shadow_leech", {}).get("miss_hp", 0)))
+		elif mechanics.has("combo_haste"):
+			var origin := _player.get_visual_anchor() - Vector2(0, 14)
+			_trace(origin - Vector2(5, 0), origin + Vector2(5, 0), Color(1.0, 0.86, 0.45))
+
+
+func _start_melee_active(actions: WeaponActionsScript, mechanics: Dictionary) -> void:
+	_melee_base_damage = _player.get_attack_damage()
+	var origin := _player.get_visual_anchor()
+	var facing := actions.melee().facing()
+	var barrier := int(mechanics.get("guard_barrier", {}).get("barrier_hp", 0))
+	if barrier > 0:
+		_player.add_barrier(barrier)
+		var edge := origin + Vector2(facing * 12, 0)
+		_trace(edge - Vector2(0, 9), edge + Vector2(0, 9), Color(0.49, 0.88, 1.0))
+	if mechanics.has("heavy_slash"):
+		_trace(origin + Vector2(facing * 10, -9), origin + Vector2(facing * 30, 8), Color(1.0, 0.71, 0.4))
+	var wave: Dictionary = mechanics.get("blade_wave", {})
+	if not wave.is_empty():
+		const TRAVEL_TICKS := 6
+		var attack_box := _player.get_attack_box()
+		var edge := attack_box.end.x if facing > 0 else attack_box.position.x
+		var travel := absf(edge - origin.x) + float(wave.range_pixels)
+		_queue_player_volley(actions.melee_attack_id, [{"origin": origin,
+			"velocity": Vector2(facing * travel * Engine.physics_ticks_per_second / TRAVEL_TICKS, 0.0),
+			"damage": _melee_base_damage, "base_damage": _melee_base_damage, "lifetime_ticks": TRAVEL_TICKS,
+			"color": Color(0.62, 0.87, 1.0)}], "primary")
+
+
+func _settle_player_attack(enemy: Enemy, actions: WeaponActionsScript, mechanics: Dictionary) -> void:
 	if not _player.has_attack_box() or not enemy.is_targetable() or _player.is_attack_target_resolved(enemy):
 		return
 	if not HitboxResolver.overlaps(_player.get_attack_box(), enemy.get_hurt_box()):
 		return
-	_apply_damage(enemy, _player.weapon_actions.melee_attack_id, _player.get_attack_damage(),
-		_player.get_visual_anchor(), true)
+	var origin := _player.get_visual_anchor()
+	var base_damage := _melee_base_damage
+	var scale := float(mechanics.get("heavy_slash", {}).get("damage_scale", 1.0))
+	scale *= float(mechanics.get("-blade_wave", {}).get("melee_damage_scale", 1.0))
+	scale *= float(mechanics.get("-bleeding_slash", {}).get("first_hit_scale", 1.0))
+	var rear := (origin.x - enemy.get_visual_anchor().x) * enemy.get_facing() < 0.0
+	var crit_bonus := float(mechanics.get("backstab", {}).get("crit_ratio", 0.0)) if rear else 0.0
+	if not rear:
+		scale *= float(mechanics.get("-backstab", {}).get("front_damage_scale", 1.0))
+	if actions.is_second_slash:
+		if _player.is_grounded():
+			scale *= float(mechanics.get("-aerial_followup", {}).get("ground_damage_scale", 1.0))
+		else:
+			scale *= float(mechanics.get("aerial_followup", {}).get("air_damage_scale", 1.0))
+	var receipt := _apply_damage(enemy, actions.melee_attack_id, maxi(1, roundi(base_damage * scale)),
+		origin, base_damage, "primary", crit_bonus)
+	_player.register_attack_target(enemy)
+	if receipt.is_empty():
+		return
+	actions.melee_landed = true
+	var point := enemy.get_visual_anchor()
+	if crit_bonus > 0.0 and receipt.is_crit:
+		_trace(point + Vector2(-5, -6), point + Vector2(5, 6), BOW_GOLD)
+	if actions.is_second_slash and mechanics.has("aerial_followup") and not _player.is_grounded():
+		_trace(point + Vector2(-5, 4), point + Vector2(5, -4), Color(0.59, 0.85, 1.0))
+	var restored := roundi(receipt.actual_hp_loss * float(mechanics.get("shadow_leech", {}).get("heal_ratio", 0.0)))
+	if restored > 0:
+		_player.heal(restored)
+		_trace(point, origin, Color(0.71, 0.45, 0.88))
+	var bleed: Dictionary = mechanics.get("bleeding_slash", {})
+	if not bleed.is_empty() and not receipt.is_lethal:
+		const BLEED_INTERVAL := 30
+		_schedule_hits(enemy, actions.melee_attack_id, base_damage, origin, "dot", int(bleed.bleed_damage),
+			BLEED_INTERVAL, maxi(1, floori(float(bleed.bleed_ticks) / BLEED_INTERVAL)))
 
 
 func _settle_projectile(enemy: Enemy, projectile: PlayerProjectileScript, source: Vector2) -> bool:
-	return _apply_damage(enemy, projectile.attack_id, projectile.damage, source)
-
-
-func _apply_damage(enemy: Enemy, attack_id: int, damage: int, source: Vector2, melee := false) -> bool:
-	if _player.roll_crit():
-		damage = maxi(1, roundi(float(damage) * Player.CRIT_DAMAGE_MULTIPLIER))
-	var health_before := enemy.get_health()
-	if not enemy.take_damage(damage, source):
+	var receipt := _apply_damage(enemy, projectile.attack_id, projectile.damage, source,
+		projectile.base_damage, projectile.source_kind)
+	if receipt.is_empty():
 		return false
-	if melee:
-		_player.register_attack_target(enemy)
-	_hit_count += 1
-	var health_lost := health_before - enemy.get_health()
-	var lethal := not enemy.is_targetable()
-	var world_point := enemy.get_visual_anchor()
-	enemy_hit.emit(damage, enemy.get_knockback_direction(), lethal)
-	enemy_hit_at.emit(damage, world_point)
-	damage_resolved.emit(attack_id, _player, enemy, health_lost)
+	var effects := projectile.hit_effects
+	_player.heal(roundi(receipt.actual_hp_loss * float(effects.get("heal_ratio", 0.0))))
+	var repeat: Dictionary = effects.get("repeat", {})
+	if not repeat.is_empty() and not receipt.is_lethal:
+		_schedule_hits(enemy, projectile.attack_id, projectile.base_damage, source, "hold",
+			maxi(1, roundi(projectile.damage * float(repeat.repeat_damage_scale))),
+			int(repeat.repeat_interval_ticks), int(repeat.repeat_count))
 	return true
+
+
+func _schedule_hits(enemy: Enemy, attack_id: int, base_damage: float, origin: Vector2,
+		source_kind: String, damage: int, interval: int, count: int) -> void:
+	for index in range(1, count + 1):
+		_delayed_hits.append({"target": enemy, "spawn_serial": enemy.spawn_serial,
+			"tick": _combat_tick + interval * index, "attack_id": attack_id,
+			"damage": damage, "base_damage": base_damage, "origin": origin, "source_kind": source_kind})
+
+
+## 同一攻击编号下，每个出生实例独立消耗暴击前的预算。
+func _apply_damage(enemy: Enemy, attack_id: int, damage: int, source: Vector2,
+		base_damage: float, source_kind := "primary", crit_bonus := 0.0, can_crit := true) -> Dictionary:
+	if not enemy.is_targetable():
+		return {}
+	if not _damage_budgets.has(attack_id):
+		_damage_budgets[attack_id] = {"limit": RunBuild.mechanic_damage_limit(base_damage, mechanic_damage_cap),
+			"spent": {}}
+	var budget: Dictionary = _damage_budgets[attack_id]
+	var spent: Dictionary = budget.spent
+	var target_id := enemy.get_spawn_id()
+	var previous := int(spent.get(target_id, 0))
+	var limited := mini(damage, int(budget.limit) - previous)
+	if limited <= 0:
+		return {}
+	spent[target_id] = previous + limited
+	var is_crit := can_crit and _player.roll_crit(crit_bonus)
+	var raw_damage := roundi(limited * Player.CRIT_DAMAGE_MULTIPLIER) if is_crit else limited
+	var lethal := raw_damage >= enemy.get_health()
+	var health_lost := enemy.apply_damage(raw_damage, source, source_kind != "dot")
+	_hit_count += 1
+	var world_point := enemy.get_visual_anchor()
+	if source_kind != "dot" or lethal:
+		enemy_hit.emit(raw_damage, enemy.get_knockback_direction(), lethal)
+	enemy_hit_at.emit(raw_damage, world_point)
+	damage_resolved.emit(attack_id, _player, enemy, health_lost)
+	var receipt := {"attack_id": attack_id, "source_kind": source_kind, "raw_damage": raw_damage,
+		"actual_hp_loss": health_lost, "is_lethal": lethal, "is_crit": is_crit,
+		"source": _player, "target": enemy}
+	damage_receipt.emit(receipt.duplicate())
+	return receipt
+
+
+func _advance_delayed_hits() -> void:
+	var pending := _delayed_hits
+	_delayed_hits = []
+	for hit in pending:
+		var target: Enemy = hit.target
+		if not is_instance_valid(target) or target.spawn_serial != hit.spawn_serial \
+				or not target.is_targetable() or not _enemies.has(target):
+			continue
+		if hit.tick > _combat_tick:
+			_delayed_hits.append(hit)
+			continue
+		var receipt := _apply_damage(target, hit.attack_id, hit.damage, hit.origin, hit.base_damage,
+			hit.source_kind, 0.0, hit.source_kind != "dot")
+		if not receipt.is_empty():
+			var point := target.get_visual_anchor()
+			_trace(point - Vector2(4.0, 4.0), point + Vector2(4.0, 4.0),
+				Color(0.93, 0.29, 0.44) if hit.source_kind == "dot" else BOW_GOLD)
+
+
+func _prune_damage_budgets() -> void:
+	if _damage_budgets.is_empty():
+		return
+	var live := {_player.weapon_actions.melee_attack_id: true}
+	for projectile in _projectile_pool.active_items():
+		live[projectile.attack_id] = true
+	for hit in _delayed_hits:
+		live[hit.attack_id] = true
+	for id in _damage_budgets.keys():
+		if not live.has(id):
+			_damage_budgets.erase(id)
 
 
 func _settle_damage(target: Player, source: Enemy) -> bool:
@@ -319,8 +542,14 @@ func _draw() -> void:
 		var point := to_local(projectile.position).round()
 		draw_line(point, point - projectile.velocity.normalized() * 5.0, projectile.color, 2.0)
 		draw_rect(Rect2(point - Vector2.ONE, Vector2(3.0, 3.0)), projectile.color)
+	for trace in _impact_traces:
+		draw_line(to_local(trace.start).round(), to_local(trace.end).round(), trace.color, 2.0)
 	if _has_bow_preview():
 		_draw_bow()
+
+
+func _trace(start: Vector2, end: Vector2, color: Color) -> void:
+	_impact_traces.append({"start": start, "end": end, "color": color, "expire": _combat_tick + 5})
 
 
 func _has_bow_preview() -> bool:
@@ -340,7 +569,7 @@ func _draw_bow() -> void:
 	draw_dashed_line(origin, target, tint, 1.0, 4.0)
 	if locked:
 		draw_rect(Rect2(target - Vector2(3, 3), Vector2(6, 6)), tint, false, 1.0)
-	if actions.bow_phase == WeaponActionsScript.BowPhase.IDLE:
+	if not actions.allows_bow_charge() or actions.bow_phase == WeaponActionsScript.BowPhase.IDLE:
 		return
 	var bar := origin + Vector2(-16, -20)
 	draw_rect(Rect2(bar, Vector2(32, 4)), Color(0.10, 0.14, 0.18))

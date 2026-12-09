@@ -878,6 +878,7 @@ func _enter_battle(node_type: String = RouteGenerator.TYPE_COMBAT) -> void:
 	_room.battle_lost.connect(_on_battle_lost)
 	_clear_room_input()
 	var player := _room.get_player()
+	player.equip_weapon(_run_state.weapon_id)
 	# 先让印记刷新有效最大生命，再写入跨房间生命，避免新上限提升被旧上限截断。
 	player.apply_run_marks(RunBuild.merge([], _run_state.all_marks()))
 	player.set_health(_run_state.health)

@@ -9,6 +9,9 @@ var position: Vector2
 var velocity: Vector2
 var damage: int
 var attack_id: int
+var base_damage: float
+var source_kind: String
+var hit_effects: Dictionary
 var penetration: int
 var bounces: int
 var lifetime_ticks: int
@@ -21,6 +24,9 @@ func launch(spec: Dictionary, id: int, damage_multiplier: float) -> void:
 	velocity = spec["velocity"]
 	damage = maxi(1, roundi(float(spec["damage"]) * damage_multiplier))
 	attack_id = id
+	base_damage = spec.get("base_damage", maxf(1.0, float(spec["damage"])))
+	source_kind = spec.get("source_kind", "primary")
+	hit_effects = spec.get("hit_effects", {})
 	penetration = maxi(0, int(spec.get("penetration", 0)))
 	bounces = maxi(0, int(spec.get("bounces", 0)))
 	lifetime_ticks = clampi(int(spec.get("lifetime_ticks", 90)), 1, MAX_LIFETIME_TICKS)
@@ -42,7 +48,7 @@ func advance(delta: float, enemies: Array[Enemy], wall_ray: Callable, hit_enemy:
 		var target: Enemy
 		var target_fraction := wall_fraction
 		for enemy in enemies:
-			if not is_instance_valid(enemy) or not enemy.is_targetable() or _hit_spawns.has(enemy.spawn_serial):
+			if not is_instance_valid(enemy) or not enemy.is_targetable() or _hit_spawns.has(enemy.get_spawn_id()):
 				continue
 			var fraction := _entry_fraction(position, end, enemy.get_hurt_box())
 			if fraction < target_fraction or (target != null and fraction == target_fraction and enemy.spawn_serial < target.spawn_serial):
@@ -53,7 +59,7 @@ func advance(delta: float, enemies: Array[Enemy], wall_ray: Callable, hit_enemy:
 			var source := position
 			position = position.lerp(end, target_fraction)
 			remaining *= 1.0 - target_fraction
-			_hit_spawns.append(target.spawn_serial)
+			_hit_spawns.append(target.get_spawn_id())
 			if hit_enemy.call(target, self, source):
 				if penetration == 0:
 					return false

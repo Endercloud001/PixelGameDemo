@@ -13,6 +13,22 @@ const EXPECTED_CELLS := 48
 const EXPECTED_ARBITRAGE_PAIRS := 36
 
 
+class FailingAdvanceState extends RefCounted:
+	var route: Array[Dictionary] = []
+
+	func _init(seed_value: int) -> void:
+		route = RouteGenerator.generate(seed_value)
+
+	func get_route() -> Array:
+		return route
+
+	func advance_to(_next_floor: int, _next_node: int, _node_type: String = "") -> bool:
+		return false
+
+	func is_run_defeated() -> bool:
+		return false
+
+
 func after_test() -> void:
 	RunState._carryover = null
 
@@ -32,6 +48,10 @@ func _cell(decision: String, ratio: float, queue: int = QUEUE) -> Dictionary:
 		"decision": decision, "queue_size": queue, "attempts": queue,
 		"valid_pairs": valid, "samples": valid, "pre_boss_deaths": pre_boss,
 		"prefix_deaths": pre_boss, "transaction_errors": 0,
+		"keep_executed": valid, "keep_not_executed": pre_boss, "keep_only": 0,
+		"paired_valid": valid, "prefix_transaction_errors": 0, "keep_commit_errors": 0,
+		"keep_post_transaction_errors": 0, "swap_post_transaction_errors": 0,
+		"swap_failures": 0, "comparison_failed": 0,
 		"invalid_pairs": 0, "shortfall": queue - valid,
 		"ratio_vs_no_swap": ratio, "ratio_computed": true, "ratio_reason": "",
 		"directions": {} if decision == "no_swap" else {
@@ -91,7 +111,9 @@ func _valid_paired(queue: int = QUEUE) -> Dictionary:
 		"floor_denominators": {
 			2: {
 				"queue_attempts": 6000, "reached_floor": 5400, "prefix_deaths": 600,
-				"transaction_errors": 0, "invalid_pairs": 0,
+				"prefix_transaction_errors": 0, "keep_commit_errors": 0,
+				"keep_post_transaction_errors": 0, "transaction_errors": 0,
+				"keep_only": 0, "comparison_failed": 0, "invalid_pairs": 0,
 				"denominator_consistent": true, "boss_reached": 5400,
 				"boss_not_killed": 600, "completed": 4800, "died_before_boss": 0,
 				"interrupted": 0, "note": "test",
@@ -164,8 +186,16 @@ func test_small_run_is_diagnostic_and_keeps_denominators() -> void:
 		assert_int(int(cell["queue_size"])).is_equal(SMALL_QUEUE)
 		assert_int(int(cell["attempts"])).is_equal(SMALL_QUEUE)
 		assert_int(int(cell["samples"])).is_equal(int(cell["valid_pairs"]))
-		assert_int(int(cell["valid_pairs"]) + int(cell["invalid_pairs"]) \
-			+ int(cell["transaction_errors"]) + int(cell["prefix_deaths"])).is_equal(SMALL_QUEUE)
+		if cell["decision"] == "no_swap":
+			assert_int(int(cell["keep_executed"]) + int(cell["keep_not_executed"])).is_equal(
+				SMALL_QUEUE
+			)
+			assert_int(int(cell["keep_only"])).is_equal(
+				int(cell["keep_executed"]) - int(cell["paired_valid"])
+			)
+		else:
+			assert_int(int(cell["valid_pairs"]) + int(cell["invalid_pairs"]) \
+				+ int(cell["transaction_errors"]) + int(cell["prefix_deaths"])).is_equal(SMALL_QUEUE)
 	for pair: Dictionary in report["arbitrage_pairs"]:
 		assert_int(int(pair["attempts"])).is_equal(SMALL_QUEUE)
 		assert_bool(bool(pair["denominators"]["sum_matches_attempts"])).is_true()
@@ -431,3 +461,89 @@ func test_report_write_failure_returns_evidence_error() -> void:
 	assert_array(kinds).contains(["report_write_failed"])
 	assert_bool(FileAccess.file_exists(occupied)).is_true()
 	assert_int(DirAccess.remove_absolute(ProjectSettings.globalize_path(occupied))).is_equal(OK)
+
+
+func test_markdown_directory_blocks_publication_and_preserves_old_json() -> void:
+	var root := "user://report_write_%s" % Crypto.new().generate_random_bytes(6).hex_encode()
+	var abs_root := ProjectSettings.globalize_path(root)
+	assert_int(DirAccess.make_dir_recursive_absolute(abs_root)).is_equal(OK)
+	var md_dir := abs_root.path_join("balance_summary.md")
+	assert_int(DirAccess.make_dir_recursive_absolute(md_dir)).is_equal(OK)
+	var old_json := abs_root.path_join("balance_report.json")
+	var old_file := FileAccess.open(old_json, FileAccess.WRITE)
+	old_file.store_string('{"marker":"old"}')
+	old_file.close()
+
+	var failed := BalanceRunner.run_simulation(1, root + "/", true, true)
+	assert_str(str(failed["status"])).is_equal("EVIDENCE_ERROR")
+	var kinds: Array = failed["evidence"]["failures"].map(
+		func(failure: Dictionary) -> String: return str(failure["kind"])
+	)
+	assert_array(kinds).contains(["report_write_failed"])
+	assert_str(FileAccess.get_file_as_string(old_json)).is_equal('{"marker":"old"}')
+	assert_bool(DirAccess.dir_exists_absolute(md_dir)).is_true()
+	for file_name in DirAccess.get_files_at(abs_root):
+		assert_bool(file_name.contains(".tmp") or file_name.contains(".bak")).is_false()
+
+	assert_int(DirAccess.remove_absolute(md_dir)).is_equal(OK)
+	var published := BalanceRunner.run_simulation(1, root + "/", true, true)
+	assert_str(str(published["status"])).is_not_equal("EVIDENCE_ERROR")
+	assert_bool(FileAccess.file_exists(abs_root.path_join("balance_summary.md"))).is_true()
+	var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(old_json))
+	assert_bool(parsed is Dictionary).is_true()
+	assert_bool(bool(parsed["evidence"]["complete"])).is_true()
+
+	for file_name in DirAccess.get_files_at(abs_root):
+		assert_int(DirAccess.remove_absolute(abs_root.path_join(file_name))).is_equal(OK)
+	assert_int(DirAccess.remove_absolute(abs_root)).is_equal(OK)
+
+
+func test_sha_parser_ignores_git_warning_lines() -> void:
+	var sha := "50c189eb4feae1b7e523b8e7a624652f6eb8a904"
+	assert_str(BalanceRunner._sha_from_output(["warning: dubious ownership", sha])).is_equal(sha)
+	assert_str(BalanceRunner._sha_from_output(["warning only"])).is_equal("unknown")
+	assert_str(BalanceRunner._sha_from_output([sha.to_upper()])).is_equal(sha)
+
+
+func test_advance_failure_is_transaction_not_death() -> void:
+	var state := FailingAdvanceState.new(1)
+	var result := BalanceRunner._simulate_single_floor(
+		state, BalanceRunner.load_sim_data(), "greedy", 0
+	)
+	assert_bool(bool(result["transaction_error"])).is_true()
+	assert_bool(bool(result["died"])).is_false()
+	assert_bool(bool(result["reached_reselect"])).is_false()
+	assert_str(BalanceRunner._advance_failure_classification(false)).is_equal("transaction")
+	assert_str(BalanceRunner._advance_failure_classification(true)).is_equal("died")
+	assert_str(BalanceRunner._report_failure_classification(false)).is_equal("transaction")
+	assert_str(BalanceRunner._report_failure_classification(true)).is_equal("ok")
+
+
+func test_keep_actual_is_counted_when_comparison_fails() -> void:
+	var paired := _valid_paired()
+	var keep_cell: Dictionary = paired["cells"][0]
+	keep_cell["keep_executed"] = 10
+	keep_cell["keep_not_executed"] = 490
+	keep_cell["paired_valid"] = 8
+	keep_cell["keep_only"] = 2
+	keep_cell["comparison_failed"] = 2
+	keep_cell["valid_pairs"] = 10
+	keep_cell["samples"] = 10
+	var result := _evaluate(paired, _valid_arbitrage())
+	assert_bool(bool(result["evidence"]["complete"])).is_true()
+	assert_str(str(result["status"])).is_not_equal("EVIDENCE_ERROR")
+
+	var mismatch := _valid_paired()
+	var bad_keep: Dictionary = mismatch["cells"][0]
+	bad_keep["keep_executed"] = 10
+	bad_keep["keep_not_executed"] = 490
+	bad_keep["paired_valid"] = 8
+	bad_keep["keep_only"] = 0
+	bad_keep["valid_pairs"] = 10
+	bad_keep["samples"] = 10
+	var bad := _evaluate(mismatch, _valid_arbitrage())
+	assert_str(str(bad["status"])).is_equal("EVIDENCE_ERROR")
+	var bad_kinds: Array = bad["evidence"]["failures"].map(
+		func(failure: Dictionary) -> String: return str(failure["kind"])
+	)
+	assert_array(bad_kinds).contains(["keep_denominator_mismatch"])

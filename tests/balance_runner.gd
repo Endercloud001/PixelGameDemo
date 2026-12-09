@@ -69,7 +69,7 @@ const MODEL_FILES: Array[String] = [
 const MODEL_LIMITATIONS: Array[Dictionary] = [
 	{
 		"id": "time_distortion_projectiles_only",
-		"note": "生产延异视阈只减速敌弹；模型用通用减速+闪避近似，仅作量级参考，不能当作精确同源结论",
+		"note": "生产延异视阈只处理敌弹；模拟不建模敌弹减速，只保留可说明的法杖普通攻击，不额外记施放伤害或通用减速",
 	},
 	{
 		"id": "floor_2_3_boss_proxy",
@@ -270,18 +270,40 @@ static func _valid_sha(text: String) -> bool:
 	return value.length() == 40 and value.is_valid_hex_number()
 
 
+static func _sha_from_output(lines: Array) -> String:
+	# CI 的 git 可能把警告写进输出；逐行找 40 位 SHA，而不是只取第一行。
+	for line: Variant in lines:
+		var token := str(line).strip_edges().to_lower()
+		if _valid_sha(token):
+			return token
+	return "unknown"
+
+
 static func _git_ref_sha(ref: String) -> String:
 	var output := []
-	var code := OS.execute("git", ["rev-parse", ref], output, true)
-	if code == 0 and not output.is_empty():
-		var sha := str(output[0]).strip_edges().to_lower()
+	var code := OS.execute("git", ["rev-parse", "--verify", "%s^{commit}" % ref], output, true)
+	var sha := _sha_from_output(output) if code == 0 else "unknown"
+	if _valid_sha(sha):
+		return sha
+	# 兼容 detached/受限 CI：普通 rev-parse 仍可能给出可验证 SHA。
+	output = []
+	code = OS.execute("git", ["rev-parse", ref], output, true)
+	if code == 0:
+		sha = _sha_from_output(output)
 		if _valid_sha(sha):
 			return sha
 	return "unknown"
 
 
 static func _git_head_sha() -> String:
-	return _git_ref_sha("HEAD")
+	var sha := _git_ref_sha("HEAD")
+	if _valid_sha(sha):
+		return sha
+	# CI 检出可能没有可供 Godot 子进程使用的 .git；GITHUB_SHA 是同一提交的可验证回退。
+	var env_sha := OS.get_environment("GITHUB_SHA").strip_edges().to_lower()
+	if _valid_sha(env_sha):
+		return env_sha
+	return "unknown"
 
 
 static func _commit_exists(sha: String) -> bool:
@@ -538,9 +560,12 @@ static func _run_paired_matrix(data: SimData, carryover: WeaponCarryover, queue_
 					buckets[other] = {"keep": [], "swap": []}
 				cell_state[_cell_key(weapon, strategy, fork_floor)] = {
 					"weapon": weapon, "strategy": strategy, "fork": fork_floor,
-					"keep": [], "swap": [], "buckets": buckets,
+					"keep_actual": [], "keep": [], "swap": [], "buckets": buckets,
 					"attempts": 0, "deaths": 0, "invalid": 0, "valid": 0,
-					"transaction_errors": 0,
+					"keep_executed": 0, "keep_only": 0,
+					"prefix_transaction_errors": 0, "keep_commit_errors": 0,
+					"keep_post_transaction_errors": 0, "swap_post_transaction_errors": 0,
+					"swap_failures": 0, "transaction_errors": 0,
 					"boss_reached": 0, "boss_not_killed": 0, "pre_boss_death": 0,
 				}
 
@@ -561,6 +586,7 @@ static func _run_paired_matrix(data: SimData, carryover: WeaponCarryover, queue_
 					var prefix_res := _simulate_floors_until_reselect(state, data, strategy, 0, fork_floor)
 					# 前缀换武器事务失败不是死亡：单列 transaction error，且不进入 Boss 分母。
 					if bool(prefix_res.get("transaction_error", false)):
+						cell["prefix_transaction_errors"] = int(cell["prefix_transaction_errors"]) + 1
 						cell["transaction_errors"] = int(cell["transaction_errors"]) + 1
 						continue
 					var boss_sample := _boss_sample_for_floor(prefix_res["boss_samples"], fork_floor)
@@ -585,24 +611,43 @@ static func _run_paired_matrix(data: SimData, carryover: WeaponCarryover, queue_
 					var others: Array = _other_weapons(weapon)
 					var target_weapon: String = others[int(cell["valid"]) % others.size()]
 
-					# 分支 1：不换武器（A -> A）；提交失败记为无效分母，不得静默继续。
+					# 分支 1：不换武器（A -> A）；先执行的 keep 结果即使后续 swap 失败也保留。
 					var keep_state := RunState.from_snapshot(snap, route)
 					if not keep_state.commit_weapon_reselect(""):
 						cell["invalid"] = int(cell["invalid"]) + 1
+						cell["keep_commit_errors"] = int(cell["keep_commit_errors"]) + 1
 						continue
 					var keep_post := _simulate_single_floor(keep_state, data, strategy, fork_floor + 1)
+					if bool(keep_post.get("transaction_error", false)):
+						cell["transaction_errors"] = int(cell["transaction_errors"]) + 1
+						cell["keep_post_transaction_errors"] = int(cell["keep_post_transaction_errors"]) + 1
+						continue
+					cell["keep_executed"] = int(cell["keep_executed"]) + 1
+					cell["keep_actual"].append(keep_post)
+					if fork_floor == 0 or fork_floor == 1:
+						for sample: Dictionary in keep_post["boss_samples"]:
+							floor_boss_samples[sample["floor"]][weapon].append(sample)
 
-					# 分支 2：换武器（A -> target_weapon）
+					# 分支 2：换武器（A -> target_weapon）；失败只影响对照，不回滚已执行的 keep。
 					var swap_state := RunState.from_snapshot(snap, route)
 					var preview := carryover.preview(snap, target_weapon)
 					if preview.is_empty():
 						cell["invalid"] = int(cell["invalid"]) + 1
+						cell["swap_failures"] = int(cell["swap_failures"]) + 1
+						cell["keep_only"] = int(cell["keep_only"]) + 1
 						continue
 					var pick := _choose_reselect_candidates(swap_state, preview, strategy, seed, fork_floor)
 					if not swap_state.commit_weapon_reselect(target_weapon, pick["ids"], pick["confirmed"]):
 						cell["invalid"] = int(cell["invalid"]) + 1
+						cell["swap_failures"] = int(cell["swap_failures"]) + 1
+						cell["keep_only"] = int(cell["keep_only"]) + 1
 						continue
 					var swap_post := _simulate_single_floor(swap_state, data, strategy, fork_floor + 1)
+					if bool(swap_post.get("transaction_error", false)):
+						cell["transaction_errors"] = int(cell["transaction_errors"]) + 1
+						cell["swap_post_transaction_errors"] = int(cell["swap_post_transaction_errors"]) + 1
+						cell["keep_only"] = int(cell["keep_only"]) + 1
+						continue
 
 					cell["keep"].append(keep_post)
 					cell["swap"].append(swap_post)
@@ -611,35 +656,51 @@ static func _run_paired_matrix(data: SimData, carryover: WeaponCarryover, queue_
 					bucket["swap"].append(swap_post)
 					cell["valid"] = int(cell["valid"]) + 1
 					total_runs += 2
-					if fork_floor == 0 or fork_floor == 1:
-						for sample: Dictionary in keep_post["boss_samples"]:
-							floor_boss_samples[sample["floor"]][weapon].append(sample)
 
 	for weapon: String in WEAPONS:
 		for strategy: String in STRATEGIES:
 			for fork_floor: int in FORK_FLOORS:
 				var cell: Dictionary = cell_state[_cell_key(weapon, strategy, fork_floor)]
+				var keep_actual: Array = cell["keep_actual"]
 				var keep_samples: Array = cell["keep"]
 				var swap_samples: Array = cell["swap"]
 				var cell_keep := _aggregate_post_samples(
-					weapon, strategy, "no_swap", fork_floor, keep_samples, keep_samples,
+					weapon, strategy, "no_swap", fork_floor, keep_actual, keep_actual,
 					int(cell["attempts"]), int(cell["deaths"])
 				)
 				var cell_swap := _aggregate_post_samples(
 					weapon, strategy, "swap", fork_floor, swap_samples, keep_samples,
 					int(cell["attempts"]), int(cell["deaths"])
 				)
+				var keep_executed := int(cell["keep_executed"])
+				var keep_only := int(cell["keep_only"])
+				var comparison_failed := int(cell["swap_failures"]) \
+					+ int(cell["swap_post_transaction_errors"])
 				for decision_cell: Dictionary in [cell_keep, cell_swap]:
 					decision_cell["queue_size"] = queue_size
 					decision_cell["attempts"] = int(cell["attempts"])
-					decision_cell["valid_pairs"] = int(cell["valid"])
-					decision_cell["shortfall"] = maxi(0, queue_size - int(cell["valid"]))
 					decision_cell["invalid_pairs"] = int(cell["invalid"])
 					decision_cell["transaction_errors"] = int(cell["transaction_errors"])
 					decision_cell["prefix_deaths"] = int(cell["deaths"])
 					decision_cell["pre_boss_deaths"] = int(cell["pre_boss_death"])
 					decision_cell["boss_reached"] = int(cell["boss_reached"])
 					decision_cell["boss_not_killed"] = int(cell["boss_not_killed"])
+					decision_cell["keep_executed"] = keep_executed
+					decision_cell["keep_only"] = keep_only
+					decision_cell["comparison_failed"] = comparison_failed
+					decision_cell["prefix_transaction_errors"] = int(cell["prefix_transaction_errors"])
+					decision_cell["keep_commit_errors"] = int(cell["keep_commit_errors"])
+					decision_cell["keep_post_transaction_errors"] = int(cell["keep_post_transaction_errors"])
+					decision_cell["swap_post_transaction_errors"] = int(cell["swap_post_transaction_errors"])
+					decision_cell["swap_failures"] = int(cell["swap_failures"])
+				cell_keep["paired_valid"] = int(cell["valid"])
+				cell_keep["valid_pairs"] = keep_executed
+				cell_keep["keep_not_executed"] = int(cell["attempts"]) - keep_executed
+				cell_keep["shortfall"] = maxi(0, queue_size - keep_executed)
+				cell_keep["denominator_mode"] = "keep_actual"
+				cell_swap["valid_pairs"] = int(cell["valid"])
+				cell_swap["shortfall"] = maxi(0, queue_size - int(cell["valid"]))
+				cell_swap["denominator_mode"] = "paired"
 				var dir_summary := {}
 				for other: String in _other_weapons(weapon):
 					var bucket: Dictionary = cell["buckets"][other]
@@ -654,21 +715,27 @@ static func _run_paired_matrix(data: SimData, carryover: WeaponCarryover, queue_
 		for weapon: String in WEAPONS:
 			floor_metrics[floor_idx][weapon] = _summarize_boss_samples(floor_boss_samples[floor_idx][weapon])
 
-	# 第 3 层（index 2）Boss 参考：固定队列所有前缀死亡/事务错误/无效/未击杀/中断与分母。
+	# 第 3 层（index 2）Boss 参考：固定队列所有前缀死亡/事务中断/keep 实际执行/对照失败与分母。
 	var floor_denominators := {}
 	var q_attempts := 0
 	var reached_floor := 0
-	var prefix_transaction_errors := 0
 	var prefix_deaths := 0
-	var invalid_pairs := 0
+	var prefix_transaction_errors := 0
+	var keep_commit_errors := 0
+	var keep_post_transaction_errors := 0
+	var keep_only := 0
+	var comparison_failed := 0
 	for cell: Dictionary in cells:
 		if int(cell["fork_floor"]) != 1 or cell["decision"] != "no_swap":
 			continue
 		q_attempts += queue_size
-		reached_floor += int(cell["valid_pairs"])
-		prefix_transaction_errors += int(cell.get("transaction_errors", 0))
+		reached_floor += int(cell["keep_executed"])
 		prefix_deaths += int(cell["prefix_deaths"])
-		invalid_pairs += int(cell["invalid_pairs"])
+		prefix_transaction_errors += int(cell["prefix_transaction_errors"])
+		keep_commit_errors += int(cell["keep_commit_errors"])
+		keep_post_transaction_errors += int(cell["keep_post_transaction_errors"])
+		keep_only += int(cell["keep_only"])
+		comparison_failed += int(cell["comparison_failed"])
 	var boss_samples := 0
 	var boss_killed := 0
 	var boss_non_kill := 0
@@ -684,16 +751,21 @@ static func _run_paired_matrix(data: SimData, carryover: WeaponCarryover, queue_
 		"queue_attempts": q_attempts,
 		"reached_floor": reached_floor,
 		"prefix_deaths": prefix_deaths,
-		"transaction_errors": prefix_transaction_errors,
-		"invalid_pairs": invalid_pairs,
-		"denominator_consistent": prefix_deaths + prefix_transaction_errors + invalid_pairs \
-			+ reached_floor == q_attempts,
+		"prefix_transaction_errors": prefix_transaction_errors,
+		"keep_commit_errors": keep_commit_errors,
+		"keep_post_transaction_errors": keep_post_transaction_errors,
+		"transaction_errors": prefix_transaction_errors + keep_post_transaction_errors,
+		"keep_only": keep_only,
+		"comparison_failed": comparison_failed,
+		"invalid_pairs": keep_commit_errors + comparison_failed,
+		"denominator_consistent": prefix_deaths + prefix_transaction_errors \
+			+ keep_commit_errors + keep_post_transaction_errors + reached_floor == q_attempts,
 		"boss_reached": boss_samples,
 		"boss_not_killed": boss_non_kill,
 		"completed": boss_killed,
 		"died_before_boss": maxi(0, reached_floor - boss_samples),
 		"interrupted": 0,
-		"note": "第 3 层来自 fork-1 keep 分支；只有 valid pairs 尝试；事务错误/无效不算死亡",
+		"note": "第 3 层来自 fork-1 keep 实际分支；keep 已执行即使 swap 对照失败也保留；事务错误/无效不算死亡",
 	}
 
 	return {
@@ -1092,6 +1164,8 @@ static func _simulate_floors_until_reselect(
 	for floor_idx in range(start_floor, target_fork_floor + 1):
 		var floor_res := _simulate_single_floor(state, data, strategy, floor_idx)
 		all_boss_samples.append_array(floor_res["boss_samples"])
+		if bool(floor_res.get("transaction_error", false)):
+			return {"reached_reselect": false, "boss_samples": all_boss_samples, "transaction_error": true}
 		if not floor_res["reached_reselect"]:
 			return {"reached_reselect": false, "boss_samples": all_boss_samples, "transaction_error": false}
 		if floor_idx < target_fork_floor:
@@ -1103,7 +1177,15 @@ static func _simulate_floors_until_reselect(
 	}
 
 
-static func _simulate_single_floor(state: RunState, data: SimData, strategy: String, floor_idx: int) -> Dictionary:
+static func _advance_failure_classification(defeated: bool) -> String:
+	return "died" if defeated else "transaction"
+
+
+static func _report_failure_classification(ok: bool) -> String:
+	return "ok" if ok else "transaction"
+
+
+static func _simulate_single_floor(state, data: SimData, strategy: String, floor_idx: int) -> Dictionary:
 	var boss_samples: Array = []
 	var total_actual_damage := 0.0
 	var total_combat_seconds := 0.0
@@ -1111,12 +1193,16 @@ static func _simulate_single_floor(state: RunState, data: SimData, strategy: Str
 	var total_healing_done := 0
 	var died := false
 	var boss_killed := false
+	var transaction_error := false
 
 	for node_idx in RouteGenerator.NODES_PER_FLOOR:
 		var node := RouteGenerator.node_at(state.get_route(), floor_idx, node_idx)
 		var node_type: String = node["type"]
 		if not state.advance_to(floor_idx, node_idx, node_type):
-			died = true
+			if _advance_failure_classification(state.is_run_defeated()) == "died":
+				died = true
+			else:
+				transaction_error = true
 			break
 		if node_type in RunState.COMBAT_NODE_TYPES:
 			state.begin_battle()
@@ -1125,7 +1211,12 @@ static func _simulate_single_floor(state: RunState, data: SimData, strategy: Str
 			total_combat_seconds += float(battle["seconds"])
 			total_barrier_absorbed += int(battle["barrier_absorbed"])
 			total_healing_done += int(battle["healing_done"])
-			state.report_battle_result(battle["won"], battle["end_hp"], battle["end_last_stand"])
+			if _report_failure_classification(
+				state.report_battle_result(battle["won"], battle["end_hp"], battle["end_last_stand"])
+			) == "transaction":
+				# 战斗结果被事务拒绝：不是死亡，也不是有效配对。
+				transaction_error = true
+				break
 
 			if node_type == RouteGenerator.TYPE_BOSS:
 				boss_killed = bool(battle["won"])
@@ -1157,6 +1248,14 @@ static func _simulate_single_floor(state: RunState, data: SimData, strategy: Str
 				died = true
 				break
 
+	if transaction_error:
+		return {
+			"died": false, "boss_killed": false, "reached_reselect": false,
+			"effective_dps": 0.0, "floor_dps": 0.0, "actual_damage": total_actual_damage,
+			"combat_seconds": total_combat_seconds, "barrier_absorbed": total_barrier_absorbed,
+			"healing_done": total_healing_done, "boss_samples": boss_samples,
+			"transaction_error": true,
+		}
 	# 死亡样本不剔除：同时记录标准木桩有效 DPS（死亡时按实伤/惩罚分母折算，永不除零）
 	var benchmark := _evaluate_build_boss_benchmark(state, data, strategy, floor_idx)
 	var floor_dps := total_actual_damage / maxf(1.0, total_combat_seconds + (12.0 if died else 0.0))
@@ -1171,6 +1270,7 @@ static func _simulate_single_floor(state: RunState, data: SimData, strategy: Str
 		"barrier_absorbed": total_barrier_absorbed,
 		"healing_done": total_healing_done,
 		"boss_samples": boss_samples,
+		"transaction_error": false,
 	}
 
 
@@ -1541,17 +1641,6 @@ static func _run_encounter(
 					staff_charge_hp = 0
 					petrify_ticks = maxi(petrify_ticks, roundi(float(mechs["petrification"]["petrify_ticks"]) * res_scale))
 					cycle_ticks = 14
-				elif mechs.has("time_distortion"):
-					# 近似：生产延异视阈只减速敌弹；这里用通用减速+闪避代替，只作量级参考。
-					# 该近似已在报告 model_limitations 标注，不作为精确同源结论。
-					var td: Dictionary = mechs["time_distortion"]
-					var hold_t := roundi(float(td["charge_ticks"]) * 0.78)
-					cycle_ticks = hold_t + 24
-					enemy_slow_ticks = maxi(enemy_slow_ticks, 30)
-					enemy_slow_ratio = maxf(enemy_slow_ratio, 0.35)
-					var pre_crit := mini(maxi(1, roundi(float(base_dmg) * 0.6)), single_cap)
-					var dmg := roundi(float(pre_crit) * CRIT_MULT) if rng.randf() < crit_chance else pre_crit
-					cycle_dmg_list.append(dmg)
 				elif mechs.has("sweeping_ray"):
 					var ray: Dictionary = mechs["sweeping_ray"]
 					var pulse_t := int(ray["pulse_interval_ticks"]) + HitStopTable.DEFAULT_MEDIUM_TICKS + 2
@@ -1661,9 +1750,6 @@ static func _run_encounter(
 				var base_dodge := 0.75 if weapon in ["bow", "staff"] else (0.66 if weapon == "longsword" else 0.645)
 				if weapon == "dual_blades":
 					base_dodge += 0.06 # 起跳取消
-				if mechs.has("time_distortion"):
-					# 近似：+0.14 闪避替代只作用于弹道的延异视阈，只作量级参考。
-					base_dodge += 0.14
 				base_dodge += (speed_mult - 1.0) * 0.25 + (invuln_mult - 1.0) * 0.12
 				if strategy == "random":
 					base_dodge -= 0.08
@@ -2163,7 +2249,19 @@ static func _evaluate_diagnostics(
 				"decision": cell["decision"], "samples": int(cell.get("samples", 0)),
 				"valid_pairs": valid,
 			})
-		if valid + invalid + transaction_errors + prefix_deaths != attempts:
+		if cell["decision"] == "no_swap":
+			var keep_executed := int(cell.get("keep_executed", 0))
+			var keep_not_executed := int(cell.get("keep_not_executed", 0))
+			var keep_only := int(cell.get("keep_only", 0))
+			var paired_valid := int(cell.get("paired_valid", 0))
+			if keep_executed + keep_not_executed != attempts or keep_only != keep_executed - paired_valid:
+				evidence_failures.append({
+					"kind": "keep_denominator_mismatch", "weapon": cell["weapon"],
+					"strategy": cell["strategy"], "fork_floor": cell["fork_floor"],
+					"keep_executed": keep_executed, "keep_not_executed": keep_not_executed,
+					"keep_only": keep_only, "paired_valid": paired_valid, "attempts": attempts,
+				})
+		elif valid + invalid + transaction_errors + prefix_deaths != attempts:
 			evidence_failures.append({
 				"kind": "denominator_mismatch", "weapon": cell["weapon"],
 				"strategy": cell["strategy"], "fork_floor": cell["fork_floor"],
@@ -2387,29 +2485,80 @@ static func _write_reports(output_dir: String, report: Dictionary) -> bool:
 		return false
 
 	var json_path := abs_dir.path_join("balance_report.json")
-	var jf := FileAccess.open(json_path, FileAccess.WRITE)
-	if jf == null:
-		push_error("balance_runner: 无法写入 %s（%s）" % [json_path, error_string(FileAccess.get_open_error())])
-		return false
-	jf.store_string(JSON.stringify(report, "\t"))
-	var json_error := jf.get_error()
-	jf.close()
-	if json_error != OK or not FileAccess.file_exists(json_path):
-		push_error("balance_runner: JSON 报告写入失败 %s（%s）" % [json_path, error_string(json_error)])
+	var md_path := abs_dir.path_join("balance_summary.md")
+	# 目标被目录占用时先拒绝：绝不破坏已有完整报告。
+	if DirAccess.dir_exists_absolute(md_path) or DirAccess.dir_exists_absolute(json_path):
+		push_error("balance_runner: 报告目标被目录占用（%s / %s）" % [md_path, json_path])
 		return false
 
-	var md_path := abs_dir.path_join("balance_summary.md")
-	var mf := FileAccess.open(md_path, FileAccess.WRITE)
-	if mf == null:
-		push_error("balance_runner: 无法写入 %s（%s）" % [md_path, error_string(FileAccess.get_open_error())])
+	var suffix := ".%d.%s" % [OS.get_process_id(), Crypto.new().generate_random_bytes(4).hex_encode()]
+	var tmp_md := md_path + ".tmp" + suffix
+	var tmp_json := json_path + ".tmp" + suffix
+	var md_text := _format_markdown_summary(report)
+	var json_text := JSON.stringify(report, "\t")
+	if not _write_verified(tmp_md, md_text) or not _write_verified(tmp_json, json_text):
+		_cleanup_report_files([tmp_md, tmp_json])
 		return false
-	mf.store_string(_format_markdown_summary(report))
-	var md_error := mf.get_error()
-	mf.close()
-	if md_error != OK or not FileAccess.file_exists(md_path):
-		push_error("balance_runner: Markdown 报告写入失败 %s（%s）" % [md_path, error_string(md_error)])
+
+	# 先发布 Markdown，再把 JSON 作为完成标记；任一步失败都回滚到旧报告。
+	var md_backup := md_path + ".bak" + suffix
+	var json_backup := json_path + ".bak" + suffix
+	var had_md := FileAccess.file_exists(md_path)
+	var had_json := FileAccess.file_exists(json_path)
+	if had_md and DirAccess.rename_absolute(md_path, md_backup) != OK:
+		_cleanup_report_files([tmp_md, tmp_json])
+		return false
+	if DirAccess.rename_absolute(tmp_md, md_path) != OK:
+		if had_md:
+			DirAccess.rename_absolute(md_backup, md_path)
+		_cleanup_report_files([tmp_md, tmp_json])
+		return false
+
+	if had_json and DirAccess.rename_absolute(json_path, json_backup) != OK:
+		DirAccess.remove_absolute(md_path)
+		if had_md:
+			DirAccess.rename_absolute(md_backup, md_path)
+		_cleanup_report_files([tmp_md, tmp_json])
+		return false
+	if DirAccess.rename_absolute(tmp_json, json_path) != OK:
+		DirAccess.remove_absolute(md_path)
+		if had_md:
+			DirAccess.rename_absolute(md_backup, md_path)
+		if had_json:
+			DirAccess.rename_absolute(json_backup, json_path)
+		_cleanup_report_files([tmp_md, tmp_json])
+		return false
+
+	var published := FileAccess.file_exists(md_path) and FileAccess.file_exists(json_path)
+	_cleanup_report_files([md_backup, json_backup, tmp_md, tmp_json])
+	if not published:
+		push_error("balance_runner: 报告发布后校验失败（%s / %s）" % [md_path, json_path])
 		return false
 	return true
+
+
+static func _write_verified(path: String, text: String) -> bool:
+	var file := FileAccess.open(path, FileAccess.WRITE)
+	if file == null:
+		push_error("balance_runner: 无法写临时报告 %s（%s）" % [path, error_string(FileAccess.get_open_error())])
+		return false
+	file.store_string(text)
+	var write_error := file.get_error()
+	file.close()
+	if write_error != OK:
+		push_error("balance_runner: 临时报告写入失败 %s（%s）" % [path, error_string(write_error)])
+		return false
+	var readback := FileAccess.get_file_as_string(path)
+	if readback.length() != text.length() or _sha256_text(readback) != _sha256_text(text):
+		push_error("balance_runner: 临时报告回读校验失败 %s" % path)
+		return false
+	return true
+
+
+static func _cleanup_report_files(paths: Array) -> void:
+	for path: String in paths:
+		if FileAccess.file_exists(path):
+			DirAccess.remove_absolute(path)
 
 
 static func _format_markdown_summary(report: Dictionary) -> String:
@@ -2511,11 +2660,15 @@ static func _format_markdown_summary(report: Dictionary) -> String:
 	if floor_two_fixed.is_empty():
 		lines.append("- 无固定队列数据")
 	else:
-		lines.append("- 队列尝试 `%d`；到达第 3 层 `%d`；前缀死亡 `%d`；事务错误 `%d`；无效分支 `%d`" % [
+		lines.append("- 队列尝试 `%d`；keep 实际执行 `%d`；keep 对照失败 `%d`；前缀死亡 `%d`" % [
 			int(floor_two_fixed.get("queue_attempts", 0)), int(floor_two_fixed.get("reached_floor", 0)),
-			int(floor_two_fixed.get("prefix_deaths", 0)),
-			int(floor_two_fixed.get("transaction_errors", 0)),
-			int(floor_two_fixed.get("invalid_pairs", 0)),
+			int(floor_two_fixed.get("keep_only", 0)), int(floor_two_fixed.get("prefix_deaths", 0)),
+		])
+		lines.append("- 前缀事务 `%d`；keep 提交失败 `%d`；keep 后事务 `%d`；swap 对照失败 `%d`" % [
+			int(floor_two_fixed.get("prefix_transaction_errors", 0)),
+			int(floor_two_fixed.get("keep_commit_errors", 0)),
+			int(floor_two_fixed.get("keep_post_transaction_errors", 0)),
+			int(floor_two_fixed.get("comparison_failed", 0)),
 		])
 		lines.append("- Boss 到达 `%d`；未击杀 `%d`；完成 `%d`；Boss 前死亡 `%d`；中断 `%d`（分母自洽=%s）" % [
 			int(floor_two_fixed.get("boss_reached", 0)), int(floor_two_fixed.get("boss_not_killed", 0)),

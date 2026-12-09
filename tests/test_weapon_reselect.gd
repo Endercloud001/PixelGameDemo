@@ -371,16 +371,20 @@ func test_run_controller_swap_advances_map_saves_weapon_and_rejects_duplicate_ev
 	assert_str(str(stored.envelope["payload"]["run_state"]["weapon_id"])).is_equal("bow")
 	assert_bool(run.select_node(1, 0)).is_true()
 
-	# 重复事件不能二次提交，且不再改变状态/存档。
-	var after_swap := run.get_run_state().snapshot()
-	var saved_after_swap := RunSaveCodec.store(root, SLOT).read()
-	assert_bool(view.submit_confirm()).is_false()
-	assert_dict(run.get_run_state().snapshot()).is_equal(after_swap)
-	var saved_after_retry := RunSaveCodec.store(root, SLOT).read()
-	assert_int(saved_after_retry.status).is_equal(SaveStore.Status.OK)
-	assert_str(str(saved_after_retry.envelope["payload"]["run_state"]["weapon_id"])).is_equal(
-		str(saved_after_swap.envelope["payload"]["run_state"]["weapon_id"])
+	# 重复事件：直接从生产视图发出第二个 submitted 信号，必须被真实信号连接的防重拒绝；
+	# 比较完整 checkpoint（全部字段 + revision），不只比较武器 ID。
+	var state_before_dup := run.get_run_state().snapshot()
+	var save_before_dup := RunSaveCodec.store(root, SLOT).read()
+	var envelope_before := JSON.stringify(save_before_dup.envelope)
+	var dup_ids: Array[String] = []
+	view.submitted.emit("bow", dup_ids, dup_ids)
+	assert_dict(run.get_run_state().snapshot()).is_equal(state_before_dup)
+	var save_after_dup := RunSaveCodec.store(root, SLOT).read()
+	assert_str(JSON.stringify(save_after_dup.envelope)).is_equal(envelope_before)
+	assert_int(int(save_after_dup.envelope.get("revision", -1))).is_equal(
+		int(save_before_dup.envelope.get("revision", -1))
 	)
+	assert_bool(view.submit_confirm()).is_false()
 	assert_bool(run.continue_weapon_reselect()).is_false()
 	assert_bool(run.is_awaiting_weapon_reselect()).is_false()
 

@@ -41,6 +41,7 @@ $exportRelative = "build/p0-windows-smoke/$RunId/export/PixelGameDemo.exe"
 
 $script:lastStdout = ""
 $script:lastStderr = ""
+$script:lastExportDiagPath = ""
 
 function Get-Sha256Hex([string]$Path) {
     $sha = [System.Security.Cryptography.SHA256]::Create()
@@ -192,6 +193,183 @@ function Invoke-DotNetProcess(
     }
 }
 
+# 导出失败时的取证。只在导出尝试返回非零退出码或超时时调用：
+# 采集编辑器缓存（重点 packtmp*）、导出目录残留、环境变量与盘符余量、godot* 进程快照。
+# 全程 try/catch，采集失败只记录，不抛出、不改写原始导出退出码与 stderr。
+function Write-ExportFailureDiagnostics(
+    [int]$Attempt,
+    [int]$ExitCode,
+    [bool]$TimedOut,
+    [string]$OutputPath
+) {
+    # 先写内存再一次性落盘；任何一步失败只追加一行错误说明，绝不中断烟测。
+    $lines = New-Object System.Collections.Generic.List[string]
+    try {
+        $now = [DateTime]::UtcNow.ToString('yyyy-MM-ddTHH:mm:ss.fffZ')
+        $lines.Add("P0 Windows export failure diagnostics")
+        $lines.Add("captured_utc=$now")
+        $lines.Add("attempt=$Attempt export_exit=$ExitCode timed_out=$TimedOut")
+        $lines.Add("run_id=$RunId")
+        $lines.Add("project_root=$projectRoot")
+        $lines.Add("godot=$godotSource")
+        $lines.Add("")
+
+        # (b) Godot 编辑器缓存：自包含模式的 editor_data\cache 与 %APPDATA%\Godot。
+        $cacheDirs = @()
+        try {
+            $editorCache = Join-Path (Split-Path -Parent $godotSource) "editor_data\cache"
+            $cacheDirs += @{ Name = "godot_editor_data_cache"; Path = $editorCache }
+        } catch {
+            $lines.Add("cache_editor_data_path=unavailable error=$($_.Exception.Message)")
+        }
+        if (-not [string]::IsNullOrWhiteSpace($env:APPDATA)) {
+            $cacheDirs += @{ Name = "appdata_godot"; Path = (Join-Path $env:APPDATA "Godot") }
+        }
+        if ($cacheDirs.Count -eq 0) {
+            $lines.Add("[cache] no_candidate_paths")
+        }
+        foreach ($cache in $cacheDirs) {
+            $cachePath = [string]$cache.Path
+            $lines.Add("[cache] name=$($cache.Name) path=$cachePath")
+            try {
+                $exists = Test-Path -LiteralPath $cachePath -PathType Container
+                $lines.Add("[cache] exists=$exists")
+                if ($exists) {
+                    $entries = @(Get-ChildItem -LiteralPath $cachePath -Force -ErrorAction Stop | Select-Object -First 50)
+                    $lines.Add("[cache] top_level_entries=$($entries.Count) listed_at_most=50")
+                    foreach ($entry in $entries) {
+                        $kind = "file"
+                        if ($entry.PSIsContainer) { $kind = "dir" }
+                        $bytes = "na"
+                        $mtime = "na"
+                        try { if (-not $entry.PSIsContainer) { $bytes = $entry.Length } } catch { }
+                        try { $mtime = $entry.LastWriteTimeUtc.ToString('yyyy-MM-ddTHH:mm:ssZ') } catch { }
+                        $lines.Add("[cache] entry kind=$kind name=$($entry.Name) bytes=$bytes last_write_utc=$mtime")
+                    }
+                    $packTmps = @(Get-ChildItem -LiteralPath $cachePath -Filter "packtmp*" -Recurse -Force -ErrorAction Stop | Select-Object -First 20)
+                    $lines.Add("[cache] packtmp_matches=$($packTmps.Count)")
+                    foreach ($entry in $packTmps) {
+                        $bytes = "na"
+                        $mtime = "na"
+                        try { if (-not $entry.PSIsContainer) { $bytes = $entry.Length } } catch { }
+                        try { $mtime = $entry.LastWriteTimeUtc.ToString('yyyy-MM-ddTHH:mm:ssZ') } catch { }
+                        $lines.Add("[cache] packtmp path=$($entry.FullName) bytes=$bytes last_write_utc=$mtime")
+                    }
+                    # 可写性探测：创建后立即删除，失败只记录。
+                    $probePath = Join-Path $cachePath (".smoke-write-probe-" + [Guid]::NewGuid().ToString('N') + ".tmp")
+                    try {
+                        Set-Content -LiteralPath $probePath -Value "probe" -Encoding ASCII -ErrorAction Stop
+                        if (-not (Test-Path -LiteralPath $probePath)) { throw "探测文件创建后不可见" }
+                        Remove-Item -LiteralPath $probePath -Force -ErrorAction Stop
+                        $lines.Add("[cache] write_probe=ok")
+                    } catch {
+                        $lines.Add("[cache] write_probe=failed error=$($_.Exception.Message)")
+                        try { if (Test-Path -LiteralPath $probePath) { Remove-Item -LiteralPath $probePath -Force -ErrorAction SilentlyContinue } } catch { }
+                    }
+                }
+            } catch {
+                $lines.Add("[cache] inspection_failed error=$($_.Exception.Message)")
+            }
+        }
+
+        # (c) 导出目录里本次失败遗留的文件。
+        $lines.Add("")
+        $lines.Add("[export_dir] path=$exportDir")
+        try {
+            if (Test-Path -LiteralPath $exportDir -PathType Container) {
+                $residual = @(Get-ChildItem -LiteralPath $exportDir -Force -ErrorAction Stop | Select-Object -First 50)
+                $lines.Add("[export_dir] entries=$($residual.Count) listed_at_most=50")
+                foreach ($entry in $residual) {
+                    $kind = "file"
+                    if ($entry.PSIsContainer) { $kind = "dir" }
+                    $bytes = "na"
+                    $mtime = "na"
+                    try { if (-not $entry.PSIsContainer) { $bytes = $entry.Length } } catch { }
+                    try { $mtime = $entry.LastWriteTimeUtc.ToString('yyyy-MM-ddTHH:mm:ssZ') } catch { }
+                    $lines.Add("[export_dir] entry kind=$kind name=$($entry.Name) bytes=$bytes last_write_utc=$mtime")
+                }
+            } else {
+                $lines.Add("[export_dir] exists=false")
+            }
+        } catch {
+            $lines.Add("[export_dir] inspection_failed error=$($_.Exception.Message)")
+        }
+
+        # (d) 关键环境变量与所在盘符剩余空间。
+        $lines.Add("")
+        $lines.Add("[env]")
+        $driveRoots = @()
+        foreach ($envName in @("APPDATA", "LOCALAPPDATA", "TEMP", "RUNNER_TEMP")) {
+            $envValue = [Environment]::GetEnvironmentVariable($envName)
+            if ([string]::IsNullOrWhiteSpace($envValue)) {
+                $lines.Add("env name=$envName value=<unset>")
+                continue
+            }
+            $lines.Add("env name=$envName value=$envValue")
+            try {
+                $envRoot = [System.IO.Path]::GetPathRoot($envValue)
+                if (-not [string]::IsNullOrWhiteSpace($envRoot) -and ($driveRoots -notcontains $envRoot)) {
+                    $driveRoots += $envRoot
+                }
+            } catch { }
+        }
+        try {
+            $projectDriveRoot = [System.IO.Path]::GetPathRoot($projectRoot)
+            if (-not [string]::IsNullOrWhiteSpace($projectDriveRoot) -and ($driveRoots -notcontains $projectDriveRoot)) {
+                $driveRoots += $projectDriveRoot
+            }
+        } catch { }
+        $lines.Add("[disk]")
+        foreach ($driveRoot in $driveRoots) {
+            try {
+                $drive = New-Object -TypeName System.IO.DriveInfo -ArgumentList $driveRoot
+                $lines.Add("drive root=$driveRoot free_bytes=$($drive.AvailableFreeSpace) total_bytes=$($drive.TotalSize)")
+            } catch {
+                $lines.Add("drive root=$driveRoot free_bytes=unavailable error=$($_.Exception.Message)")
+            }
+        }
+
+        # (e) 当前 godot* 进程快照与文件占用查询的可用性说明。
+        $lines.Add("")
+        $lines.Add("[processes]")
+        $godotProcesses = @()
+        try {
+            $godotProcesses = @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.ProcessName -like "godot*" })
+        } catch {
+            $lines.Add("process_query_failed error=$($_.Exception.Message)")
+        }
+        $lines.Add("godot_process_count=$($godotProcesses.Count)")
+        foreach ($godotProcess in $godotProcesses) {
+            $startUtc = "unavailable"
+            $imagePath = "unavailable"
+            try { $startUtc = $godotProcess.StartTime.ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ') } catch { }
+            try { $imagePath = $godotProcess.Path } catch { }
+            $lines.Add("proc pid=$($godotProcess.Id) name=$($godotProcess.ProcessName) start_utc=$startUtc path=$imagePath")
+        }
+        $handleCommand = $null
+        try {
+            $handleCommand = Get-Command handle.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+        } catch { }
+        if ($null -eq $handleCommand) {
+            $lines.Add("file_lock_owner=unavailable reason=handle_tool_missing")
+        } else {
+            $lines.Add("file_lock_owner=unavailable reason=query_not_attempted handle_tool=$($handleCommand.Source)")
+        }
+        $lines.Add("lock_owner_note=查询 packtmp 的具体持有句柄需要 handle.exe/openfiles 与足够权限；本诊断只读采集，不改动 Defender 设置，也不阻塞导出流程。")
+    } catch {
+        $lines.Add("diagnostics_error=$($_.Exception.Message)")
+    }
+
+    try {
+        Set-Content -LiteralPath $OutputPath -Value $lines -Encoding UTF8 -ErrorAction Stop
+        $script:lastExportDiagPath = $OutputPath
+        Write-Host "导出失败诊断已写入：$OutputPath" -ForegroundColor Yellow
+    } catch {
+        Write-Host "无法写入导出失败诊断 '$OutputPath'：$($_.Exception.Message)" -ForegroundColor Yellow
+        foreach ($line in $lines) { Write-Host "  diag: $line" }
+    }
+}
+
 $versionRun = Invoke-DotNetProcess $godotSource @("--version") $projectRoot `
     (Join-Path $evidenceDir "version.stdout.log") (Join-Path $evidenceDir "version.stderr.log") 30
 $godotVersion = ""
@@ -214,9 +392,11 @@ $shellPath = Join-Path $PSHOME $shellName
 ) | Set-Content -LiteralPath $commandsLog -Encoding UTF8
 
 # 1) 隔离导出。相对输出路径统一用 /，避免 Godot 在含空格路径下把 \ 当成转义。
-# CI 机器偶发 "Safe save failed ... packtmp"（PCK 临时文件写入失败），与代码无关，
-# 因此导出失败最多重试 3 次；每次失败的日志保留为 export.attemptN.log 便于排查。
+# CI 机器偶发 "Safe save failed ... packtmp"（PCK 临时文件写入失败）。原「短暂文件锁、退避可跨过」
+# 的前提已被失败运行 48352716252 与 48378898377 反驳：这里不增加重试次数、不延长 Start-Sleep、
+# 不改 Windows Defender 配置，只在失败时追加取证（export.attemptN.diag.txt），先拿数据再定修复。
 $maxExportAttempts = 3
+$exportFailureMessage = ""
 $exportExit = 1
 for ($attempt = 1; $attempt -le $maxExportAttempts; $attempt++) {
     # 清理前一次失败导出可能遗留的 Pix*.tmp 等临时文件，防止重跑成功后被当作多余文件拦截。
@@ -232,13 +412,18 @@ for ($attempt = 1; $attempt -le $maxExportAttempts; $attempt++) {
         Fail "无法启动 Godot 导出：$_"
     }
     if ($exportRun.TimedOut) {
-        Fail "Godot 导出超时（> 600 秒）"
+        $exportFailureMessage = "Godot 导出超时（> 600 秒）"
+        $exportExit = 1
+        Write-ExportFailureDiagnostics $attempt $exportExit $true (Join-Path $evidenceDir "export.attempt$attempt.diag.txt") | Out-Null
+        break
     }
     $exportExit = $exportRun.ExitCode
     Add-Content -LiteralPath $commandsLog -Value "export_attempt=$attempt export_exit=$exportExit" -Encoding UTF8
     if ($exportExit -eq 0) {
         break
     }
+    # 仅非零退出时取证；诊断自身失败只记录，不改写原始退出码与 stderr。
+    Write-ExportFailureDiagnostics $attempt $exportExit $false (Join-Path $evidenceDir "export.attempt$attempt.diag.txt") | Out-Null
     if ($attempt -lt $maxExportAttempts) {
         Write-Host "导出失败（exit $exportExit），第 $attempt/$maxExportAttempts 次，重试……" -ForegroundColor Yellow
         Copy-Item -LiteralPath $exportLog -Destination (Join-Path $evidenceDir "export.attempt$attempt.log") -ErrorAction SilentlyContinue
@@ -248,6 +433,18 @@ for ($attempt = 1; $attempt -le $maxExportAttempts; $attempt++) {
 }
 Add-Content -LiteralPath $commandsLog -Value "export_exit=$exportExit" -Encoding UTF8
 if ($exportExit -ne 0) {
+    # 最终失败时把最后一次诊断同步为固定名，方便 CI Artifact 与失败运行直接定位。
+    if (-not [string]::IsNullOrWhiteSpace($script:lastExportDiagPath) -and
+        (Test-Path -LiteralPath $script:lastExportDiagPath)) {
+        try {
+            Copy-Item -LiteralPath $script:lastExportDiagPath -Destination (Join-Path $evidenceDir "export.diag.txt") -Force -ErrorAction Stop
+        } catch {
+            Write-Host "无法同步 export.diag.txt：$($_.Exception.Message)" -ForegroundColor Yellow
+        }
+    }
+    if (-not [string]::IsNullOrWhiteSpace($exportFailureMessage)) {
+        Fail $exportFailureMessage
+    }
     Fail "Godot 导出失败（exit $exportExit，已尝试 $maxExportAttempts 次）"
 }
 

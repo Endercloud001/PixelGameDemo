@@ -6,7 +6,7 @@ extends RefCounted
 ## 只负责按 `640x360` 逻辑视口的像素风规格创建 Label、可点击色块与宽按钮，
 ## 规则、计分与输入锁留在各面板里，保证自动测试能直接驱动与玩家点击同一套入口。
 ##
-## 三个面板都挂在 `MinigameView/Board/PanelHost`（600x224）下，内部坐标系从该区域左上角算起：
+## 点击类面板在 600x240 的 `MinigameView/Board/PanelHost` 内使用 600x224，坐标从宿主左上角算起：
 ## 左侧 0-222 是棋盘格，右侧 236-600 是规则/计分/按钮侧栏。
 
 const PANEL_SIZE := Vector2(600, 224)

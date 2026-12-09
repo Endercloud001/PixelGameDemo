@@ -774,24 +774,28 @@ func test_stage4_v2_archives_still_decode_without_migration() -> void:
 func test_panels_stay_inside_the_640x360_viewport_and_the_240px_board_limit() -> void:
 	var view := _run.get_event_minigame_view()
 	var host := view.get_node("Board/PanelHost") as Control
-	assert_bool(host.size.is_equal_approx(Vector2(600, 224))).is_true()
-	assert_bool((view.get_node("Background") as Control).size.is_equal_approx(Vector2(640, 360))).is_true()
+	var host_rect := host.get_global_rect()
+	var viewport := (view.get_node("Background") as Control).get_global_rect()
+	var abandon_rect := (view.get_node("Board/Abandon") as Control).get_global_rect()
+	assert_bool(host_rect.is_equal_approx(Rect2(20, 112, 600, 240))).is_true()
+	assert_bool(viewport.is_equal_approx(Rect2(0, 0, 640, 360))).is_true()
+	assert_bool(abandon_rect.is_equal_approx(Rect2(480, 12, 140, 36))).is_true()
+	assert_bool(viewport.encloses(host_rect)).is_true()
+	assert_bool(not host_rect.intersects(abandon_rect)).is_true()
 
-	_start_at_event(11, MEMORY_EVENT, FLOOR_TWO)
-	var memory := _memory_flip()
-	assert_bool(memory.size.is_equal_approx(MinigameUi.PANEL_SIZE)).is_true()
+	for event_id: String in [MEMORY_EVENT, BLACKJACK_EVENT, MINESWEEPER_EVENT, "stack_sort_stall", "klotski_box"]:
+		var floor_index := FLOOR_THREE if event_id == MINESWEEPER_EVENT else FLOOR_TWO
+		_start_at_event(11, event_id, floor_index)
+		var panel_rect := _open_choice().get_global_rect()
+		assert_bool(panel_rect.has_area() and host_rect.encloses(panel_rect))\
+			.override_failure_message("%s 面板超出小游戏宿主" % event_id).is_true()
+		assert_bool(_run.abandon_event_minigame()).is_true()
+		await get_tree().process_frame
+
 	assert_float(_board_extent(MemoryFlipPanel.COLUMNS, MemoryFlipPanel.CARD_SIZE, MemoryFlipPanel.CARD_GAP))\
 		.is_less_equal(240.0)
 	assert_float(_board_extent(MinesweeperPanel.COLUMNS, MinesweeperPanel.CELL_SIZE, MinesweeperPanel.CELL_GAP))\
 		.is_less_equal(240.0)
-	# 面板整体落在 640x360 逻辑视口内，底部「放弃小游戏」按钮不被遮挡。
-	var rect := memory.get_global_rect()
-	assert_float(rect.position.x).is_greater_equal(0.0)
-	assert_float(rect.position.y).is_greater_equal(0.0)
-	assert_float(rect.end.x).is_less_equal(640.0)
-	assert_float(rect.end.y).is_less_equal(360.0)
-	var abandon := view.get_node("Board/Abandon") as Control
-	assert_float(abandon.get_global_rect().position.y).is_greater_equal(rect.end.y)
 
 
 func _board_extent(columns: int, cell_size: float, gap: float) -> float:

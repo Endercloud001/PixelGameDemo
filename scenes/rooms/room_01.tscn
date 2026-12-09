@@ -27,6 +27,8 @@ offset_right = 640.0
 offset_bottom = 180.0
 color = Color(0.094, 0.102, 0.141, 1)
 
+[node name="ThemeDecor" type="Node2D" parent="."]
+
 [node name="Floor" type="StaticBody2D" parent="."]
 position = Vector2(320, 172)
 disable_mode = 2

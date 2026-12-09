@@ -12,11 +12,15 @@ const STUB_ID := "stub"
 const MEMORY_FLIP_ID := "memory_flip"
 const BLACKJACK_ID := "blackjack"
 const MINESWEEPER_ID := "minesweeper"
+const STACK_SORT_ID := "stack_sort"
+const KLOTSKI_ID := "klotski"
 const DEFAULT_PANELS := {
 	STUB_ID: preload("res://scripts/ui/minigames/stub_minigame.gd"),
 	MEMORY_FLIP_ID: preload("res://scripts/ui/minigames/memory_flip.gd"),
 	BLACKJACK_ID: preload("res://scripts/ui/minigames/blackjack.gd"),
 	MINESWEEPER_ID: preload("res://scripts/ui/minigames/minesweeper.gd"),
+	STACK_SORT_ID: preload("res://scripts/ui/minigames/stack_sort_minigame.gd"),
+	KLOTSKI_ID: preload("res://scripts/ui/minigames/klotski_minigame.gd"),
 }
 
 static var _panels: Dictionary = {}

@@ -59,43 +59,43 @@ offset_bottom = 360.0
 
 [node name="Title" type="Label" parent="MinigameView/Board"]
 offset_left = 20.0
-offset_top = 4.0
-offset_right = 620.0
-offset_bottom = 28.0
+offset_top = 8.0
+offset_right = 470.0
+offset_bottom = 32.0
 mouse_filter = 2
 
 [node name="Subtitle" type="Label" parent="MinigameView/Board"]
 offset_left = 20.0
-offset_top = 26.0
-offset_right = 620.0
-offset_bottom = 46.0
+offset_top = 34.0
+offset_right = 470.0
+offset_bottom = 54.0
 mouse_filter = 2
 
 [node name="Body" type="Label" parent="MinigameView/Board"]
 offset_left = 20.0
-offset_top = 46.0
-offset_right = 620.0
-offset_bottom = 82.0
+offset_top = 58.0
+offset_right = 470.0
+offset_bottom = 104.0
 mouse_filter = 2
 autowrap_mode = 3
 
 [node name="PanelHost" type="Control" parent="MinigameView/Board"]
 offset_left = 20.0
-offset_top = 84.0
+offset_top = 112.0
 offset_right = 620.0
-offset_bottom = 308.0
+offset_bottom = 352.0
 mouse_filter = 2
 
 [node name="Abandon" type="ColorRect" parent="MinigameView/Board"]
-offset_left = 20.0
-offset_top = 312.0
-offset_right = 180.0
-offset_bottom = 348.0
+offset_left = 480.0
+offset_top = 12.0
+offset_right = 620.0
+offset_bottom = 48.0
 color = Color(0.19, 0.25, 0.3, 1)
 
 [node name="Label" type="Label" parent="MinigameView/Board/Abandon"]
 offset_left = 10.0
-offset_right = 150.0
+offset_right = 140.0
 offset_bottom = 36.0
 mouse_filter = 2
 vertical_alignment = 1

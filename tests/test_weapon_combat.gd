@@ -153,13 +153,16 @@ func test_petrification_keeps_boss_phase_and_started_volley_running() -> void:
 	assert_float(boss.get_slow_ratio()).is_equal(0.25)
 
 
-func test_elite_status_duration_uses_configured_resistance() -> void:
+func test_elite_status_duration_uses_configured_resistance(scale_value: float, duration: int,
+		test_parameters := [[1.0, 10], [0.5, 5]]) -> void:
 	_room.set_node_mode(true)
 	_room.configure_wave([Enemy.KIND_ELITE], [400])
 	var elite := _room.get_enemy()
 	elite.set_physics_process(true)
+	assert_float(elite.status_duration_scale).is_equal(1.0)
+	elite.status_duration_scale = scale_value
 	elite.apply_status(&"staff", &"petrify", 1.0, 10)
-	await _advance(4)
+	await _advance(duration - 1)
 	assert_bool(elite.is_petrified()).is_true()
 	await _advance(1)
 	assert_bool(elite.is_petrified()).is_false()
@@ -303,14 +306,37 @@ func test_aerial_followup_changes_only_the_second_hit(enhanced: bool, airborne: 
 	assert_array(_raw_damage(hits)).is_equal([5, damage])
 
 
-func test_shadow_leech_recovers_a_fraction_of_each_hit(enhanced: bool, restored: int,
-		test_parameters := [[false, 2], [true, 4]]) -> void:
+func test_shadow_leech_heals_after_both_hits_using_total_actual_loss(enhanced: bool, enemy_hp: int,
+		restored: int, test_parameters := [[false, 30, 3], [true, 30, 4], [true, 6, 2]]) -> void:
 	_equip("dual_blades")
 	_player.apply_run_marks(_contract_marks("dual_blades_shadow_leech", enhanced))
 	_player.set_health(10)
+	if enemy_hp < _enemy.get_health():
+		_enemy.take_damage(_enemy.get_health() - enemy_hp, _player.position)
 	_source.set_frames(_hold(24))
-	await _advance(24)
+	await _advance(4)
+	assert_int(_combat.get_hit_count()).is_equal(1)
+	assert_int(_player.get_health()).is_equal(10)
+	await _advance(20)
+	assert_int(_combat.get_hit_count()).is_equal(2)
 	assert_int(_player.get_health()).is_equal(10 + restored)
+
+
+func test_shadow_leech_gives_no_heal_when_only_one_slash_hits(scenario: String, hp: int,
+		test_parameters := [["jump", 10], ["first_miss", 10], ["second_miss", 9]]) -> void:
+	_equip("dual_blades")
+	_player.apply_run_marks(_contract_marks("dual_blades_shadow_leech", true))
+	_player.set_health(10)
+	await _advance(5)
+	if scenario == "first_miss":
+		_enemy.position.x = 400
+	_source.set_frames(_hold(35, 6 if scenario == "jump" else -1))
+	await _advance(5)
+	if scenario != "jump":
+		_enemy.position.x = 225 if scenario == "first_miss" else 400
+	await _advance(30)
+	assert_int(_combat.get_hit_count()).is_equal(1)
+	assert_int(_player.get_health()).is_equal(hp)
 
 
 func test_scatter_uses_available_slots_and_concentrates_the_rest(enhanced: bool, damage: int,

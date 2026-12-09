@@ -51,6 +51,7 @@ var _blades := LongswordSlash.new(2, 3, 6, 5, Rect2(6, -10, 25, 20))
 var _queued_slash := false
 var _second_slash_pending := false
 var _first_slash_landed := false
+var _combo_actual_hp_loss := 0
 var _next_combo_haste := 0.0
 var _next_attack_id := 0
 
@@ -75,6 +76,7 @@ func reset() -> void:
 	melee_landed = false
 	is_second_slash = false
 	_first_slash_landed = false
+	_combo_actual_hp_loss = 0
 	_next_combo_haste = 0.0
 	_bow_light_cooldown = 0
 	cancel_input()
@@ -162,6 +164,8 @@ func _start_melee(slash: LongswordSlash, facing: int, second := false) -> void:
 	melee_mechanics = _mechanics
 	melee_landed = false
 	is_second_slash = second
+	if not second:
+		_combo_actual_hp_loss = 0
 	slash.windup_scale = 1.0
 	slash.recovery_scale = 1.0
 	if weapon_id == LONGSWORD:
@@ -174,6 +178,19 @@ func _start_melee(slash: LongswordSlash, facing: int, second := false) -> void:
 		_next_combo_haste = 0.0
 	slash.start(facing)
 	melee_attack_id = next_attack_id()
+
+
+## 疾影吸血在第二斩命中时解锁，后续目标补足两斩累计伤害对应的回血差额。
+func record_melee_hit(actual_hp_loss: int) -> int:
+	var previous_loss := _combo_actual_hp_loss
+	var second_already_landed := melee_landed
+	melee_landed = true
+	_combo_actual_hp_loss += actual_hp_loss
+	if not is_second_slash or not _first_slash_landed:
+		return 0
+	var ratio := float(melee_mechanics.get("shadow_leech", {}).get("heal_ratio", 0.0))
+	var previous_heal := roundi(previous_loss * ratio) if second_already_landed else 0
+	return roundi(_combo_actual_hp_loss * ratio) - previous_heal
 
 
 func _finish_slash_hits() -> void:

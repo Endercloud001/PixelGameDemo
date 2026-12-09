@@ -24,7 +24,8 @@ static func mechanic_parameters(marks: Array, weapon_id: String) -> Dictionary:
 			for contract: Dictionary in ContractDraft.load_catalog(ContractDraft.CATALOG_PATH):
 				if contract.has("mechanic_id"):
 					_mechanic_catalog[contract.mark.id] = contract
-					_mechanic_catalog[contract.negative_mark.id] = contract
+					if contract.get("negative_mark") is Dictionary:
+						_mechanic_catalog[contract.negative_mark.id] = contract
 		var contract: Dictionary = _mechanic_catalog.get(mark.get("id"), {})
 		if contract.get("mechanic_id") != effect.trim_prefix("mechanic."):
 			continue

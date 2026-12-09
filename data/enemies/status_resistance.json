@@ -3,7 +3,7 @@
 	"enemies": {
 		"chaser": {},
 		"plant": {},
-		"elite": {"status_duration_scale": 0.5},
+		"elite": {"status_duration_scale": 1.0},
 		"chimera_boss": {}
 	}
 }

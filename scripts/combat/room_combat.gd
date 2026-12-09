@@ -419,13 +419,12 @@ func _settle_player_attack(enemy: Enemy, actions: WeaponActionsScript, mechanics
 	_player.register_attack_target(enemy)
 	if receipt.is_empty():
 		return
-	actions.melee_landed = true
+	var restored := actions.record_melee_hit(receipt.actual_hp_loss)
 	var point := enemy.get_visual_anchor()
 	if crit_bonus > 0.0 and receipt.is_crit:
 		_trace(point + Vector2(-5, -6), point + Vector2(5, 6), BOW_GOLD)
 	if actions.is_second_slash and mechanics.has("aerial_followup") and not _player.is_grounded():
 		_trace(point + Vector2(-5, 4), point + Vector2(5, -4), Color(0.59, 0.85, 1.0))
-	var restored := roundi(receipt.actual_hp_loss * float(mechanics.get("shadow_leech", {}).get("heal_ratio", 0.0)))
 	if restored > 0:
 		_player.heal(restored)
 		_trace(point, origin, Color(0.71, 0.45, 0.88))

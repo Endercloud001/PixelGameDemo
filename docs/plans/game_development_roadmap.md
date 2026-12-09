@@ -41,7 +41,7 @@
    → /code-review →（/pr）→ /retro
 ```
 
-**当前位置：阶段 1–3 与跨阶段专项阶段 3.5（`640×360` 逻辑分辨率与寒蝉点阵体 16px，[ADR-0005](../ADRs/0005-logical-resolution-and-ui-font.md)）均已完成并验收；下一步为启动阶段 4（武器与构筑广度）G1。** 阶段 1（`#33–#38`）、阶段 2（`#43–#49`）与阶段 3（`#62–#66`）均已走完 G1–G8 并归档；并行 D5 弓原型已由用户拍板定案（见 §7 D5）。
+**当前位置：阶段 1–3 与跨阶段专项阶段 3.5（`640×360` 逻辑分辨率与寒蝉点阵体 16px，[ADR-0005](../ADRs/0005-logical-resolution-and-ui-font.md)）均已完成并验收；阶段 4（武器与构筑广度）G1–G5 已完成并发布 Issues `#75–#81`，即将合入规格文档 PR 并启动 G6 实施。** 阶段 1（`#33–#38`）、阶段 2（`#43–#49`）与阶段 3（`#62–#66`）均已走完 G1–G8 并归档；并行 D5 弓原型已由用户拍板定案（见 §7 D5）。
 
 > 进度更新（2026-12-09）：
 > - **阶段 1（占位三层 24 节点贯通）**：Issues `#33–#38` 已通过 [PR #39](https://github.com/Endercloud001/PixelGameDemo/pull/39) 合入 `main`，规格与工单迁入 [`../archived/stage-1/`](../archived/stage-1/) 冻结；阶段 1 复盘改进项已随 [PR #41](https://github.com/Endercloud001/PixelGameDemo/pull/41) 合入 `main@7bb04e9`。
@@ -49,6 +49,7 @@
 > - **阶段 2 G8 复盘与候选硬化**：G8 复盘改进项（[复盘报告](../retro/retro_%2343-%2349_stage2_improvement.md)、`/grill` 独立子代理规则、远程植物冷却调整）已随 [PR #59](https://github.com/Endercloud001/PixelGameDemo/pull/59) 合入 `main`；候选产物 SHA 绑定与托管 Android 模拟器 24 节点烟测（`.github/workflows/android-candidate.yml`）已随 [PR #60](https://github.com/Endercloud001/PixelGameDemo/pull/60) 合入 `main@a5ff6e3`。阶段 2 规格、工单与映射已整体迁入 [`../archived/stage-2/`](../archived/stage-2/) 冻结。用例数、包体字节与真机采样以 CI、导出脚本与归档记录为准，本文不重复缓存。
 > - **阶段 3（持久化）G1–G8 收口**：独立子代理 G1 访谈（[阶段 3 访谈记录](../grilling/2026-12-08-stage3-grilling.md)，Q1–Q13）、两轮 G3 技术调研（[持久化与 Android 生命周期调研](../research/persistence_and_android_lifecycle_survey.md)、[二次可行性调研](../research/stage3_feasibility_review.md)）、[GLOSSARY](../../GLOSSARY.md#持久化) 与 [ADR-0004](../ADRs/0004-persistence-partition-and-atomic-save.md) 随 [PR #67](https://github.com/Endercloud001/PixelGameDemo/pull/67) 合入；Issues `#62–#66`（[PR #68–#72](https://github.com/Endercloud001/PixelGameDemo/pulls?q=is%3Apr+is%3Aclosed)）已全部合入 `main@59149b2` 并关闭，完成 Windows 双进程冷启、MuMu 12（Android 15）与 GitHub Actions API 34 模拟器两次 `force-stop` 强杀冷启恢复及包体门禁验收。阶段 3 复盘见 [复盘报告](../retro/retro_%2362-%2366_stage3_persistence.md)，规格、工单与映射已整体迁入 [`../archived/stage-3/`](../archived/stage-3/) 冻结。
 > - **阶段 3.5（跨阶段专项：逻辑分辨率与汉字清晰度）**：经一手调研（[分辨率与清晰度调研](../research/ui_resolution_and_clarity_survey.md)）、双端四方案并排原型（`origin/prototype/ui-clarity@0615e82`，不合入 `main`）与用户拍板（[阶段 3.5 访谈纪要](../grilling/2026-12-09-phase3.5-resolution-grilling.md)、[ADR-0005](../ADRs/0005-logical-resolution-and-ui-font.md)），主线已升级至 `640×360` 逻辑视口（桌面默认 `1280×720`、`FollowCamera.zoom = Vector2(2, 2)`）并统一替换为单字库 `ChillBitmap 16px`（SIL OFL 1.1），全量 UI/触控/飘字/24 节点取证链同步迁移并通过双端门禁与托管 CI（[PR #74](https://github.com/Endercloud001/PixelGameDemo/pull/74)）。
+> - **阶段 4（武器与构筑广度）G1–G5 收口**：独立子代理完成第 1–3 轮 `/grill-with-docs`（[阶段 4 访谈记录](../grilling/2026-12-09-stage4-grilling.md)，Q1–Q16；确认跳过 G2 原型），GPT 6.2-Sol 完成 G3 实现与开源许可调研（[阶段 4 实现调研](../research/stage4_weapons_and_build_implementation_survey.md)），已落盘 [GLOSSARY](../../GLOSSARY.md)、[ADR-0006](../ADRs/0006-four-weapons-and-build-carryover.md)、[ADR-0003](../ADRs/0003-json-data-and-validation.md) 校验补充、正式规格（[stage-4-weapons-and-build.spec.md](../specs_and_tickets/stage-4-weapons-and-build.spec.md)）与工单映射（[stage-4-weapons-and-build.tickets.md](../specs_and_tickets/stage-4-weapons-and-build.tickets.md)，Issues `#75–#81`，`FAIL=0`），随文档 PR 合入 `main` 后启动 G6 实施。
 
 ### 3.2 每个阶段都要过的闸门
 
@@ -227,7 +228,7 @@
 ## 8. 迷雾（Not yet specified）
 
 - 第 2 层两个场景变体里的具体敌人与召唤 Boss 机制；第 3 层 Boss。
-- 三层难度曲线与敌人数值；锁血保护的每层/每局限次；重选主武器的完整保留规则（[GLOSSARY](../../GLOSSARY.md) 标「待定」）。
+- 三层难度曲线与敌人数值；锁血保护的每层/每局限次。（注：重选主武器的完整保留规则已于阶段 4 G1/ADR-0006 收口。）
 - 事件清单、五个小游戏的规则与档位阈值、印记池条目、角色 B/C/D 设定。
 - 首次进入的体验：主菜单、教程或引导、暂停、设置、死亡后统计；手柄是否支持。
 - 发布渠道与要求：商店页、图标与版本号、签名、上架政策（届时查一手来源）。
@@ -264,7 +265,7 @@
 
 ### 当前可推进事项（进入阶段 4：武器与构筑广度）
 
-1. **启动阶段 4 G1（当前主线）**：合入 [PR #74](https://github.com/Endercloud001/PixelGameDemo/pull/74) 后从最新 `main` 启动阶段 4 独立子代理 `/grill-with-docs` 访谈与 G3 调研，承接 §7 D5 已定案的弓方案，收敛 4A（远程武器与触屏自动瞄准）、4B（对位印记与换武器）、4C（双刃、印记池与平衡模拟）的规格边界后再进入 `/to-spec`（G4）与 `/to-tickets`（G5）。
+1. **推进阶段 4 G6 实施（当前主线）**：合入阶段 4 G1–G5 文档与规格 PR 至 `main` 后，从最新 `main` 切出独立 worktree 并行启动 Issues `#75`（T1）与 `#76`（T2），沿 `T1/T2 → T3 → T4 ∥ T5 → T6 → T7` 依次推进 TDD 实施、双轴评审、无头平衡模拟与双端验收。
 2. **用户侧并行试玩与原型（不阻塞阶段 4）**：
    - 在 `640×360` 新主线上实机试玩，核对汉字清晰度与 30–40 分钟整局节奏（必要时按 §10 校准）；
    - `origin/prototype/d5-bow@17c5c6b` 的 Android 真机手感复验（供阶段 4A 实现参考）；

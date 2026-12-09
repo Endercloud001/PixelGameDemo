@@ -1,0 +1,60 @@
+{
+  "spec_doc": "docs/specs_and_tickets/stage-4-weapons-and-build.spec.md",
+  "note": "blocked_by_issues 一律为 GitHub issue 号（直接阻塞边，无传递边）。阶段 4 工单 T1-T7 对应 #75-#81。",
+  "tickets": [
+    {
+      "ticket": 1,
+      "issue": 75,
+      "title": "[阶段 4 T1] 四武器动作框架、两键自动瞄准、地形分层与 8 槽弹道溢出池",
+      "blocked_by_issues": []
+    },
+    {
+      "ticket": 2,
+      "issue": 76,
+      "title": "[阶段 4 T2] 四武器契约目录、对位映射表、ADR-0003 严格校验与存档 v1→v2 迁移",
+      "blocked_by_issues": []
+    },
+    {
+      "ticket": 3,
+      "issue": 77,
+      "title": "[阶段 4 T3] 统一伤害回执、屏障/状态聚合与弓/长剑/双刃特色契约",
+      "blocked_by_issues": [
+        75,
+        76
+      ]
+    },
+    {
+      "ticket": 4,
+      "issue": 78,
+      "title": "[阶段 4 T4] 法杖 10 条专属契约、长按优先级与多机制条 HUD",
+      "blocked_by_issues": [
+        77
+      ]
+    },
+    {
+      "ticket": 5,
+      "issue": 79,
+      "title": "[阶段 4 T5] 开局选四武器、同槽互斥替换、弓冲突二次确认与单屏换武器事务",
+      "blocked_by_issues": [
+        76
+      ]
+    },
+    {
+      "ticket": 6,
+      "issue": 80,
+      "title": "[阶段 4 T6] 无头纯 GDScript 蒙特卡洛平衡模拟、套利对抗与数值校准",
+      "blocked_by_issues": [
+        78,
+        79
+      ]
+    },
+    {
+      "ticket": 7,
+      "issue": 81,
+      "title": "[阶段 4 T7] 双端导出烟测、24 节点触屏适配、重负载性能与包体门禁收口",
+      "blocked_by_issues": [
+        80
+      ]
+    }
+  ]
+}

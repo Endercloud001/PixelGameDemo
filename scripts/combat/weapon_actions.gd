@@ -95,12 +95,12 @@ func advance_melee(buffer: InputBuffer, tick: int, facing: int, can_start: bool)
 			buffer.clear(InputBuffer.ATTACK)
 
 
-func finish_movement(jumped: bool, facing: int) -> void:
+func finish_movement(jumped: bool, facing: int, can_start: bool) -> void:
 	if not _second_slash_pending:
 		return
 	if jumped:
 		_second_slash_pending = false
-	elif _blades.is_idle():
+	elif can_start and _blades.is_idle():
 		_second_slash_pending = false
 		_start_melee(_blades, facing)
 

@@ -73,6 +73,40 @@ func test_dual_blades_only_cancels_on_accepted_jump() -> void:
 	await _advance(30)
 	assert_int(_combat.get_hit_count()).is_equal(1)
 
+func test_dual_blades_landing_buffered_jump_cancels_second_slash() -> void:
+	_equip("dual_blades")
+	_enemy.position.x = 400.0
+	_player.reset_for_room(Vector2(200, 128))
+	_source.set_frames(_hold(20, 9))
+
+	await _advance(10)
+	assert_bool(_player.is_grounded()).is_false()
+	assert_float(_player.velocity.y).is_greater(0.0)
+	await _advance(1)
+	assert_float(_player.velocity.y).is_less(0.0)
+	await _advance(1)
+	assert_bool(_player.is_slashing()).is_false()
+
+
+func test_dual_blades_second_slash_waits_until_hitstun_ends() -> void:
+	_equip("dual_blades")
+	_enemy.position.x = 400.0
+	_source.set_frames(_hold(30))
+
+	await _advance(10)
+	assert_int(_player.get_slash_phase()).is_equal(LongswordSlash.Phase.RECOVERY)
+	assert_bool(_player.take_damage(1, _enemy.position)).is_true()
+	await _advance(2)
+	assert_bool(_player.is_in_hitstun()).is_true()
+	assert_bool(_player.is_slashing()).is_false()
+
+	await _advance(_player.get_hitstun_ticks())
+	assert_bool(_player.is_slashing()).is_false()
+	await _advance(1)
+	assert_int(_player.get_slash_phase()).is_equal(LongswordSlash.Phase.ANTICIPATION)
+	assert_int(_player.get_slash_phase_frame()).is_equal(1)
+
+
 func _release() -> ActionState:
 	var frame := ActionState.new()
 	frame.attack_released = true

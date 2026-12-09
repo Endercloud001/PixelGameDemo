@@ -727,17 +727,19 @@ func _physics_process(delta: float) -> void:
 		return
 
 	_update_invulnerability_visual()
-	weapon_actions.advance_melee(_input_buffer, tick, facing, _hitstun_ticks <= 0)
-	if _hitstun_ticks > 0:
+	var can_start_attack := _hitstun_ticks <= 0
+	weapon_actions.advance_melee(_input_buffer, tick, facing, can_start_attack)
+	if not can_start_attack:
 		_update_hitstun(delta)
 	else:
 		_update_facing(actions.move_axis)
 		_update_horizontal(actions.move_axis, delta)
 		_update_vertical(actions, delta, tick)
-	weapon_actions.finish_movement(_jump_started_this_tick, facing)
 	move_and_slide()
 	_floor_contact_valid = true
 	_update_grounded_state(tick)
+	weapon_actions.finish_movement(_jump_started_this_tick, facing, can_start_attack)
+	_jump_started_this_tick = false
 	_update_visual_anchor()
 	_update_slash_visual()
 
@@ -888,7 +890,6 @@ func _update_grounded_state(tick: int) -> void:
 		if not _jumping and not _jump_started_this_tick:
 			_coyote.notify_left_ground(tick)
 	_was_on_floor = on_floor
-	_jump_started_this_tick = false
 
 
 func bind_parameters(source: FeelParameters) -> void:

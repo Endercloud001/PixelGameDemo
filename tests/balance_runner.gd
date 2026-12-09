@@ -181,8 +181,13 @@ static func _git_head_sha() -> String:
 
 static func _git_dirty() -> bool:
 	var output := []
-	var code := OS.execute("git", ["status", "--porcelain"], output, true)
-	return code == 0 and not output.is_empty()
+	var code := OS.execute("git", ["status", "--porcelain"], output, false)
+	if code != 0:
+		return true
+	for line: String in output:
+		if not line.strip_edges().is_empty():
+			return true
+	return false
 
 
 ## 供 CLI 与 gdUnit4 回归测试共用的纯模拟入口。

@@ -22,6 +22,8 @@ const GROUPS := [
 	"crit_chance",
 	"invulnerability",
 	"max_health",
+	"gale_stride",
+	"steady_aim",
 ]
 
 
@@ -145,7 +147,8 @@ func test_real_catalog_combat_groups_have_a_common_to_epic_gradient() -> void:
 		by_group[group].append(contract)
 
 	for group in ["attack_damage", "attack_anticipation", "attack_recovery",
-			"attack_range", "crit_chance", "invulnerability", "max_health"]:
+			"attack_range", "crit_chance", "invulnerability", "max_health",
+			"gale_stride", "steady_aim"]:
 		var tiers: Array = by_group[group]
 		assert_int(tiers.size()).is_equal(3)
 		var magnitudes := tiers.map(func(c: Dictionary) -> float:

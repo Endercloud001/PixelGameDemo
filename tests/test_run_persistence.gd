@@ -938,8 +938,9 @@ func test_v1_to_bow_then_back_keeps_reselect_checkpoint_and_discards_unspent_poi
 	_reload()
 	assert_str(_run.get_run_state().weapon_id).is_equal("longsword")
 
-	# 扩池会改变奖励抽取；换武器检查点改为固定构造，避免断言随池大小漂移。
-	_write_reselect_checkpoint(0, "longsword", ["attack_damage_common", "longsword_guard_barrier"])
+	# 从 v1 迁移恢复出的真实状态继续推进到第 1 层 Boss 换武器检查点：
+	# 保留迁移后的印记与 claim id，只追加本票所需的失衡印记。
+	_write_reselect_checkpoint(_run.get_run_state().snapshot(), 0, ["longsword_guard_barrier"])
 	_reload()
 	_expect_phase(RunSaveCodec.WEAPON_RESELECT)
 	var funds := _run.get_run_state().currency
@@ -972,8 +973,14 @@ func test_v1_to_bow_then_back_keeps_reselect_checkpoint_and_discards_unspent_poi
 	assert_array(_run.get_run_state().positive_marks.filter(func(mark: Dictionary) -> bool:
 		return mark.get("source_contract_id") == "bow_crit_chance_common"
 	)).has_size(1)
+	# v1 迁移恢复出的攻击伤害印记必须一路随检查点走到换武器并转换，而不是被空状态覆盖。
+	assert_array(_run.get_run_state().positive_marks.filter(func(mark: Dictionary) -> bool:
+		return mark.get("source_contract_id") == "bow_attack_damage_common"
+	)).has_size(1)
 
-	_write_reselect_checkpoint(1, "bow", ["bow_crit_chance_common"])
+	# 基于第 1 次换武器提交后的真实状态推进到第 2 层 Boss：
+	# 上一屏未花完的 2 点不得结转，因此这里必须重新预览为 0 点。
+	_write_reselect_checkpoint(_run.get_run_state().snapshot(), 1, [])
 	_reload()
 	_expect_phase(RunSaveCodec.WEAPON_RESELECT)
 	view = _reselect()
@@ -998,22 +1005,22 @@ func _catalog_contract(id: String) -> Dictionary:
 	return {}
 
 
-## 固定构造第 1/2 层 Boss 后的换武器检查点：只领取给定契约，不依赖随机抽取。
-## 扩池新增通用契约后，真实抽取序列会变化，所以旧断言必须钉在确定状态上。
-func _write_reselect_checkpoint(floor_index: int, weapon_id: String, claim_ids: Array) -> void:
-	var route := RouteGenerator.generate(5)
-	var state := RunState.new(5, [], weapon_id)
-	assert_bool(state.advance_to(0, 0)).is_true()
-	state.begin_battle()
-	assert_bool(state.report_battle_result(true)).is_true()
+## 基于当前真实快照推进到第 1/2 层 Boss 后的换武器检查点。
+##
+## 不从零构造：`base` 必须是 `_run.get_run_state().snapshot()`，从而保留 v1 迁移结果
+## 与上一次换武器提交后的印记/claim id；`claim_ids` 只用于补足本用例需要的额外契约，
+## 不依赖随机奖励抽取。扩池改变抽取序列时本用例仍保持确定。
+func _write_reselect_checkpoint(base: Dictionary, floor_index: int, claim_ids: Array) -> void:
+	var route: Array[Dictionary] = []
+	route.assign(_run.get_route())
+	var state := RunState.from_snapshot(base.duplicate(true), route)
 	for id: String in claim_ids:
+		var pending := state.snapshot()
+		pending["reward_pending"] = true
+		state = RunState.from_snapshot(pending, route)
 		assert_bool(state.claim_contract_reward(
 			state.pending_reward_id(), _catalog_contract(id), true
 		)).is_true()
-		var forced := state.snapshot()
-		forced["reward_pending"] = true
-		forced["node_settled"] = false
-		state = RunState.from_snapshot(forced, route)
 	var snapshot := state.snapshot()
 	snapshot["floor_index"] = floor_index
 	snapshot["node_index"] = RouteGenerator.NODES_PER_FLOOR - 1
@@ -1026,7 +1033,6 @@ func _write_reselect_checkpoint(floor_index: int, weapon_id: String, claim_ids: 
 	snapshot["node_settled"] = false
 	snapshot["weapon_reselect_pending"] = true
 	snapshot["floors_cleared"] = floor_index + 1
-	snapshot["initial_weapon_id"] = "longsword"
 	var boss_state := RunState.from_snapshot(snapshot, route)
 	var record := RunSaveCodec.encode(
 		SLOT, "reselect-checkpoint-%d" % floor_index, RunSaveCodec.WEAPON_RESELECT, 8,

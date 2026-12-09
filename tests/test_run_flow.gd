@@ -92,11 +92,13 @@ func _merge_seed_setup() -> Dictionary:
 		for first_index in first.size():
 			var common: Dictionary = first[first_index]
 			if common.has("mechanic_id") or common["rarity"] != "common" \
-					or common["mark"]["effect"] != "player.max_health":
+					or common["mark"]["effect"] != "player.max_health" \
+					or not common.get("negative_mark") is Dictionary:
 				continue
 			for second_index in second.size():
 				var higher: Dictionary = second[second_index]
-				if higher.has("mechanic_id") or higher["mark"]["id"] != common["mark"]["id"]:
+				if higher.has("mechanic_id") or higher["mark"]["id"] != common["mark"]["id"] \
+						or not higher.get("negative_mark") is Dictionary:
 					continue
 				if absf(float(higher["mark"]["amount"])) <= absf(float(common["mark"]["amount"])):
 					continue
@@ -575,15 +577,14 @@ func test_second_battle_ends_with_summary_merging_same_mark_id_and_restarts() ->
 	assert_float(float(health_marks[0]["amount"])).is_equal_approx(
 		float(second["mark"]["amount"]), 0.0001
 	)
-	var penalty: Variant = second["negative_mark"]
-	if penalty is Dictionary:
-		var penalty_marks := merged_after_two.filter(
-			func(mark: Dictionary) -> bool: return mark["id"] == penalty["id"]
-		)
-		assert_int(penalty_marks.size()).is_equal(1)
-		assert_float(float(penalty_marks[0]["amount"])).is_equal_approx(
-			float(penalty["amount"]), 0.0001
-		)
+	var penalty: Dictionary = second["negative_mark"]
+	var penalty_marks := merged_after_two.filter(
+		func(mark: Dictionary) -> bool: return mark["id"] == penalty["id"]
+	)
+	assert_int(penalty_marks.size()).is_equal(1)
+	assert_float(float(penalty_marks[0]["amount"])).is_equal_approx(
+		float(penalty["amount"]), 0.0001
+	)
 
 	assert_bool(_run.select_node(0, 2)).is_true()
 	assert_bool(_run.submit_node_option_leave()).is_true()

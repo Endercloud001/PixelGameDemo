@@ -3,7 +3,7 @@ extends GdUnitTestSuite
 ## 阶段 5 T1b（#94）二/三层三大家族波次接缝：
 ## `RunController` 按 `(种子, 层, 节点, 节点类型, route.variant)` 生成第 2 层
 ## 幻想生物 / 机器人、第 3 层类人的普通与精英敌群，并把 `EnemyProfile` 一起
-## 下发给 `BattleRoom`；首层与二/三层 Boss 占位保持既有逻辑。
+## 下发给 `BattleRoom`，也覆盖 Boss 节点的原型选择。
 ##
 ## 断言四类硬边界：
 ##   1. 普通战 1–2 只且覆盖追击 + 远程，精英战单只冲撞精英（保留 A+B 预警）；
@@ -236,13 +236,14 @@ func test_floor_two_and_three_nodes_use_real_family_waves() -> void:
 				elite_profiles[0].get("charge_telegraph", true)
 			)).is_true()
 
-		# 第 2、3 层 Boss 仍维持 T2a/T2b 之前的单只追击虫占位。
+		var direct_boss: bool = floor_index == 2 or variant == RouteGenerator.VARIANT_FANTASY_BEAST
+		var expected_kind := Enemy.KIND_CHIMERA_BOSS if direct_boss else Enemy.KIND_CHASER
 		assert_array(RunController.battle_wave_kinds(
 			SEED, floor_index, 5, RouteGenerator.TYPE_BOSS, variant
-		)).is_equal([Enemy.KIND_CHASER])
-		assert_array(RunController.battle_wave_profiles(
+		)).is_equal([expected_kind])
+		assert_int(RunController.battle_wave_profiles(
 			SEED, floor_index, 5, RouteGenerator.TYPE_BOSS, variant
-		)).is_empty()
+		).size()).is_equal(1 if direct_boss else 0)
 
 	# 同一个二层节点，两个变体的角色顺序一致但家族配置完全不同。
 	var fantasy := RunController.battle_wave_profiles(

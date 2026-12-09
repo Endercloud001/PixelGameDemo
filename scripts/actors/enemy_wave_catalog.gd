@@ -13,8 +13,7 @@ extends RefCounted
 ##
 ## 波次计划只依赖 `(seed, floor_index, node_index, node_type, route.variant)`，
 ## 同一输入永远得到同一份 kinds / profiles；首层（`floor_index == 0`）不进入本
-## 目录，由 `RunController` 的既有首层路径保持零漂移。第 2、3 层 Boss 节点也
-## 不在这里配置，仍由 T2a/T2b 之前的单只追击虫占位承接。
+## 目录。幻想生物与类人家族的 Boss 复用 `Enemy.KIND_CHIMERA_BOSS`。
 ##
 ## 所有配置都是常量表，取用时一律深拷贝，调用方修改不会污染目录本身。
 
@@ -31,6 +30,7 @@ const FAMILIES: Array[String] = [
 const ROLE_CHASE := "chase"
 const ROLE_RANGED := "ranged"
 const ROLE_ELITE := "elite"
+const ROLE_BOSS := "boss"
 
 const ROLES: Array[String] = [
 	ROLE_CHASE,
@@ -43,6 +43,39 @@ const ROLES: Array[String] = [
 ## 两处严格校验；任何按层放大的键都会被当成未知字段拒绝。
 const PROFILES := {
 	FAMILY_FANTASY_BEAST: {
+		# 宽身、铜角，撞墙后留出一段完整的反击时间。
+		ROLE_BOSS: {
+			"id": "fantasy_beast_boss",
+			"body_size": Vector2(56.0, 36.0),
+			"body_color": Color(0.18, 0.41, 0.31),
+			"outline_color": Color(0.70, 0.82, 0.42),
+			"phase2_outline_color": Color(1.0, 0.57, 0.25),
+			"outline_margin": 3.0,
+			"patch_color": Color(0.87, 0.65, 0.33),
+			"patch_size": Vector2(16.0, 12.0),
+			"patch_offset": Vector2(10.0, -24.0),
+			"max_health": 88,
+			"move_speed": 31.0,
+			"stop_distance": 43.0,
+			"contact_damage": 12,
+			"charge_telegraph": true,
+			"attack": {
+				"opening_cooldown_ticks": 48,
+				"windup_ticks": 32,
+				"charge_speed": 206.0,
+				"stun_ticks": 78,
+				"charge_cooldown_ticks": 104,
+				"opening_volley_cooldown_ticks": 105,
+				"volley_windup_ticks": 25,
+				"volley_cooldown_ticks": 96,
+				"phase2_windup_ticks": 23,
+				"phase2_charge_cooldown_ticks": 84,
+				"phase2_volley_windup_ticks": 21,
+				"phase2_volley_cooldown_ticks": 73,
+				"projectile_speed": 95.0,
+				"projectile_damage": 8,
+			},
+		},
 		# 苔林幻兽：低矮苔绿追猎者、紫色孢囊远程与树皮重角的冲锋精英。
 		ROLE_CHASE: {
 			"id": "fantasy_beast_moss_stalker",
@@ -169,6 +202,39 @@ const PROFILES := {
 		},
 	},
 	FAMILY_HUMANOID: {
+		# 直身、斜挂饰带，半血后以亮色边框提示齐射加快。
+		ROLE_BOSS: {
+			"id": "humanoid_boss",
+			"body_size": Vector2(30.0, 48.0),
+			"body_color": Color(0.23, 0.28, 0.48),
+			"outline_color": Color(0.63, 0.72, 0.92),
+			"phase2_outline_color": Color(1.0, 0.43, 0.67),
+			"outline_margin": 2.0,
+			"patch_color": Color(0.85, 0.62, 0.36),
+			"patch_size": Vector2(7.0, 22.0),
+			"patch_offset": Vector2(5.0, -7.0),
+			"max_health": 96,
+			"move_speed": 34.0,
+			"stop_distance": 66.0,
+			"contact_damage": 11,
+			"attack": {
+				"opening_cooldown_ticks": 220,
+				"windup_ticks": 37,
+				"charge_speed": 183.0,
+				"stun_ticks": 42,
+				"charge_cooldown_ticks": 156,
+				"opening_volley_cooldown_ticks": 19,
+				"volley_windup_ticks": 18,
+				"volley_cooldown_ticks": 53,
+				"phase2_windup_ticks": 27,
+				"phase2_charge_cooldown_ticks": 116,
+				"phase2_volley_windup_ticks": 13,
+				"phase2_volley_cooldown_ticks": 39,
+				"projectile_speed": 140.0,
+				"phase2_projectile_speed": 167.0,
+				"projectile_damage": 8,
+			},
+		},
 		# 三层类人：窄高绯红剑客、紫袍咒术师与金甲冲锋武士。
 		ROLE_CHASE: {
 			"id": "humanoid_blade_raider",
@@ -243,6 +309,8 @@ static func kind_for_role(role: String) -> String:
 			return Enemy.KIND_PLANT
 		ROLE_ELITE:
 			return Enemy.KIND_ELITE
+		ROLE_BOSS:
+			return Enemy.KIND_CHIMERA_BOSS
 	return Enemy.KIND_CHASER
 
 
@@ -275,8 +343,7 @@ static func profile(family: String, role: String) -> Dictionary:
 ## 确定性波次计划：`family` + 与 kinds 槽位对齐的 `profiles`。
 ##
 ## 普通战与首层一致地只生成 1–2 只，三种组合都同时覆盖追击与远程；
-## 精英战固定一只冲撞精英。Boss 与未知节点类型返回空字典，由调用方保留既有
-## 占位逻辑（第 2、3 层 Boss 留待 T2a/T2b）。
+## 精英战固定一只冲撞精英，直接战斗 Boss 固定一只 Boss。
 static func wave_for(
 	seed_value: int, floor_index: int, node_index: int, node_type: String,
 	route_variant: String = "",
@@ -285,6 +352,8 @@ static func wave_for(
 	if family.is_empty():
 		return {}
 	if node_type == RouteGenerator.TYPE_BOSS:
+		if family == FAMILY_HUMANOID or route_variant == RouteGenerator.VARIANT_FANTASY_BEAST:
+			return _plan(family, [ROLE_BOSS])
 		return {}
 	if node_type == RouteGenerator.TYPE_ELITE:
 		return _plan(family, [ROLE_ELITE])
@@ -314,7 +383,7 @@ static func _plan(family: String, roles: Array) -> Dictionary:
 ## 目录自检：合法返回空串，否则返回第一条具体错误。
 ##
 ## 校验项：
-##   1. 三大家族 × 三种角色都存在，且每个配置都通过 `EnemyProfile.validate()`；
+##   1. 三大家族各有三种敌人角色，幻想与类人各有一个 Boss 配置，配置均合法；
 ##   2. 配置键全部落在 `EnemyProfile.FIELDS` 内（任何按层乘数字段都会失败）；
 ##   3. 每个配置都给出外形、主色、边框与饰块，且 id 全局唯一；
 ##   4. 同一家族内三种角色的外形尺寸与主色互不相同；
@@ -328,7 +397,10 @@ static func validate_catalog() -> String:
 			return "缺少家族 %s" % family
 		var sizes := {}
 		var colors := {}
-		for role: String in ROLES:
+		var roles := ROLES.duplicate()
+		if family != FAMILY_ROBOT:
+			roles.append(ROLE_BOSS)
+		for role: String in roles:
 			var entry: Variant = family_table.get(role)
 			if not entry is Dictionary:
 				return "缺少 %s/%s 配置" % [family, role]
@@ -361,10 +433,12 @@ static func validate_catalog() -> String:
 			colors[color] = role
 			if role == ROLE_ELITE and not bool(profile_dict.get("charge_telegraph", true)):
 				return "%s 精英关闭了 A+B 冲锋预警" % family
-	for role: String in ROLES:
+	for role: String in ROLES + [ROLE_BOSS]:
 		var sizes := {}
 		var colors := {}
 		for family: String in FAMILIES:
+			if not PROFILES[family].has(role):
+				continue
 			var entry: Dictionary = PROFILES[family][role]
 			var size: Vector2 = entry["body_size"]
 			if sizes.has(size):

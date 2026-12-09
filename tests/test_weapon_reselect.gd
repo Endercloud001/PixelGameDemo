@@ -1,5 +1,8 @@
 extends GdUnitTestSuite
 
+const RUN_SCENE := preload("res://scenes/run/run.tscn")
+const SLOT := 1
+
 var _catalog := ContractDraft.load_catalog(ContractDraft.CATALOG_PATH)
 
 
@@ -322,3 +325,112 @@ func test_reselect_is_single_screen_and_duplicate_submit_is_rejected() -> void:
 	assert_bool(state.commit_weapon_reselect("")).is_false()
 	assert_dict(state.snapshot()).is_equal(after_first)
 	assert_bool(bool(state.snapshot()["weapon_reselect_pending"])).is_false()
+
+
+## 生产接缝：真实 RunController + 存档 + 换武器（非只点继续），前进地图并拒绝重复事件。
+func test_run_controller_swap_advances_map_saves_weapon_and_rejects_duplicate_event() -> void:
+	var temp := OS.get_environment("TEMP") if OS.get_name() == "Windows" else OS.get_environment("TMPDIR")
+	if temp.is_empty():
+		temp = ProjectSettings.globalize_path("res://reports")
+	var root := temp.replace("\\", "/").path_join(
+		"reselect-review-" + Crypto.new().generate_random_bytes(12).hex_encode()
+	)
+	assert_int(DirAccess.make_dir_recursive_absolute(root)).is_equal(OK)
+
+	var state := _ready_to_swap("longsword", ["longsword_heavy_slash"])
+	var timing := {"total_seconds": 0.0, "battle_seconds": 0.0, "non_battle_seconds": 0.0}
+	var record := RunSaveCodec.encode(
+		SLOT, "review-run", RunSaveCodec.WEAPON_RESELECT, 7, state, [], timing
+	)
+	var file := FileAccess.open(root.path_join("run_slot_1.json"), FileAccess.WRITE)
+	file.store_string(JSON.stringify(record))
+	file.close()
+
+	var run := RUN_SCENE.instantiate() as RunController
+	run.set_save_root(root)
+	add_child(run)
+	assert_int(run.resume_run(SLOT, record)).is_equal(OK)
+	assert_bool(run.is_awaiting_weapon_reselect()).is_true()
+	var view := run.get_node("WeaponReselectView") as WeaponReselectView
+	assert_bool(view.visible).is_true()
+	var visible_screens := 0
+	for node: Node in run.find_children("*", "", true, false):
+		if node is WeaponReselectView and (node as WeaponReselectView).visible:
+			visible_screens += 1
+	assert_int(visible_screens).is_equal(1)
+
+	# 真实换武器（不是 continue），提交后视图关闭、存档武器更新、地图前进。
+	assert_bool(view.select_target("bow")).is_true()
+	assert_bool(view.submit_confirm()).is_true()
+	assert_bool(view.visible).is_false()
+	assert_str(run.get_run_state().weapon_id).is_equal("bow")
+	assert_str(run.get_run_state().initial_weapon_id).is_equal("longsword")
+	var stored := RunSaveCodec.store(root, SLOT).read()
+	assert_int(stored.status).is_equal(SaveStore.Status.OK)
+	assert_str(str(stored.envelope["payload"]["resume_phase"])).is_equal(RunSaveCodec.MAP)
+	assert_str(str(stored.envelope["payload"]["run_state"]["weapon_id"])).is_equal("bow")
+	assert_bool(run.select_node(1, 0)).is_true()
+
+	# 重复事件不能二次提交，且不再改变状态/存档。
+	var after_swap := run.get_run_state().snapshot()
+	var saved_after_swap := RunSaveCodec.store(root, SLOT).read()
+	assert_bool(view.submit_confirm()).is_false()
+	assert_dict(run.get_run_state().snapshot()).is_equal(after_swap)
+	var saved_after_retry := RunSaveCodec.store(root, SLOT).read()
+	assert_int(saved_after_retry.status).is_equal(SaveStore.Status.OK)
+	assert_str(str(saved_after_retry.envelope["payload"]["run_state"]["weapon_id"])).is_equal(
+		str(saved_after_swap.envelope["payload"]["run_state"]["weapon_id"])
+	)
+	assert_bool(run.continue_weapon_reselect()).is_false()
+	assert_bool(run.is_awaiting_weapon_reselect()).is_false()
+
+	run.free()
+	for file_name in DirAccess.get_files_at(root):
+		assert_int(DirAccess.remove_absolute(root.path_join(file_name))).is_equal(OK)
+	assert_int(DirAccess.remove_absolute(root)).is_equal(OK)
+
+
+func _at_rest(ids: Array) -> RunState:
+	var marks: Array = []
+	for id: String in ids:
+		var contract := _contract(id)
+		marks.append(contract["mark"])
+		if contract["negative_mark"] is Dictionary:
+			var negative: Dictionary = contract["negative_mark"].duplicate(true)
+			negative["polarity"] = "negative"
+			marks.append(negative)
+	var state := RunState.from_snapshot({
+		"seed_value": 11,
+		"floor_index": 0,
+		"node_index": 5,
+		"health": 1,
+		"selected_marks": marks,
+	})
+	assert_bool(state.begin_node_option()).is_true()
+	return state
+
+
+## 缓存不能把共享合同字典泄漏给调用方；改一份不能污染另一份或下一次预览。
+func test_cached_rest_enhance_options_are_isolated_copies() -> void:
+	var first := _at_rest(["attack_damage_common"])
+	var first_options := first.rest_enhance_options()
+	assert_bool(first_options.is_empty()).is_false()
+	var leaked: Dictionary = first_options[0]["contract"]
+	assert_bool(leaked.is_empty()).is_false()
+	var original_rarity := str(leaked.get("rarity", ""))
+	var original_amount := float(leaked.get("mark", {}).get("amount", 0.0))
+	leaked["rarity"] = "mutated"
+	var leaked_mark: Dictionary = leaked["mark"]
+	leaked_mark["amount"] = 999.0
+
+	var second := _at_rest(["attack_damage_common"])
+	var second_options := second.rest_enhance_options()
+	assert_bool(second_options.is_empty()).is_false()
+	assert_str(str(second_options[0]["contract"]["rarity"])).is_equal(original_rarity)
+	assert_float(float(second_options[0]["contract"]["mark"]["amount"])).is_equal_approx(
+		original_amount, 0.0001
+	)
+	var again := first.rest_enhance_options()
+	assert_float(float(again[0]["contract"]["mark"]["amount"])).is_equal_approx(
+		original_amount, 0.0001
+	)

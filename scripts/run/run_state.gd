@@ -1129,7 +1129,8 @@ func rest_enhance_options() -> Array[Dictionary]:
 			continue
 		var next := ContractDraft.next_mark_contract(catalog, mark)
 		if not next.is_empty():
-			options.append({"index": index, "contract": next})
+			# 只读缓存里的合同不能泄漏给调用方；每次返回独立深拷贝。
+			options.append({"index": index, "contract": next.duplicate(true)})
 	return options
 
 

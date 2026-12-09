@@ -29,6 +29,8 @@ const FULL_POOL_BONUS := 0.35
 ## 队列是固定种子数，不按成功数补抽；死亡/未击杀/中断保留为分母。
 const QUICK_QUEUE_MAX := 5
 const LARGE_QUEUE_SIZE := 500
+## 合理上界：超过即拒绝（防止误传超大值拖死本机/CI）。
+const MAX_QUEUE_SIZE := 2000
 
 const DATA_FILES: Array[String] = [
 	"res://data/contracts/vertical_slice_2.json",
@@ -46,14 +48,33 @@ const MODEL_FILES: Array[String] = [
 	"res://tests/balance_runner.gd",
 	"res://scripts/combat/weapon_actions.gd",
 	"res://scripts/combat/room_combat.gd",
+	"res://scripts/combat/hit_stop_table.gd",
 	"res://scripts/build/run_build.gd",
 	"res://scripts/build/contract_draft.gd",
+	"res://scripts/actors/player.gd",
 	"res://scripts/actors/enemy.gd",
 	"res://scripts/run/run_state.gd",
 	"res://scripts/run/route_generator.gd",
 	"res://scripts/run/run_controller.gd",
+	"res://scripts/run/shop_inventory.gd",
 	"res://scripts/build/weapon_carryover.gd",
 	"res://scripts/build/contract_selection.gd",
+	"res://scripts/data/economy_rules.gd",
+	"res://scripts/data/shop_rules.gd",
+	"res://scripts/data/shop_items.gd",
+	"res://scripts/data/event_catalog.gd",
+]
+
+## 已知模型近似：只标注、不改变生产玩法；完整证据见 reports/。
+const MODEL_LIMITATIONS: Array[Dictionary] = [
+	{
+		"id": "time_distortion_projectiles_only",
+		"note": "生产延异视阈只减速敌弹；模型用通用减速+闪避近似，仅作量级参考，不能当作精确同源结论",
+	},
+	{
+		"id": "floor_2_3_boss_proxy",
+		"note": "第 2/3 层 Boss 内容未实装，战波次为追击虫占位；Boss 时长仅参考",
+	},
 ]
 
 ## Boss 时长只作诊断参考：首层 55–90s 为规格候选初值；第 2/3 层内容未实装，为代理基准。
@@ -87,11 +108,16 @@ class SimData extends RefCounted:
 
 func _initialize() -> void:
 	var args := _parse_cli_args()
+	if not bool(args["ok"]):
+		print("BALANCE_CLI_ERROR reason=%s" % str(args["error"]))
+		quit(2)
+		return
 	var report := run_simulation(
-		int(args["runs_per_cell"]), str(args["output"]), true, bool(args["compact"])
+		int(args["runs_per_cell"]), str(args["output"]), true,
+		bool(args["compact"]), str(args["baseline_sha"])
 	)
 	var status := str(report.get("status", "EVIDENCE_ERROR"))
-	if status == "DIAGNOSTIC_IN_BAND":
+	if status == "DIAGNOSTIC_IN_BAND" or status == "DIAGNOSTIC_NO_ESTIMATE":
 		quit(0)
 	elif status == "DIAGNOSTIC_OUT_OF_BAND":
 		quit(1)
@@ -103,21 +129,56 @@ static func _parse_cli_args() -> Dictionary:
 	var runs_per_cell := LARGE_QUEUE_SIZE
 	var output := ""
 	var compact := false
+	var baseline_sha := ""
+	var error := ""
 	var raw_args := PackedStringArray()
 	raw_args.append_array(OS.get_cmdline_user_args())
 	raw_args.append_array(OS.get_cmdline_args())
 	for arg: String in raw_args:
-		if arg.begins_with("--runs-per-cell="):
-			runs_per_cell = maxi(1, int(arg.trim_prefix("--runs-per-cell=")))
+		if arg == "--runs-per-cell":
+			if error.is_empty():
+				error = "runs_per_cell_missing_value"
+		elif arg.begins_with("--runs-per-cell="):
+			var parsed := _parse_queue_size(arg.trim_prefix("--runs-per-cell="))
+			if not bool(parsed["ok"]):
+				if error.is_empty():
+					error = str(parsed["error"])
+			else:
+				runs_per_cell = int(parsed["value"])
 		elif arg.begins_with("--output="):
 			output = arg.trim_prefix("--output=").strip_edges()
 		elif arg == "--compact":
 			compact = true
+		elif arg.begins_with("--baseline-sha="):
+			baseline_sha = arg.trim_prefix("--baseline-sha=").strip_edges().to_lower()
+			if not _valid_sha(baseline_sha):
+				if error.is_empty():
+					error = "baseline_sha_invalid"
+	if not error.is_empty():
+		return {
+			"ok": false, "error": error, "runs_per_cell": runs_per_cell,
+			"output": output, "compact": compact, "baseline_sha": baseline_sha,
+		}
 	if output.is_empty():
 		output = "reports/balance-%s/" % _utc_timestamp()
 	if not output.ends_with("/"):
 		output += "/"
-	return {"runs_per_cell": runs_per_cell, "output": output, "compact": compact}
+	return {
+		"ok": true, "error": "", "runs_per_cell": runs_per_cell,
+		"output": output, "compact": compact, "baseline_sha": baseline_sha,
+	}
+
+
+static func _parse_queue_size(text: String) -> Dictionary:
+	var value := text.strip_edges()
+	if not value.is_valid_int():
+		return {"ok": false, "error": "runs_per_cell_not_integer", "value": 0}
+	var parsed := int(value)
+	if parsed < 1:
+		return {"ok": false, "error": "runs_per_cell_below_one", "value": parsed}
+	if parsed > MAX_QUEUE_SIZE:
+		return {"ok": false, "error": "runs_per_cell_above_max", "value": parsed}
+	return {"ok": true, "error": "", "value": parsed}
 
 
 static func _utc_timestamp() -> String:
@@ -204,16 +265,44 @@ static func _compute_data_hash() -> String:
 	return ctx.finish().hex_encode()
 
 
+static func _valid_sha(text: String) -> bool:
+	var value := text.strip_edges().to_lower()
+	return value.length() == 40 and value.is_valid_hex_number()
+
+
 static func _git_ref_sha(ref: String) -> String:
 	var output := []
 	var code := OS.execute("git", ["rev-parse", ref], output, true)
 	if code == 0 and not output.is_empty():
-		return str(output[0]).strip_edges()
+		var sha := str(output[0]).strip_edges().to_lower()
+		if _valid_sha(sha):
+			return sha
 	return "unknown"
 
 
 static func _git_head_sha() -> String:
 	return _git_ref_sha("HEAD")
+
+
+static func _commit_exists(sha: String) -> bool:
+	if not _valid_sha(sha):
+		return false
+	var output := []
+	return OS.execute("git", ["cat-file", "-e", "%s^{commit}" % sha], output, false) == 0
+
+
+## 基线优先用可证明的 Git 引用；允许显式传 --baseline-sha 并验证；
+## 本地无 main/origin-main 时返回 unresolved（CI 干净检出仍可运行，只是证据缺基线）。
+static func _resolve_baseline(explicit_sha: String) -> Dictionary:
+	if not explicit_sha.is_empty():
+		if not _valid_sha(explicit_sha) or not _commit_exists(explicit_sha):
+			return {"sha": explicit_sha, "source": "explicit", "valid": false}
+		return {"sha": explicit_sha, "source": "explicit", "valid": true}
+	for ref: String in ["origin/main", "main"]:
+		var sha := _git_ref_sha(ref)
+		if _valid_sha(sha):
+			return {"sha": sha, "source": ref, "valid": true}
+	return {"sha": "unknown", "source": "unresolved", "valid": true}
 
 
 static func _git_dirty() -> bool:
@@ -227,20 +316,66 @@ static func _git_dirty() -> bool:
 	return false
 
 
+static func _seed_plan(queue_size: int) -> Dictionary:
+	var paired: Array = []
+	for strategy: String in STRATEGIES:
+		for fork_floor: int in FORK_FLOORS:
+			var start := 30000 + STRATEGIES.find(strategy) * 100000 + fork_floor * 50000
+			paired.append({
+				"strategy": strategy, "fork_floor": fork_floor,
+				"start": start, "end": start + queue_size - 1,
+			})
+	var arbitrage: Array = []
+	for strategy: String in STRATEGIES:
+		for weapon_a: String in WEAPONS:
+			for weapon_b: String in _other_weapons(weapon_a):
+				var start := 8000000 + STRATEGIES.find(strategy) * 1000000 \
+					+ WEAPONS.find(weapon_a) * 100000 + WEAPONS.find(weapon_b) * 10000
+				arbitrage.append({
+					"strategy": strategy, "weapon_a": weapon_a, "weapon_b": weapon_b,
+					"start": start, "end": start + queue_size - 1,
+				})
+	return {
+		"queue_size": queue_size,
+		"paired_rule": "base=30000+strategy_index*100000+fork*50000；seeds=base..base+queue_size-1",
+		"arbitrage_rule": "base=8000000+strategy_index*1000000+weapon_a_index*100000+weapon_b_index*10000；seeds=base..base+queue_size-1",
+		"paired": paired,
+		"arbitrage": arbitrage,
+	}
+
+
 ## 供 CLI 与 gdUnit4 回归测试共用的纯模拟入口。
-## tier 为空时按样本量推导：≥500 为 acceptance，其余为 screening（仅筛查，不构成验收）。
+## 本工具只做诊断；queue_size 是固定种子队列大小，不是验收样本数。
 static func run_simulation(
 	queue_size: int = LARGE_QUEUE_SIZE, output_dir: String = "",
-	write_files: bool = false, compact := false,
+	write_files: bool = false, compact := false, baseline_sha := "",
 ) -> Dictionary:
 	var start_msec := Time.get_ticks_msec()
 	var tier := _tier_for(queue_size)
+	var baseline := _resolve_baseline(baseline_sha)
+	var candidate := _git_head_sha()
+	var early_failures: Array = []
+	if queue_size < 1 or queue_size > MAX_QUEUE_SIZE:
+		early_failures.append({
+			"kind": "queue_size_out_of_bounds", "queue_size": queue_size,
+			"min": 1, "max": MAX_QUEUE_SIZE,
+		})
+	if not bool(baseline["valid"]):
+		early_failures.append({
+			"kind": "baseline_sha_invalid", "baseline_sha": str(baseline.get("sha", "")),
+		})
+	if not _valid_sha(candidate):
+		early_failures.append({"kind": "candidate_sha_invalid", "candidate_sha": candidate})
 	var data := load_sim_data()
 	if not data.valid:
-		var failed := _evidence_error_report(data, queue_size, tier, start_msec)
+		early_failures.append({"kind": "invalid_data", "detail": "生产严格校验加载失败"})
+	if not early_failures.is_empty():
+		var failed := _evidence_error_report(
+			data, queue_size, tier, start_msec, baseline, candidate, early_failures
+		)
 		if write_files and not output_dir.is_empty():
-			_write_reports(output_dir, failed)
-			_print_console_summary(failed, output_dir, compact)
+			var wrote := _write_reports(output_dir, failed)
+			_print_console_summary(failed, output_dir, compact, wrote)
 		return failed
 
 	var carryover := WeaponCarryover.new(data.catalog, data.counterparts, data.carryover_rules)
@@ -253,8 +388,10 @@ static func run_simulation(
 	var report := {
 		"meta": {
 			"godot_version": Engine.get_version_info().get("string", "unknown"),
-			"main_baseline_sha": _git_ref_sha("main"),
-			"candidate_sha": _git_head_sha(),
+			"main_baseline_sha": str(baseline["sha"]),
+			"baseline_source": str(baseline["source"]),
+			"baseline_resolved": str(baseline["source"]) != "unresolved",
+			"candidate_sha": candidate,
 			"dirty": _git_dirty(),
 			"model_fingerprint": data.model_fingerprint,
 			"dependencies": data.dependencies,
@@ -270,6 +407,8 @@ static func run_simulation(
 		"status": diagnostics["status"],
 		"evidence": diagnostics["evidence"],
 		"diagnostics": diagnostics,
+		"seed_plan": _seed_plan(queue_size),
+		"model_limitations": MODEL_LIMITATIONS,
 		"paired_summary": paired_matrix["summary"],
 		"cells": paired_matrix["cells"],
 		"floor_boss_metrics": paired_matrix["floor_boss_metrics"],
@@ -280,8 +419,15 @@ static func run_simulation(
 	}
 
 	if write_files and not output_dir.is_empty():
-		_write_reports(output_dir, report)
-		_print_console_summary(report, output_dir, compact)
+		if not _write_reports(output_dir, report):
+			report["status"] = "EVIDENCE_ERROR"
+			report["evidence"]["complete"] = false
+			report["evidence"]["failures"].append({
+				"kind": "report_write_failed", "output_dir": output_dir,
+			})
+			_print_console_summary(report, output_dir, compact, false)
+			return report
+		_print_console_summary(report, output_dir, compact, true)
 
 	return report
 
@@ -296,8 +442,9 @@ static func _tier_for(queue_size: int) -> String:
 
 static func _evidence_error_report(
 	data: SimData, queue_size: int, tier: String, start_msec: int,
+	baseline: Dictionary, candidate: String, extra_failures: Array,
 ) -> Dictionary:
-	var failures: Array = []
+	var failures: Array = extra_failures.duplicate(true)
 	for path: String in data.missing_data:
 		failures.append({"kind": "missing_data", "path": path})
 	for path: String in data.missing_dependencies:
@@ -307,8 +454,10 @@ static func _evidence_error_report(
 	return {
 		"meta": {
 			"godot_version": Engine.get_version_info().get("string", "unknown"),
-			"main_baseline_sha": _git_ref_sha("main"),
-			"candidate_sha": _git_head_sha(),
+			"main_baseline_sha": str(baseline.get("sha", "unknown")),
+			"baseline_source": str(baseline.get("source", "unresolved")),
+			"baseline_resolved": str(baseline.get("source", "unresolved")) != "unresolved",
+			"candidate_sha": candidate,
 			"dirty": _git_dirty(),
 			"model_fingerprint": data.model_fingerprint,
 			"dependencies": data.dependencies,
@@ -327,6 +476,8 @@ static func _evidence_error_report(
 			"missing_data": data.missing_data, "missing_dependencies": data.missing_dependencies,
 		},
 		"diagnostics": {"evidence_failures": failures},
+		"seed_plan": _seed_plan(queue_size),
+		"model_limitations": MODEL_LIMITATIONS,
 		"cells": [], "arbitrage_pairs": [], "floor_boss_metrics": {}, "boss_comparison": {},
 		"paired_summary": {}, "arbitrage_summary": {},
 		"production_regressions": _production_regressions(),
@@ -336,6 +487,18 @@ static func _evidence_error_report(
 ## 界面/弓冲突只以生产路径回归取证；工具本身不伪造界面计数或人造价格。
 static func _production_regressions() -> Array:
 	return [
+		{
+			"id": "run_controller_swap",
+			"path": "tests/test_weapon_reselect.gd",
+			"test": "test_run_controller_swap_advances_map_saves_weapon_and_rejects_duplicate_event",
+			"note": "真实 RunController：换武器、可见单屏、存档武器、地图前进、重复事件拒绝",
+		},
+		{
+			"id": "rest_cache_isolation",
+			"path": "tests/test_weapon_reselect.gd",
+			"test": "test_cached_rest_enhance_options_are_isolated_copies",
+			"note": "只读缓存返回深拷贝，跨 RunState 不泄漏共享合同字典",
+		},
 		{
 			"id": "reselect_single_screen",
 			"path": "tests/test_weapon_reselect.gd",
@@ -377,6 +540,7 @@ static func _run_paired_matrix(data: SimData, carryover: WeaponCarryover, queue_
 					"weapon": weapon, "strategy": strategy, "fork": fork_floor,
 					"keep": [], "swap": [], "buckets": buckets,
 					"attempts": 0, "deaths": 0, "invalid": 0, "valid": 0,
+					"transaction_errors": 0,
 					"boss_reached": 0, "boss_not_killed": 0, "pre_boss_death": 0,
 				}
 
@@ -395,6 +559,10 @@ static func _run_paired_matrix(data: SimData, carryover: WeaponCarryover, queue_
 					cell["attempts"] = int(cell["attempts"]) + 1
 					var state := RunState.new(seed, route, weapon)
 					var prefix_res := _simulate_floors_until_reselect(state, data, strategy, 0, fork_floor)
+					# 前缀换武器事务失败不是死亡：单列 transaction error，且不进入 Boss 分母。
+					if bool(prefix_res.get("transaction_error", false)):
+						cell["transaction_errors"] = int(cell["transaction_errors"]) + 1
+						continue
 					var boss_sample := _boss_sample_for_floor(prefix_res["boss_samples"], fork_floor)
 					if boss_sample.is_empty():
 						cell["pre_boss_death"] = int(cell["pre_boss_death"]) + 1
@@ -467,6 +635,7 @@ static func _run_paired_matrix(data: SimData, carryover: WeaponCarryover, queue_
 					decision_cell["valid_pairs"] = int(cell["valid"])
 					decision_cell["shortfall"] = maxi(0, queue_size - int(cell["valid"]))
 					decision_cell["invalid_pairs"] = int(cell["invalid"])
+					decision_cell["transaction_errors"] = int(cell["transaction_errors"])
 					decision_cell["prefix_deaths"] = int(cell["deaths"])
 					decision_cell["pre_boss_deaths"] = int(cell["pre_boss_death"])
 					decision_cell["boss_reached"] = int(cell["boss_reached"])
@@ -485,9 +654,52 @@ static func _run_paired_matrix(data: SimData, carryover: WeaponCarryover, queue_
 		for weapon: String in WEAPONS:
 			floor_metrics[floor_idx][weapon] = _summarize_boss_samples(floor_boss_samples[floor_idx][weapon])
 
+	# 第 3 层（index 2）Boss 参考：固定队列所有前缀死亡/事务错误/无效/未击杀/中断与分母。
+	var floor_denominators := {}
+	var q_attempts := 0
+	var reached_floor := 0
+	var prefix_transaction_errors := 0
+	var prefix_deaths := 0
+	var invalid_pairs := 0
+	for cell: Dictionary in cells:
+		if int(cell["fork_floor"]) != 1 or cell["decision"] != "no_swap":
+			continue
+		q_attempts += queue_size
+		reached_floor += int(cell["valid_pairs"])
+		prefix_transaction_errors += int(cell.get("transaction_errors", 0))
+		prefix_deaths += int(cell["prefix_deaths"])
+		invalid_pairs += int(cell["invalid_pairs"])
+	var boss_samples := 0
+	var boss_killed := 0
+	var boss_non_kill := 0
+	for weapon: String in WEAPONS:
+		var metric: Dictionary = floor_metrics[2][weapon]
+		boss_samples += int(metric.get("samples", 0))
+		boss_killed += int(metric.get("killed", 0))
+		boss_non_kill += int(metric.get("non_kill_count", 0))
+	floor_denominators[2] = {
+		"floor": 2,
+		"queue_size": queue_size,
+		"cells": 12,
+		"queue_attempts": q_attempts,
+		"reached_floor": reached_floor,
+		"prefix_deaths": prefix_deaths,
+		"transaction_errors": prefix_transaction_errors,
+		"invalid_pairs": invalid_pairs,
+		"denominator_consistent": prefix_deaths + prefix_transaction_errors + invalid_pairs \
+			+ reached_floor == q_attempts,
+		"boss_reached": boss_samples,
+		"boss_not_killed": boss_non_kill,
+		"completed": boss_killed,
+		"died_before_boss": maxi(0, reached_floor - boss_samples),
+		"interrupted": 0,
+		"note": "第 3 层来自 fork-1 keep 分支；只有 valid pairs 尝试；事务错误/无效不算死亡",
+	}
+
 	return {
 		"cells": cells,
 		"floor_boss_metrics": floor_metrics,
+		"floor_denominators": floor_denominators,
 		"boss_comparison": _build_boss_comparison(boss_traj, queue_size),
 		"total_runs": total_runs,
 		"summary": {
@@ -496,6 +708,7 @@ static func _run_paired_matrix(data: SimData, carryover: WeaponCarryover, queue_
 			"queue_size": queue_size,
 			"total_valid_pairs": _sum_cell_field(cells, "valid_pairs"),
 			"invalid_pairs": _sum_cell_field(cells, "invalid_pairs"),
+			"transaction_errors": _sum_cell_field(cells, "transaction_errors"),
 			"cells_with_fewer_valid_pairs": _count_shortfalls(cells),
 		},
 	}
@@ -515,19 +728,21 @@ static func _run_arbitrage_matrix(data: SimData, carryover: WeaponCarryover, que
 				var single_f1_dps: Array[float] = []
 				var single_f2_dps: Array[float] = []
 				var roundtrip_dps: Array[float] = []
-				var endpoints := {
-					"aaa": {"reached_reselect": 0, "died": 0, "boss_killed": 0, "completed": 0},
-					"abb": {"reached_reselect": 0, "died": 0, "boss_killed": 0, "completed": 0},
-					"aab": {"reached_reselect": 0, "died": 0, "boss_killed": 0, "completed": 0},
-					"aba": {"reached_reselect": 0, "died": 0, "boss_killed": 0, "completed": 0},
-				}
+				var endpoints := {}
+				for branch: String in ["aaa", "abb", "aab", "aba"]:
+					endpoints[branch] = {
+						"reached_reselect": 0, "died": 0, "boss_killed": 0,
+						"completed": 0, "not_executed": 0,
+					}
 				var invariant_failures := 0
 				var attempts := 0
 				var not_reached_first := 0
+				var prefix_transaction_errors := 0
 				var preview_invalid := 0
 				var commit_invalid := 0
 				var not_reached_second_aa := 0
 				var not_reached_second_ab := 0
+				var not_reached_second_both := 0
 				var valid_sets := 0
 				var seed_base := 8000000 + STRATEGIES.find(strategy) * 1000000 \
 					+ WEAPONS.find(weapon_a) * 100000 + WEAPONS.find(weapon_b) * 10000
@@ -541,6 +756,9 @@ static func _run_arbitrage_matrix(data: SimData, carryover: WeaponCarryover, que
 					# 轨迹 1/2/3/4 共享第 1 层前缀（A）
 					var s0 := RunState.new(seed, route, weapon_a)
 					var f0 := _simulate_floors_until_reselect(s0, data, strategy, 0, 0)
+					if bool(f0.get("transaction_error", false)):
+						prefix_transaction_errors += 1
+						continue
 					if not f0["reached_reselect"]:
 						not_reached_first += 1
 						continue
@@ -567,6 +785,9 @@ static func _run_arbitrage_matrix(data: SimData, carryover: WeaponCarryover, que
 						invariant_failures += 1
 					var f1_ab := _simulate_single_floor(s_ab, data, strategy, 1)
 
+					if not f1_aa["reached_reselect"] and not f1_ab["reached_reselect"]:
+						not_reached_second_both += 1
+						continue
 					if not f1_aa["reached_reselect"]:
 						not_reached_second_aa += 1
 						continue
@@ -576,52 +797,74 @@ static func _run_arbitrage_matrix(data: SimData, carryover: WeaponCarryover, que
 
 					var snap_aa := s_aa.snapshot()
 					var snap_ab := s_ab.snapshot()
+					var executed := {"aaa": false, "abb": false, "aab": false, "aba": false}
+					var res_aaa: Dictionary = {}
+					var res_abb: Dictionary = {}
+					var res_aab: Dictionary = {}
+					var res_aba: Dictionary = {}
 
-					# 1) A -> A -> A
+					# 1) A -> A -> A（先执行；失败时保留后续未执行标记）
 					var t_aaa := RunState.from_snapshot(snap_aa, route)
 					if not t_aaa.commit_weapon_reselect(""):
 						commit_invalid += 1
+						for branch: String in ["aaa", "abb", "aab", "aba"]:
+							endpoints[branch]["not_executed"] += 1
 						continue
-					var res_aaa := _simulate_single_floor(t_aaa, data, strategy, 2)
+					res_aaa = _simulate_single_floor(t_aaa, data, strategy, 2)
+					executed["aaa"] = true
+					_record_endpoint(endpoints["aaa"], res_aaa)
 
-					# 2) A -> A -> B
+					# 2) A -> B -> B
+					var t_abb := RunState.from_snapshot(snap_ab, route)
+					if not t_abb.commit_weapon_reselect(""):
+						commit_invalid += 1
+						for branch: String in ["abb", "aab", "aba"]:
+							endpoints[branch]["not_executed"] += 1
+						continue
+					res_abb = _simulate_single_floor(t_abb, data, strategy, 2)
+					executed["abb"] = true
+					_record_endpoint(endpoints["abb"], res_abb)
+
+					# 3) A -> A -> B
 					var t_aab := RunState.from_snapshot(snap_aa, route)
 					var prev_aab := carryover.preview(snap_aa, weapon_b)
 					if prev_aab.is_empty():
 						preview_invalid += 1
+						endpoints["aab"]["not_executed"] += 1
+						endpoints["aba"]["not_executed"] += 1
 						continue
 					var pick_aab := _choose_reselect_candidates(t_aab, prev_aab, strategy, seed, 1)
 					if not t_aab.commit_weapon_reselect(weapon_b, pick_aab["ids"], pick_aab["confirmed"]):
 						commit_invalid += 1
+						endpoints["aab"]["not_executed"] += 1
+						endpoints["aba"]["not_executed"] += 1
 						continue
-					var res_aab := _simulate_single_floor(t_aab, data, strategy, 2)
-
-					# 3) A -> B -> B
-					var t_abb := RunState.from_snapshot(snap_ab, route)
-					if not t_abb.commit_weapon_reselect(""):
-						commit_invalid += 1
-						continue
-					var res_abb := _simulate_single_floor(t_abb, data, strategy, 2)
+					res_aab = _simulate_single_floor(t_aab, data, strategy, 2)
+					executed["aab"] = true
+					_record_endpoint(endpoints["aab"], res_aab)
 
 					# 4) A -> B -> A（反复换回）
 					var t_aba := RunState.from_snapshot(snap_ab, route)
 					var prev_aba := carryover.preview(snap_ab, weapon_a)
 					if prev_aba.is_empty():
 						preview_invalid += 1
+						endpoints["aba"]["not_executed"] += 1
 						continue
 					var pick_aba := _choose_reselect_candidates(t_aba, prev_aba, strategy, seed, 1)
 					var currency_before_aba := t_aba.currency
 					if not t_aba.commit_weapon_reselect(weapon_a, pick_aba["ids"], pick_aba["confirmed"]):
 						commit_invalid += 1
+						endpoints["aba"]["not_executed"] += 1
 						continue
 					if t_aba.currency != currency_before_aba:
 						invariant_failures += 1
-					var res_aba := _simulate_single_floor(t_aba, data, strategy, 2)
-
-					_record_endpoint(endpoints["aaa"], res_aaa)
-					_record_endpoint(endpoints["abb"], res_abb)
-					_record_endpoint(endpoints["aab"], res_aab)
+					res_aba = _simulate_single_floor(t_aba, data, strategy, 2)
+					executed["aba"] = true
 					_record_endpoint(endpoints["aba"], res_aba)
+
+					# 条件比值只取四个分支都完整执行的组。
+					if not (executed["aaa"] and executed["abb"] and executed["aab"] and executed["aba"]):
+						continue
 					keep_dps.append(float(res_aaa["effective_dps"]))
 					single_f1_dps.append(float(res_abb["effective_dps"]))
 					single_f2_dps.append(float(res_aab["effective_dps"]))
@@ -635,9 +878,11 @@ static func _run_arbitrage_matrix(data: SimData, carryover: WeaponCarryover, que
 				var mean_aba := _mean(roundtrip_dps)
 				var upper := maxf(mean_aaa, maxf(mean_abb, mean_aab))
 				var computed := valid_sets > 0
-				var ratio_vs_upper := (mean_aba / upper) if upper > 0.0 else 0.0
-				var denominator_sum := not_reached_first + preview_invalid + commit_invalid \
-					+ not_reached_second_aa + not_reached_second_ab + valid_sets
+				var ratio_vs_upper: Variant = (mean_aba / upper) if computed and upper > 0.0 else null
+				var ratio_vs_keep: Variant = (mean_aba / mean_aaa) if computed and mean_aaa > 0.0 else null
+				var transaction_errors := prefix_transaction_errors + preview_invalid + commit_invalid
+				var denominator_sum := not_reached_first + transaction_errors \
+					+ not_reached_second_aa + not_reached_second_ab + not_reached_second_both + valid_sets
 				pairs.append({
 					"pair": "%s->%s->%s" % [weapon_a, weapon_b, weapon_a],
 					"strategy": strategy,
@@ -649,15 +894,18 @@ static func _run_arbitrage_matrix(data: SimData, carryover: WeaponCarryover, que
 					"samples": valid_sets,
 					"denominators": {
 						"not_reached_first_reselect": not_reached_first,
+						"prefix_transaction_errors": prefix_transaction_errors,
 						"preview_invalid": preview_invalid,
 						"commit_invalid": commit_invalid,
+						"transaction_errors": transaction_errors,
 						"not_reached_second_reselect_aa": not_reached_second_aa,
 						"not_reached_second_reselect_ab": not_reached_second_ab,
+						"not_reached_second_reselect_both": not_reached_second_both,
 						"valid_sets": valid_sets,
 						"sum": denominator_sum,
 						"sum_matches_attempts": denominator_sum == attempts,
 					},
-					"condition": "两分支均到达第二次换武器（第 1 层 Boss 后重选）后的条件比值",
+					"condition": "两分支均到达第二次换武器（第 1 层 Boss 后重选）后的条件比值；四分支须全部完整执行",
 					"conditional": {
 						"computed": computed,
 						"mean_dps_aaa": mean_aaa,
@@ -666,16 +914,20 @@ static func _run_arbitrage_matrix(data: SimData, carryover: WeaponCarryover, que
 						"mean_dps_aba": mean_aba,
 						"upper_bound": upper,
 						"ratio_vs_upper": ratio_vs_upper,
-						"ratio_vs_keep": (mean_aba / mean_aaa) if mean_aaa > 0.0 else 0.0,
+						"ratio_vs_keep": ratio_vs_keep,
 					},
 					"endpoints": endpoints,
 					"invariant_failures": invariant_failures,
-					"finding": computed and (ratio_vs_upper > 1.0001 or invariant_failures > 0),
+					"finding": computed and (
+						(ratio_vs_upper != null and float(ratio_vs_upper) > 1.0001)
+						or invariant_failures > 0
+					),
 				})
 
 	var findings := 0
 	var pairs_without_valid := 0
 	var denominator_mismatch := 0
+	var transaction_errors := 0
 	for pair_res: Dictionary in pairs:
 		if bool(pair_res["finding"]):
 			findings += 1
@@ -683,6 +935,7 @@ static func _run_arbitrage_matrix(data: SimData, carryover: WeaponCarryover, que
 			pairs_without_valid += 1
 		if not bool(pair_res["denominators"]["sum_matches_attempts"]):
 			denominator_mismatch += 1
+		transaction_errors += int(pair_res["denominators"].get("transaction_errors", 0))
 	return {
 		"pairs": pairs,
 		"total_runs": total_runs,
@@ -693,6 +946,7 @@ static func _run_arbitrage_matrix(data: SimData, carryover: WeaponCarryover, que
 			"findings": findings,
 			"pairs_without_valid_sets": pairs_without_valid,
 			"denominator_mismatch": denominator_mismatch,
+			"transaction_errors": transaction_errors,
 		},
 	}
 
@@ -839,10 +1093,14 @@ static func _simulate_floors_until_reselect(
 		var floor_res := _simulate_single_floor(state, data, strategy, floor_idx)
 		all_boss_samples.append_array(floor_res["boss_samples"])
 		if not floor_res["reached_reselect"]:
-			return {"reached_reselect": false, "boss_samples": all_boss_samples}
+			return {"reached_reselect": false, "boss_samples": all_boss_samples, "transaction_error": false}
 		if floor_idx < target_fork_floor:
-			state.commit_weapon_reselect("")
-	return {"reached_reselect": state.is_weapon_reselect_pending(), "boss_samples": all_boss_samples}
+			if not state.commit_weapon_reselect(""):
+				return {"reached_reselect": false, "boss_samples": all_boss_samples, "transaction_error": true}
+	return {
+		"reached_reselect": state.is_weapon_reselect_pending(),
+		"boss_samples": all_boss_samples, "transaction_error": false,
+	}
 
 
 static func _simulate_single_floor(state: RunState, data: SimData, strategy: String, floor_idx: int) -> Dictionary:
@@ -1284,7 +1542,8 @@ static func _run_encounter(
 					petrify_ticks = maxi(petrify_ticks, roundi(float(mechs["petrification"]["petrify_ticks"]) * res_scale))
 					cycle_ticks = 14
 				elif mechs.has("time_distortion"):
-					# 交替展开延异视阈清弹与短按输出
+					# 近似：生产延异视阈只减速敌弹；这里用通用减速+闪避代替，只作量级参考。
+					# 该近似已在报告 model_limitations 标注，不作为精确同源结论。
 					var td: Dictionary = mechs["time_distortion"]
 					var hold_t := roundi(float(td["charge_ticks"]) * 0.78)
 					cycle_ticks = hold_t + 24
@@ -1403,6 +1662,7 @@ static func _run_encounter(
 				if weapon == "dual_blades":
 					base_dodge += 0.06 # 起跳取消
 				if mechs.has("time_distortion"):
+					# 近似：+0.14 闪避替代只作用于弹道的延异视阈，只作量级参考。
 					base_dodge += 0.14
 				base_dodge += (speed_mult - 1.0) * 0.25 + (invuln_mult - 1.0) * 0.12
 				if strategy == "random":
@@ -1819,6 +2079,8 @@ static func _aggregate_post_samples(
 		"mean_barrier_absorbed": float(barrier_sum) / maxf(1.0, float(n)),
 		"mean_healing_done": float(heal_sum) / maxf(1.0, float(n)),
 		"ratio_vs_no_swap": ratio_stats["mean_ratio"],
+		"ratio_computed": bool(ratio_stats["computed"]),
+		"ratio_reason": str(ratio_stats["reason"]),
 		"paired_ratio_p10": ratio_stats["p10"],
 		"paired_ratio_p50": ratio_stats["p50"],
 		"paired_ratio_p90": ratio_stats["p90"],
@@ -1828,7 +2090,10 @@ static func _aggregate_post_samples(
 static func _paired_ratio_stats(samples: Array, baseline: Array) -> Dictionary:
 	var n := mini(samples.size(), baseline.size())
 	if n == 0:
-		return {"mean_ratio": 0.0, "p10": 0.0, "p50": 0.0, "p90": 0.0, "samples": 0}
+		return {
+			"computed": false, "reason": "no_comparable_samples",
+			"mean_ratio": null, "p10": null, "p50": null, "p90": null, "samples": 0,
+		}
 	var sum_a := 0.0
 	var sum_b := 0.0
 	var ratios: Array[float] = []
@@ -1839,8 +2104,14 @@ static func _paired_ratio_stats(samples: Array, baseline: Array) -> Dictionary:
 		sum_b += b
 		if b > 0.0:
 			ratios.append(a / b)
+	if sum_b <= 0.0:
+		return {
+			"computed": false, "reason": "zero_baseline",
+			"mean_ratio": null, "p10": null, "p50": null, "p90": null, "samples": n,
+		}
 	return {
-		"mean_ratio": sum_a / sum_b if sum_b > 0.0 else 0.0,
+		"computed": true, "reason": "",
+		"mean_ratio": sum_a / sum_b,
 		"p10": _percentile(ratios, 0.10),
 		"p50": _percentile(ratios, 0.50),
 		"p90": _percentile(ratios, 0.90),
@@ -1876,6 +2147,7 @@ static func _evaluate_diagnostics(
 		var attempts := int(cell.get("attempts", 0))
 		var valid := int(cell.get("valid_pairs", 0))
 		var invalid := int(cell.get("invalid_pairs", 0))
+		var transaction_errors := int(cell.get("transaction_errors", 0))
 		var prefix_deaths := int(cell.get("prefix_deaths", 0))
 		var pre_boss := int(cell.get("pre_boss_deaths", 0))
 		if int(cell.get("queue_size", -1)) != queue_size or attempts != queue_size:
@@ -1891,13 +2163,13 @@ static func _evaluate_diagnostics(
 				"decision": cell["decision"], "samples": int(cell.get("samples", 0)),
 				"valid_pairs": valid,
 			})
-		if valid + invalid + prefix_deaths != attempts:
+		if valid + invalid + transaction_errors + prefix_deaths != attempts:
 			evidence_failures.append({
 				"kind": "denominator_mismatch", "weapon": cell["weapon"],
 				"strategy": cell["strategy"], "fork_floor": cell["fork_floor"],
 				"decision": cell["decision"], "valid": valid, "invalid": invalid,
-				"prefix_deaths": prefix_deaths, "pre_boss_deaths": pre_boss,
-				"attempts": attempts,
+				"transaction_errors": transaction_errors, "prefix_deaths": prefix_deaths,
+				"pre_boss_deaths": pre_boss, "attempts": attempts,
 			})
 		var directions: Dictionary = cell.get("directions", {})
 		var direction_samples := 0
@@ -1921,33 +2193,76 @@ static func _evaluate_diagnostics(
 				"kind": "arbitrage_denominator_mismatch", "pair": pair_res["pair"],
 				"strategy": pair_res["strategy"], "denominators": pair_res["denominators"],
 			})
+	var floor_two: Dictionary = paired_matrix.get("floor_denominators", {}).get(2, {})
+	if not floor_two.is_empty():
+		if not bool(floor_two.get("denominator_consistent", false)):
+			evidence_failures.append({
+				"kind": "floor_denominator_mismatch", "floor": 2,
+				"fixed_queue": floor_two,
+			})
+		var reached := int(floor_two.get("reached_floor", 0))
+		var accounted := int(floor_two.get("died_before_boss", 0)) \
+			+ int(floor_two.get("boss_not_killed", 0)) + int(floor_two.get("completed", 0))
+		if reached != accounted:
+			evidence_failures.append({
+				"kind": "floor_boss_denominator_mismatch", "floor": 2,
+				"reached_floor": reached, "accounted": accounted,
+				"fixed_queue": floor_two,
+			})
 
 	# 1) 参考对照：原规格 0.90–1.10（诊断信号，不是验收门槛）。
 	var reference_mixed: Array = []
 	var reference_directions: Array = []
 	var prebuffer_mixed: Array = []
 	var prebuffer_directions: Array = []
+	var no_estimate_cells: Array = []
+	var no_estimate_directions: Array = []
+	var worst_direction: Variant = null
+	var worst_deviation := -1.0
+	var any_estimate := false
 	for cell: Dictionary in paired_matrix["cells"]:
 		if cell["decision"] != "swap":
 			continue
-		var ratio := float(cell["ratio_vs_no_swap"])
-		var cell_ref := {
-			"weapon": cell["weapon"], "strategy": cell["strategy"],
-			"fork_floor": cell["fork_floor"], "ratio": ratio,
-			"samples": int(cell.get("valid_pairs", 0)),
-		}
-		if ratio < REFERENCE_RATIO_MIN or ratio > REFERENCE_RATIO_MAX:
-			reference_mixed.append(cell_ref)
-		if ratio < PREBUFFER_RATIO_MIN or ratio > PREBUFFER_RATIO_MAX:
-			prebuffer_mixed.append(cell_ref.duplicate())
+		if not bool(cell.get("ratio_computed", true)):
+			no_estimate_cells.append({
+				"weapon": cell["weapon"], "strategy": cell["strategy"],
+				"fork_floor": cell["fork_floor"], "samples": int(cell.get("valid_pairs", 0)),
+				"reason": str(cell.get("ratio_reason", "no_comparable_samples")),
+			})
+		else:
+			any_estimate = true
+			var ratio := float(cell["ratio_vs_no_swap"])
+			var cell_ref := {
+				"weapon": cell["weapon"], "strategy": cell["strategy"],
+				"fork_floor": cell["fork_floor"], "ratio": ratio,
+				"samples": int(cell.get("valid_pairs", 0)),
+			}
+			if ratio < REFERENCE_RATIO_MIN or ratio > REFERENCE_RATIO_MAX:
+				reference_mixed.append(cell_ref)
+			if ratio < PREBUFFER_RATIO_MIN or ratio > PREBUFFER_RATIO_MAX:
+				prebuffer_mixed.append(cell_ref.duplicate())
 		var directions: Dictionary = cell.get("directions", {})
 		for target: String in directions.keys():
+			if not bool(directions[target].get("computed", true)):
+				no_estimate_directions.append({
+					"weapon": cell["weapon"], "strategy": cell["strategy"],
+					"fork_floor": cell["fork_floor"], "target": target,
+					"samples": int(directions[target].get("samples", 0)),
+					"reason": str(directions[target].get("reason", "no_comparable_samples")),
+				})
+				continue
+			any_estimate = true
 			var direction_ratio := float(directions[target].get("mean_ratio", 0.0))
 			var direction_ref := {
 				"weapon": cell["weapon"], "strategy": cell["strategy"],
 				"fork_floor": cell["fork_floor"], "target": target,
 				"ratio": direction_ratio, "samples": int(directions[target].get("samples", 0)),
 			}
+			var deviation := absf(direction_ratio - 1.0)
+			if deviation > worst_deviation:
+				worst_deviation = deviation
+				worst_direction = direction_ref.duplicate()
+				worst_direction["deviation"] = deviation
 			if direction_ratio < REFERENCE_RATIO_MIN or direction_ratio > REFERENCE_RATIO_MAX:
 				reference_directions.append(direction_ref)
 			if direction_ratio < PREBUFFER_RATIO_MIN or direction_ratio > PREBUFFER_RATIO_MAX:
@@ -1976,8 +2291,9 @@ static func _evaluate_diagnostics(
 			"reference_interval": BOSS_REFERENCE_INTERVALS[floor_idx],
 			"proxy": floor_idx in BOSS_PROXY_FLOORS,
 			"per_weapon": paired_matrix["floor_boss_metrics"][floor_idx],
+			"fixed_queue": paired_matrix.get("floor_denominators", {}).get(floor_idx, {}),
 			"same_seed": same_seed,
-			"note": "仅参考；Boss 前死亡/未击杀/中断分母见 floor_boss_metrics 与 same_seed.per_weapon",
+			"note": "仅参考；Boss 前死亡/未击杀/中断分母见 fixed_queue 与 same_seed.per_weapon",
 		}
 
 	var status := "DIAGNOSTIC_IN_BAND"
@@ -1986,6 +2302,8 @@ static func _evaluate_diagnostics(
 	elif not reference_mixed.is_empty() or not reference_directions.is_empty() \
 			or not arb_findings.is_empty():
 		status = "DIAGNOSTIC_OUT_OF_BAND"
+	elif not any_estimate:
+		status = "DIAGNOSTIC_NO_ESTIMATE"
 
 	return {
 		"status": status,
@@ -2000,11 +2318,16 @@ static func _evaluate_diagnostics(
 			"label": "原规格参考对照阈值（诊断信号，不是验收门槛）",
 			"mixed_failures": reference_mixed,
 			"direction_failures": reference_directions,
+			"no_estimate_cells": no_estimate_cells,
+			"no_estimate_directions": no_estimate_directions,
+			"worst_direction": worst_direction,
 			"counts": {
 				"mixed_failures": reference_mixed.size(),
 				"direction_failures": reference_directions.size(),
 				"mixed_cells": 24,
 				"directions": 72,
+				"no_estimate_cells": no_estimate_cells.size(),
+				"no_estimate_directions": no_estimate_directions.size(),
 			},
 		},
 		"prebuffer": {
@@ -2032,6 +2355,8 @@ static func _evaluate_diagnostics(
 			"prebuffer_mixed": prebuffer_mixed.size(),
 			"prebuffer_directions": prebuffer_directions.size(),
 			"arbitrage_findings": arb_findings.size(),
+			"no_estimate_cells": no_estimate_cells.size(),
+			"no_estimate_directions": no_estimate_directions.size(),
 		},
 	}
 
@@ -2054,21 +2379,37 @@ static func _percentile(values: Array[float], q: float) -> float:
 	return sorted[idx]
 
 
-static func _write_reports(output_dir: String, report: Dictionary) -> void:
+static func _write_reports(output_dir: String, report: Dictionary) -> bool:
 	var abs_dir := ProjectSettings.globalize_path("res://" + output_dir) if not output_dir.begins_with("res://") and not output_dir.contains(":") else ProjectSettings.globalize_path(output_dir)
-	DirAccess.make_dir_recursive_absolute(abs_dir)
+	var dir_error := DirAccess.make_dir_recursive_absolute(abs_dir)
+	if dir_error != OK or not DirAccess.dir_exists_absolute(abs_dir):
+		push_error("balance_runner: 无法创建报告目录 %s（%s）" % [abs_dir, error_string(dir_error)])
+		return false
 
 	var json_path := abs_dir.path_join("balance_report.json")
 	var jf := FileAccess.open(json_path, FileAccess.WRITE)
-	if jf != null:
-		jf.store_string(JSON.stringify(report, "\t"))
-		jf.close()
+	if jf == null:
+		push_error("balance_runner: 无法写入 %s（%s）" % [json_path, error_string(FileAccess.get_open_error())])
+		return false
+	jf.store_string(JSON.stringify(report, "\t"))
+	var json_error := jf.get_error()
+	jf.close()
+	if json_error != OK or not FileAccess.file_exists(json_path):
+		push_error("balance_runner: JSON 报告写入失败 %s（%s）" % [json_path, error_string(json_error)])
+		return false
 
 	var md_path := abs_dir.path_join("balance_summary.md")
 	var mf := FileAccess.open(md_path, FileAccess.WRITE)
-	if mf != null:
-		mf.store_string(_format_markdown_summary(report))
-		mf.close()
+	if mf == null:
+		push_error("balance_runner: 无法写入 %s（%s）" % [md_path, error_string(FileAccess.get_open_error())])
+		return false
+	mf.store_string(_format_markdown_summary(report))
+	var md_error := mf.get_error()
+	mf.close()
+	if md_error != OK or not FileAccess.file_exists(md_path):
+		push_error("balance_runner: Markdown 报告写入失败 %s（%s）" % [md_path, error_string(md_error)])
+		return false
+	return true
 
 
 static func _format_markdown_summary(report: Dictionary) -> String:
@@ -2079,7 +2420,9 @@ static func _format_markdown_summary(report: Dictionary) -> String:
 		"",
 		"- 状态：**%s**（本工具不提供正式验收 PASS；#80 保持打开）" % report.get("status", "EVIDENCE_ERROR"),
 		"- 档位：`%s`（固定种子队列 `%d`）" % [meta.get("tier", "?"), int(meta.get("queue_size", 0))],
-		"- main 基线：`%s`" % meta.get("main_baseline_sha", "?"),
+		"- main 基线：`%s`（来源 `%s`）" % [
+			meta.get("main_baseline_sha", "?"), meta.get("baseline_source", "?"),
+		],
 		"- 候选 SHA：`%s`（dirty=%s）" % [meta.get("candidate_sha", "?"), str(meta.get("dirty", "?"))],
 		"- 模型指纹：`%s`（依赖 `%d` 个文件）" % [
 			meta.get("model_fingerprint", "?"), meta.get("dependencies", {}).size(),
@@ -2106,7 +2449,26 @@ static func _format_markdown_summary(report: Dictionary) -> String:
 		"", "## 参考对照（`0.90–1.10`，原规格诊断信号，非验收门槛）", "",
 		"- 混合均值越界：`%d/%d`" % [int(counts.get("reference_mixed", 0)), int(counts.get("mixed_cells", 24))],
 		"- 分目标方向越界：`%d/%d`" % [int(counts.get("reference_directions", 0)), int(counts.get("directions", 72))],
+		"- 显式无估计：混合 `%d`、方向 `%d`（无可比样本或零基准，不计作 0 越界）" % [
+			int(counts.get("no_estimate_cells", 0)), int(counts.get("no_estimate_directions", 0)),
+		],
 	])
+	for item: Dictionary in reference.get("no_estimate_cells", []):
+		lines.append("- 无估计混合 `%s/%s/f%d`（%s，n=%d）" % [
+			item["weapon"], item["strategy"], int(item["fork_floor"]) + 1,
+			item["reason"], int(item["samples"]),
+		])
+	for item: Dictionary in reference.get("no_estimate_directions", []):
+		lines.append("- 无估计方向 `%s/%s/f%d -> %s`（%s，n=%d）" % [
+			item["weapon"], item["strategy"], int(item["fork_floor"]) + 1, item["target"],
+			item["reason"], int(item["samples"]),
+		])
+	var worst: Variant = reference.get("worst_direction", null)
+	if worst is Dictionary:
+		lines.append("- 最差有效方向：`%s/%s/f%d -> %s` = `%.4f`（偏离 `%.4f`，n=%d）" % [
+			worst["weapon"], worst["strategy"], int(worst["fork_floor"]) + 1, worst["target"],
+			float(worst["ratio"]), float(worst["deviation"]), int(worst["samples"]),
+		])
 	for failure: Dictionary in reference.get("mixed_failures", []):
 		lines.append("- 混合 `%s/%s/f%d` = `%.4f`（n=%d）" % [
 			failure["weapon"], failure["strategy"], int(failure["fork_floor"]) + 1,
@@ -2143,6 +2505,26 @@ static func _format_markdown_summary(report: Dictionary) -> String:
 				float(metric.get("median_seconds", 0.0)), float(metric.get("p90_seconds", 0.0)),
 			])
 	lines.append_array([
+		"", "### 第 3 层固定队列分母（Boss 参考）", "",
+	])
+	var floor_two_fixed: Dictionary = diagnostics.get("boss", {}).get(2, {}).get("fixed_queue", {})
+	if floor_two_fixed.is_empty():
+		lines.append("- 无固定队列数据")
+	else:
+		lines.append("- 队列尝试 `%d`；到达第 3 层 `%d`；前缀死亡 `%d`；事务错误 `%d`；无效分支 `%d`" % [
+			int(floor_two_fixed.get("queue_attempts", 0)), int(floor_two_fixed.get("reached_floor", 0)),
+			int(floor_two_fixed.get("prefix_deaths", 0)),
+			int(floor_two_fixed.get("transaction_errors", 0)),
+			int(floor_two_fixed.get("invalid_pairs", 0)),
+		])
+		lines.append("- Boss 到达 `%d`；未击杀 `%d`；完成 `%d`；Boss 前死亡 `%d`；中断 `%d`（分母自洽=%s）" % [
+			int(floor_two_fixed.get("boss_reached", 0)), int(floor_two_fixed.get("boss_not_killed", 0)),
+			int(floor_two_fixed.get("completed", 0)), int(floor_two_fixed.get("died_before_boss", 0)),
+			int(floor_two_fixed.get("interrupted", 0)),
+			str(floor_two_fixed.get("denominator_consistent", false)),
+		])
+		lines.append("- 注：%s" % str(floor_two_fixed.get("note", "")))
+	lines.append_array([
 		"", "### 同种子同投入对照（条件子集：四武器均击杀且到达重选）", "",
 		"| 层 | 策略 | 共同击杀 | 武器 | 中位(s) | Boss前死亡 | 未击杀 | 中断 |",
 		"|---|---|---|---|---|---|---|---|",
@@ -2162,38 +2544,47 @@ static func _format_markdown_summary(report: Dictionary) -> String:
 
 	lines.append_array([
 		"", "## 48 单元配对矩阵（固定队列，不补抽）", "",
-		"| 武器 | 策略 | 分叉层 | 决策 | 队列 | 有效配对 | 前置死亡 | 无效 | 有效DPS | 中位时长 | 换/不换比值 |",
-		"|---|---|---|---|---|---|---|---|---|---|---|",
+		"| 武器 | 策略 | 分叉层 | 决策 | 队列 | 有效配对 | 前缀死亡 | 事务错误 | 无效 | 有效DPS | 中位时长 | 换/不换比值 |",
+		"|---|---|---|---|---|---|---|---|---|---|---|---|",
 	])
 	for cell: Dictionary in report.get("cells", []):
-		lines.append("| %s | %s | %d | %s | %d | %d | %d | %d | %.2f | %.2f | %.4f |" % [
+		var ratio_text := "n/a"
+		if bool(cell.get("ratio_computed", true)):
+			ratio_text = "%.4f" % float(cell["ratio_vs_no_swap"])
+		else:
+			ratio_text = "n/a(%s)" % str(cell.get("ratio_reason", ""))
+		lines.append("| %s | %s | %d | %s | %d | %d | %d | %d | %d | %.2f | %.2f | %s |" % [
 			cell["weapon"], cell["strategy"], int(cell["fork_floor"]) + 1, cell["decision"],
 			int(cell.get("queue_size", 0)), int(cell.get("valid_pairs", 0)),
-			int(cell.get("prefix_deaths", 0)), int(cell.get("invalid_pairs", 0)),
+			int(cell.get("prefix_deaths", 0)), int(cell.get("transaction_errors", 0)),
+			int(cell.get("invalid_pairs", 0)),
 			float(cell["mean_effective_dps"]), float(cell["median_kill_seconds"]),
-			float(cell["ratio_vs_no_swap"]),
+			ratio_text,
 		])
 
 	lines.append_array([
 		"", "## A→B→A 套利（条件比值：两分支均到达第二次换武器）", "",
-		"| 策略 | 路径 | 尝试 | 有效 | 条件比上限 | 首次未达 | 预览无效 | 提交无效 | 二次未达A | 二次未达B | 发现 |",
+		"| 策略 | 路径 | 尝试 | 有效 | 条件比上限 | 首次未达 | 事务错误 | 二次未达A | 二次未达B | 双方未达 | 发现 |",
 		"|---|---|---|---|---|---|---|---|---|---|---|",
 	])
 	for pair_res: Dictionary in report.get("arbitrage_pairs", []):
 		var denominators: Dictionary = pair_res.get("denominators", {})
 		var conditional: Dictionary = pair_res.get("conditional", {})
+		var ratio_text := "n/a"
+		if bool(conditional.get("computed", false)) and conditional.get("ratio_vs_upper") != null:
+			ratio_text = "%.4f" % float(conditional["ratio_vs_upper"])
 		lines.append("| %s | %s | %d | %d | %s | %d | %d | %d | %d | %d | %s |" % [
 			pair_res["strategy"], pair_res["pair"], int(pair_res.get("attempts", 0)),
-			int(pair_res.get("valid_sets", 0)),
-			("%.4f" % float(conditional.get("ratio_vs_upper", 0.0))) if bool(conditional.get("computed", false)) else "n/a",
+			int(pair_res.get("valid_sets", 0)), ratio_text,
 			int(denominators.get("not_reached_first_reselect", 0)),
-			int(denominators.get("preview_invalid", 0)), int(denominators.get("commit_invalid", 0)),
+			int(denominators.get("transaction_errors", 0)),
 			int(denominators.get("not_reached_second_reselect_aa", 0)),
 			int(denominators.get("not_reached_second_reselect_ab", 0)),
+			int(denominators.get("not_reached_second_reselect_both", 0)),
 			"是" if bool(pair_res.get("finding", false)) else "否",
 		])
 	lines.append_array([
-		"", "### 四分支终点（floor 2 后：completed / died / boss_killed / reached_reselect）", "",
+		"", "### 四分支终点（floor 2 后：completed / died / boss_killed / not_executed）", "",
 		"| 策略 | 路径 | A→A→A | A→B→B | A→A→B | A→B→A |", "|---|---|---|---|---|---|",
 	])
 	for pair_res: Dictionary in report.get("arbitrage_pairs", []):
@@ -2203,7 +2594,7 @@ static func _format_markdown_summary(report: Dictionary) -> String:
 			var endpoint: Dictionary = endpoints.get(branch, {})
 			cells.append("%d/%d/%d/%d" % [
 				int(endpoint.get("completed", 0)), int(endpoint.get("died", 0)),
-				int(endpoint.get("boss_killed", 0)), int(endpoint.get("reached_reselect", 0)),
+				int(endpoint.get("boss_killed", 0)), int(endpoint.get("not_executed", 0)),
 			])
 		lines.append("| %s | %s | %s |" % [pair_res["strategy"], pair_res["pair"], " | ".join(cells)])
 
@@ -2214,10 +2605,15 @@ static func _format_markdown_summary(report: Dictionary) -> String:
 		lines.append("- `%s::%s` — %s" % [
 			regression["path"], regression["test"], regression["note"],
 		])
+	lines.append_array(["", "## 模型近似（只标注，不改变生产玩法）", ""])
+	for limitation: Dictionary in report.get("model_limitations", []):
+		lines.append("- `%s`：%s" % [limitation["id"], limitation["note"]])
 	return "\n".join(lines) + "\n"
 
 
-static func _print_console_summary(report: Dictionary, output_dir: String, compact := false) -> void:
+static func _print_console_summary(
+	report: Dictionary, output_dir: String, compact := false, wrote_reports := true,
+) -> void:
 	var meta: Dictionary = report.get("meta", {})
 	var status := str(report.get("status", "EVIDENCE_ERROR"))
 	var diagnostics: Dictionary = report.get("diagnostics", {})
@@ -2228,13 +2624,15 @@ static func _print_console_summary(report: Dictionary, output_dir: String, compa
 		report.get("cells", []).size(), report.get("arbitrage_pairs", []).size(),
 		int(meta.get("elapsed_ms", 0)),
 	])
-	print("BALANCE_STATUS=%s evidence_complete=%s failures=%d" % [
+	print("BALANCE_STATUS=%s evidence_complete=%s failures=%d baseline=%s" % [
 		status, str(evidence.get("complete", false)), evidence.get("failures", []).size(),
+		str(meta.get("baseline_source", "?")),
 	])
-	print("BALANCE_REFERENCE interval=%s mixed_out=%d/%d directions_out=%d/%d" % [
+	print("BALANCE_REFERENCE interval=%s mixed_out=%d/%d directions_out=%d/%d no_estimate=%d/%d" % [
 		JSON.stringify(diagnostics.get("reference", {}).get("ratio_interval", [])),
 		int(counts.get("reference_mixed", 0)), int(counts.get("mixed_cells", 24)),
 		int(counts.get("reference_directions", 0)), int(counts.get("directions", 72)),
+		int(counts.get("no_estimate_directions", 0)), int(counts.get("no_estimate_cells", 0)),
 	])
 	print("BALANCE_PREBUFFER interval=%s mixed_out=%d directions_out=%d" % [
 		JSON.stringify(diagnostics.get("prebuffer", {}).get("ratio_interval", [])),
@@ -2252,12 +2650,25 @@ static func _print_console_summary(report: Dictionary, output_dir: String, compa
 		JSON.stringify(first_strategy.get("killed_medians", {})),
 		JSON.stringify(BOSS_PROXY_FLOORS),
 	])
+	var worst: Variant = diagnostics.get("reference", {}).get("worst_direction", null)
+	if worst is Dictionary:
+		print("BALANCE_WORST direction=%s/%s/f%d->%s ratio=%.4f deviation=%.4f n=%d" % [
+			worst.get("weapon", "?"), worst.get("strategy", "?"),
+			int(worst.get("fork_floor", 0)) + 1, worst.get("target", "?"),
+			float(worst.get("ratio", 0.0)), float(worst.get("deviation", 0.0)),
+			int(worst.get("samples", 0)),
+		])
+	else:
+		print("BALANCE_WORST no_estimate")
 	print("BALANCE_META candidate=%s dirty=%s fingerprint=%s data_hash=%s" % [
 		str(meta.get("candidate_sha", "?")), str(meta.get("dirty", "?")),
 		str(meta.get("model_fingerprint", "?")).substr(0, 16),
 		str(meta.get("data_hash", "?")).substr(0, 16),
 	])
-	print("BALANCE_REPORT dir=%s" % output_dir)
+	if wrote_reports:
+		print("BALANCE_REPORT dir=%s" % output_dir)
+	else:
+		print("BALANCE_REPORT_WRITE_FAILED dir=%s" % output_dir)
 	if compact:
 		return
 	# 非 compact：补充逐项越界明细（stdout 仍只作摘要，完整证据落 reports）。

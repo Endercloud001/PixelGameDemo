@@ -18,7 +18,10 @@ func after_test() -> void:
 
 
 func _direction(ratio: float, samples: int = 150) -> Dictionary:
-	return {"mean_ratio": ratio, "samples": samples, "p10": ratio, "p50": ratio, "p90": ratio}
+	return {
+		"computed": true, "reason": "", "mean_ratio": ratio, "samples": samples,
+		"p10": ratio, "p50": ratio, "p90": ratio,
+	}
 
 
 func _cell(decision: String, ratio: float, queue: int = QUEUE) -> Dictionary:
@@ -28,9 +31,9 @@ func _cell(decision: String, ratio: float, queue: int = QUEUE) -> Dictionary:
 		"weapon": "longsword", "strategy": "greedy", "fork_floor": 0,
 		"decision": decision, "queue_size": queue, "attempts": queue,
 		"valid_pairs": valid, "samples": valid, "pre_boss_deaths": pre_boss,
-		"prefix_deaths": pre_boss,
+		"prefix_deaths": pre_boss, "transaction_errors": 0,
 		"invalid_pairs": 0, "shortfall": queue - valid,
-		"ratio_vs_no_swap": ratio,
+		"ratio_vs_no_swap": ratio, "ratio_computed": true, "ratio_reason": "",
 		"directions": {} if decision == "no_swap" else {
 			"dual_blades": _direction(0.98),
 			"bow": _direction(1.01),
@@ -85,6 +88,15 @@ func _valid_paired(queue: int = QUEUE) -> Dictionary:
 	return {
 		"cells": [_cell("no_swap", 1.0, queue), _cell("swap", 0.98, queue)],
 		"floor_boss_metrics": _floor_metrics(),
+		"floor_denominators": {
+			2: {
+				"queue_attempts": 6000, "reached_floor": 5400, "prefix_deaths": 600,
+				"transaction_errors": 0, "invalid_pairs": 0,
+				"denominator_consistent": true, "boss_reached": 5400,
+				"boss_not_killed": 600, "completed": 4800, "died_before_boss": 0,
+				"interrupted": 0, "note": "test",
+			},
+		},
 		"boss_comparison": _boss_comparison(),
 	}
 
@@ -96,9 +108,12 @@ func _valid_arbitrage(queue: int = QUEUE) -> Dictionary:
 			"weapon_a": "longsword", "weapon_b": "bow",
 			"queue_size": queue, "attempts": queue, "valid_sets": 300, "samples": 300,
 			"denominators": {
-				"not_reached_first_reselect": 100, "preview_invalid": 20,
-				"commit_invalid": 30, "not_reached_second_reselect_aa": 25,
-				"not_reached_second_reselect_ab": 25, "valid_sets": 300,
+				"not_reached_first_reselect": 100, "prefix_transaction_errors": 0,
+				"preview_invalid": 20, "commit_invalid": 30, "transaction_errors": 50,
+				"not_reached_second_reselect_aa": 25,
+				"not_reached_second_reselect_ab": 25,
+				"not_reached_second_reselect_both": 0,
+				"valid_sets": 300,
 				"sum": queue, "sum_matches_attempts": true,
 			},
 			"condition": "test",
@@ -108,10 +123,10 @@ func _valid_arbitrage(queue: int = QUEUE) -> Dictionary:
 				"ratio_vs_upper": 0.95, "ratio_vs_keep": 0.95,
 			},
 			"endpoints": {
-				"aaa": {"reached_reselect": 0, "died": 20, "boss_killed": 280, "completed": 280},
-				"abb": {"reached_reselect": 0, "died": 25, "boss_killed": 275, "completed": 275},
-				"aab": {"reached_reselect": 0, "died": 22, "boss_killed": 278, "completed": 278},
-				"aba": {"reached_reselect": 0, "died": 24, "boss_killed": 276, "completed": 276},
+				"aaa": {"reached_reselect": 0, "died": 20, "boss_killed": 280, "completed": 280, "not_executed": 0},
+				"abb": {"reached_reselect": 0, "died": 25, "boss_killed": 275, "completed": 275, "not_executed": 0},
+				"aab": {"reached_reselect": 0, "died": 22, "boss_killed": 278, "completed": 278, "not_executed": 0},
+				"aba": {"reached_reselect": 0, "died": 24, "boss_killed": 276, "completed": 276, "not_executed": 0},
 			},
 			"invariant_failures": 0, "finding": false,
 		}],
@@ -133,21 +148,24 @@ func test_small_run_is_diagnostic_and_keeps_denominators() -> void:
 	assert_bool(str(report["status"]) in ["DIAGNOSTIC_IN_BAND", "DIAGNOSTIC_OUT_OF_BAND"]).is_true()
 	assert_dict(report).contains_keys([
 		"meta", "status", "evidence", "diagnostics", "cells", "arbitrage_pairs",
-		"boss_comparison", "production_regressions",
+		"boss_comparison", "production_regressions", "seed_plan", "model_limitations",
 	])
 	assert_array(report["cells"]).has_size(EXPECTED_CELLS)
 	assert_array(report["arbitrage_pairs"]).has_size(EXPECTED_ARBITRAGE_PAIRS)
-	assert_array(report["production_regressions"]).has_size(3)
+	assert_array(report["production_regressions"]).has_size(5)
+	assert_array(report["model_limitations"]).is_not_empty()
+	assert_int(int(report["seed_plan"]["paired"].size())).is_equal(6)
+	assert_int(int(report["seed_plan"]["arbitrage"].size())).is_equal(36)
 	assert_int(str(report["meta"]["model_fingerprint"]).length()).is_equal(64)
 	assert_int(str(report["meta"]["data_hash"]).length()).is_equal(64)
-	assert_int(str(report["meta"]["main_baseline_sha"]).length()).is_equal(40)
 	assert_int(str(report["meta"]["candidate_sha"]).length()).is_equal(40)
+	assert_bool(str(report["meta"]["baseline_source"]).is_empty()).is_false()
 	for cell: Dictionary in report["cells"]:
 		assert_int(int(cell["queue_size"])).is_equal(SMALL_QUEUE)
 		assert_int(int(cell["attempts"])).is_equal(SMALL_QUEUE)
 		assert_int(int(cell["samples"])).is_equal(int(cell["valid_pairs"]))
 		assert_int(int(cell["valid_pairs"]) + int(cell["invalid_pairs"]) \
-			+ int(cell["prefix_deaths"])).is_equal(SMALL_QUEUE)
+			+ int(cell["transaction_errors"]) + int(cell["prefix_deaths"])).is_equal(SMALL_QUEUE)
 	for pair: Dictionary in report["arbitrage_pairs"]:
 		assert_int(int(pair["attempts"])).is_equal(SMALL_QUEUE)
 		assert_bool(bool(pair["denominators"]["sum_matches_attempts"])).is_true()
@@ -155,6 +173,11 @@ func test_small_run_is_diagnostic_and_keeps_denominators() -> void:
 	for floor_idx in RouteGenerator.FLOOR_COUNT:
 		assert_bool(report["diagnostics"]["boss"].has(floor_idx)).is_true()
 		assert_bool(report["diagnostics"]["boss"][floor_idx].has("proxy")).is_true()
+	# 第 3 层固定队列分母可追溯。
+	assert_bool(report["diagnostics"]["boss"][2]["fixed_queue"].is_empty()).is_false()
+	assert_bool(bool(
+		report["diagnostics"]["boss"][2]["fixed_queue"]["denominator_consistent"]
+	)).is_true()
 	# 工具不输出正式 PASS/FAIL 标签。
 	assert_bool(str(report["status"]).contains("PASS")).is_false()
 
@@ -169,9 +192,13 @@ func test_rerun_is_deterministic() -> void:
 	var first_cells: Array = first["cells"]
 	var second_cells: Array = second["cells"]
 	for i in first_cells.size():
-		assert_float(float(first_cells[i]["ratio_vs_no_swap"])).is_equal(
-			float(second_cells[i]["ratio_vs_no_swap"])
+		assert_bool(bool(first_cells[i]["ratio_computed"])).is_equal(
+			bool(second_cells[i]["ratio_computed"])
 		)
+		if bool(first_cells[i]["ratio_computed"]):
+			assert_float(float(first_cells[i]["ratio_vs_no_swap"])).is_equal(
+				float(second_cells[i]["ratio_vs_no_swap"])
+			)
 
 
 func test_reference_in_band_is_diagnostic_in_band() -> void:
@@ -222,6 +249,7 @@ func test_incomplete_queue_is_evidence_error() -> void:
 	var paired := _valid_paired()
 	paired["cells"][1]["attempts"] = QUEUE - 1
 	paired["cells"][1]["pre_boss_deaths"] = QUEUE - 1 - 450
+	paired["cells"][1]["prefix_deaths"] = QUEUE - 1 - 450
 	var result := _evaluate(paired, _valid_arbitrage())
 	assert_str(str(result["status"])).is_equal("EVIDENCE_ERROR")
 	assert_bool(bool(result["evidence"]["complete"])).is_false()
@@ -267,6 +295,13 @@ func test_arbitrage_finding_and_denominator_mismatch() -> void:
 func test_model_dependencies_include_production_inputs() -> void:
 	var dependencies := BalanceRunner._model_dependencies()
 	for path in [
+		"res://scripts/actors/player.gd",
+		"res://scripts/combat/hit_stop_table.gd",
+		"res://scripts/run/shop_inventory.gd",
+		"res://scripts/data/economy_rules.gd",
+		"res://scripts/data/shop_rules.gd",
+		"res://scripts/data/shop_items.gd",
+		"res://scripts/data/event_catalog.gd",
 		"res://scripts/build/run_build.gd",
 		"res://scripts/run/route_generator.gd",
 		"res://scripts/build/contract_draft.gd",
@@ -284,3 +319,115 @@ func test_missing_evidence_is_detectable() -> void:
 	assert_array(data.missing_data).is_empty()
 	assert_array(data.missing_dependencies).is_empty()
 	assert_dict(data.dependencies).is_not_empty()
+
+
+func test_queue_size_parser_rejects_invalid_and_out_of_bounds() -> void:
+	var bad_text := BalanceRunner._parse_queue_size("abc")
+	assert_bool(bool(bad_text["ok"])).is_false()
+	assert_str(str(bad_text["error"])).is_equal("runs_per_cell_not_integer")
+	var zero := BalanceRunner._parse_queue_size("0")
+	assert_bool(bool(zero["ok"])).is_false()
+	assert_str(str(zero["error"])).is_equal("runs_per_cell_below_one")
+	var negative := BalanceRunner._parse_queue_size("-3")
+	assert_bool(bool(negative["ok"])).is_false()
+	assert_str(str(negative["error"])).is_equal("runs_per_cell_below_one")
+	var huge := BalanceRunner._parse_queue_size(str(BalanceRunner.MAX_QUEUE_SIZE + 1))
+	assert_bool(bool(huge["ok"])).is_false()
+	assert_str(str(huge["error"])).is_equal("runs_per_cell_above_max")
+	var good := BalanceRunner._parse_queue_size("5")
+	assert_bool(bool(good["ok"])).is_true()
+	assert_int(int(good["value"])).is_equal(5)
+
+
+func test_zero_or_out_of_bounds_queue_is_evidence_error() -> void:
+	for queue in [0, BalanceRunner.MAX_QUEUE_SIZE + 1]:
+		var report := BalanceRunner.run_simulation(queue, "", false, true)
+		assert_str(str(report["status"])).is_equal("EVIDENCE_ERROR")
+		var kinds: Array = report["evidence"]["failures"].map(
+			func(failure: Dictionary) -> String: return str(failure["kind"])
+		)
+		assert_array(kinds).contains(["queue_size_out_of_bounds"])
+
+
+func test_no_estimate_is_explicit_not_zero_out_of_band() -> void:
+	var paired := _valid_paired()
+	var swap_cell: Dictionary = paired["cells"][1]
+	swap_cell["ratio_computed"] = false
+	swap_cell["ratio_vs_no_swap"] = null
+	swap_cell["ratio_reason"] = "no_comparable_samples"
+	for target in ["dual_blades", "bow", "staff"]:
+		swap_cell["directions"][target] = {
+			"computed": false, "reason": "zero_baseline", "mean_ratio": null, "samples": 150,
+		}
+	var result := _evaluate(paired, _valid_arbitrage())
+	assert_str(str(result["status"])).is_equal("DIAGNOSTIC_NO_ESTIMATE")
+	assert_bool(bool(result["evidence"]["complete"])).is_true()
+	assert_int(int(result["counts"]["no_estimate_cells"])).is_equal(1)
+	assert_int(int(result["counts"]["no_estimate_directions"])).is_equal(3)
+	assert_int(int(result["reference"]["counts"]["mixed_failures"])).is_zero()
+	assert_int(int(result["reference"]["counts"]["direction_failures"])).is_zero()
+	assert_str(str(result["reference"]["no_estimate_cells"][0]["reason"])).is_equal(
+		"no_comparable_samples"
+	)
+
+
+func test_paired_ratio_stats_marks_no_samples_and_zero_baseline() -> void:
+	var empty := BalanceRunner._paired_ratio_stats([], [])
+	assert_bool(bool(empty["computed"])).is_false()
+	assert_str(str(empty["reason"])).is_equal("no_comparable_samples")
+	assert_bool(empty["mean_ratio"] == null).is_true()
+	var zero := BalanceRunner._paired_ratio_stats(
+		[{"effective_dps": 5.0}], [{"effective_dps": 0.0}]
+	)
+	assert_bool(bool(zero["computed"])).is_false()
+	assert_str(str(zero["reason"])).is_equal("zero_baseline")
+	assert_bool(zero["mean_ratio"] == null).is_true()
+
+
+func test_baseline_resolution_and_sha_validation() -> void:
+	assert_bool(BalanceRunner._valid_sha("50c189eb4feae1b7e523b8e7a624652f6eb8a904")).is_true()
+	assert_bool(BalanceRunner._valid_sha("0".repeat(40))).is_true()
+	assert_bool(BalanceRunner._valid_sha("bad")).is_false()
+	assert_bool(BalanceRunner._valid_sha("z".repeat(40))).is_false()
+	var explicit := BalanceRunner._resolve_baseline("50c189eb4feae1b7e523b8e7a624652f6eb8a904")
+	assert_bool(bool(explicit["valid"])).is_true()
+	assert_str(str(explicit["source"])).is_equal("explicit")
+	var missing := BalanceRunner._resolve_baseline("0".repeat(40))
+	assert_bool(bool(missing["valid"])).is_false()
+	assert_str(str(missing["source"])).is_equal("explicit")
+	var fallback := BalanceRunner._resolve_baseline("")
+	assert_bool(bool(fallback["valid"])).is_true()
+
+
+func test_floor_three_denominator_mismatch_is_evidence_error() -> void:
+	var inconsistent := _valid_paired()
+	inconsistent["floor_denominators"][2]["denominator_consistent"] = false
+	var first := _evaluate(inconsistent, _valid_arbitrage())
+	assert_str(str(first["status"])).is_equal("EVIDENCE_ERROR")
+	var first_kinds: Array = first["evidence"]["failures"].map(
+		func(failure: Dictionary) -> String: return str(failure["kind"])
+	)
+	assert_array(first_kinds).contains(["floor_denominator_mismatch"])
+	var unaccounted := _valid_paired()
+	unaccounted["floor_denominators"][2]["completed"] = 0
+	var second := _evaluate(unaccounted, _valid_arbitrage())
+	assert_str(str(second["status"])).is_equal("EVIDENCE_ERROR")
+	var second_kinds: Array = second["evidence"]["failures"].map(
+		func(failure: Dictionary) -> String: return str(failure["kind"])
+	)
+	assert_array(second_kinds).contains(["floor_boss_denominator_mismatch"])
+
+
+func test_report_write_failure_returns_evidence_error() -> void:
+	var occupied := "user://balance_occupied_review"
+	var file := FileAccess.open(occupied, FileAccess.WRITE)
+	file.store_string("occupied")
+	file.close()
+	var report := BalanceRunner.run_simulation(1, occupied + "/", true, true)
+	assert_str(str(report["status"])).is_equal("EVIDENCE_ERROR")
+	var kinds: Array = report["evidence"]["failures"].map(
+		func(failure: Dictionary) -> String: return str(failure["kind"])
+	)
+	assert_array(kinds).contains(["report_write_failed"])
+	assert_bool(FileAccess.file_exists(occupied)).is_true()
+	assert_int(DirAccess.remove_absolute(ProjectSettings.globalize_path(occupied))).is_equal(OK)

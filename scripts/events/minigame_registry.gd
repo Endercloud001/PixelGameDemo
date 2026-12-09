@@ -39,12 +39,18 @@ static func ids() -> Array[String]:
 	return result
 
 
-## 实例化面板（未入树）；未知 ID 返回 null，由控制器拒绝启动会话。
-static func create(minigame_id: String) -> Control:
+## 实例化面板（未入树）；未知 ID 或面板脚本未继承 `MinigamePanel` 时返回 null。
+static func create(minigame_id: String) -> MinigamePanel:
 	var panel: Variant = _table().get(minigame_id)
 	if not panel is Script:
 		return null
-	return (panel as Script).new() as Control
+	var instance: Variant = (panel as Script).new()
+	if not instance is MinigamePanel:
+		push_error("MinigameRegistry: %s panel must extend MinigamePanel" % minigame_id)
+		if instance is Node:
+			(instance as Node).free()
+		return null
+	return instance as MinigamePanel
 
 
 ## 恢复内置注册表；测试注册临时面板后调用。

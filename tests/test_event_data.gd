@@ -368,3 +368,85 @@ func test_rejects_minigame_with_cost_outcomes_multiplier_or_as_free_exit() -> vo
 	data = _with_minigame()
 	_event(data, "lost_knife")["choices"][1]["is_free"] = true
 	assert_str(_errors(data)).contains("minigame choice cannot be the free exit")
+
+
+func _interval_entries(intervals: Array) -> Array:
+	var entries: Array = []
+	for index in intervals.size():
+		var span: Vector2i = intervals[index]
+		entries.append({"id": "evt_%d" % index, "floor_min": span.x, "floor_max": span.y})
+	return entries
+
+
+func _available_ids(entries: Array, floor_number: int) -> Array:
+	var ids: Array = []
+	for entry: Dictionary in entries:
+		if int(entry["floor_min"]) <= floor_number and floor_number <= int(entry["floor_max"]):
+			ids.append(entry["id"])
+	return ids
+
+
+## 穷举 H_{f-1} 的参考实现：返回 `min_{U ∈ H_{f-1}} |A_f \ U|`；无可达历史时返回 -1。
+func _brute_min_unseen(entries: Array, floor_number: int) -> int:
+	var histories: Array = [[]]
+	for prior in range(1, floor_number):
+		var available := _available_ids(entries, prior)
+		var next: Array = []
+		for seen: Array in histories:
+			var unseen: Array = available.filter(func(id: String) -> bool: return not seen.has(id))
+			for first in unseen.size():
+				for second in range(first + 1, unseen.size()):
+					var merged: Array = seen.duplicate()
+					merged.append(unseen[first])
+					merged.append(unseen[second])
+					merged.sort()
+					if not next.has(merged):
+						next.append(merged)
+		histories = next
+	if histories.is_empty():
+		return -1
+	var target := _available_ids(entries, floor_number)
+	var minimum := 1 << 30
+	for seen: Array in histories:
+		var count := 0
+		for event_id: String in target:
+			if not seen.has(event_id):
+				count += 1
+		minimum = mini(minimum, count)
+	return minimum
+
+
+func test_counting_anti_stall_is_equivalent_to_reachable_history_brute_force() -> void:
+	# 连续楼层区间只有 6 种；按区间计数的最坏重叠必须与可达历史穷举逐项一致。
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 20261210
+	var compared := 0
+	for _round in 60:
+		var intervals: Array = []
+		for _index in rng.randi_range(0, 9):
+			var first := rng.randi_range(1, EventCatalog.FLOOR_COUNT)
+			intervals.append(Vector2i(first, rng.randi_range(first, EventCatalog.FLOOR_COUNT)))
+		var entries := _interval_entries(intervals)
+		for floor_number in range(1, EventCatalog.FLOOR_COUNT + 1):
+			var brute := _brute_min_unseen(entries, floor_number)
+			if brute < 0:
+				continue
+			compared += 1
+			assert_int(EventCatalog.min_unseen_for_floor(entries, floor_number)).is_equal(brute)
+	assert_int(compared).is_greater(20)
+
+
+func test_counting_anti_stall_rejects_count_passing_but_exhausted_layer() -> void:
+	# 总量 12、每层都 >=2 的经典反例：前层抽走 a、b 后第二层只剩 1 条。
+	var intervals: Array = []
+	for _index in 6:
+		intervals.append(Vector2i(1, 1))
+	intervals.append(Vector2i(1, 2))
+	intervals.append(Vector2i(1, 2))
+	intervals.append(Vector2i(2, 2))
+	for _index in 3:
+		intervals.append(Vector2i(3, 3))
+	var entries := _interval_entries(intervals)
+	assert_int(entries.size()).is_equal(12)
+	assert_int(EventCatalog.min_unseen_for_floor(entries, 2)).is_equal(1)
+	assert_int(EventCatalog.min_unseen_for_floor(entries, 3)).is_equal(3)

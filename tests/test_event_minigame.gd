@@ -13,7 +13,9 @@ const MINIGAME_EVENT := "lost_knife"
 const MINIGAME_CHOICE_ID := "flip"
 const MINIGAME_CHOICE_INDEX := 1
 const SCORE_FALLBACK := 0
+const SCORE_REMOVE_NEGATIVE := 2
 const SCORE_MID := 3
+const SCORE_UPGRADE_POSITIVE := 4
 const SCORE_TOP := 5
 const TEMP_CATALOG := "user://test_event_minigame_catalog.json"
 
@@ -61,7 +63,9 @@ func _write_temp_catalog() -> void:
 				"id": MinigameRegistry.STUB_ID,
 				"tiers": [
 					{"min_score": 0, "result": {}},
+					{"min_score": 2, "result": {"remove_negative": "move_speed_down"}},
 					{"min_score": 3, "result": {"currency": 18}},
+					{"min_score": 4, "result": {"upgrade_positive": "attack_damage_rare"}},
 					{"min_score": 5, "top": {"cash": 40, "contract": 36}},
 				],
 			},
@@ -495,3 +499,71 @@ func test_runtime_commit_is_rejected_before_the_minigame_reports_a_score() -> vo
 	assert_bool(state.commit_event_minigame(MINIGAME_CHOICE_INDEX, SCORE_TOP, "contract", {})).is_false()
 	assert_bool(state.is_node_settled()).is_false()
 	assert_str(_read()["payload"]["resume_phase"]).is_equal(RunSaveCodec.EVENT_CHOICE)
+
+
+## 分档结果包含 `remove_negative` / `upgrade_positive`，但玩家没有匹配印记时必须安全降级：
+## 不崩溃、不误删最后一个负面印记、不发不存在奖励，仍写成一次合法回执。
+func test_tier_remove_negative_and_upgrade_positive_degrade_safely_without_marks() -> void:
+	var seed_value := _event_seed(MINIGAME_EVENT)
+	var state := RunState.from_snapshot({
+		"seed_value": seed_value, "floor_index": 0, "node_index": _first_event_node(
+			RouteGenerator.generate(seed_value)
+		),
+		"current_node_type": RouteGenerator.TYPE_EVENT,
+		"current_event_state": {"event_id": MINIGAME_EVENT},
+		"seen_event_ids": [MINIGAME_EVENT],
+		"node_option_pending": true, "option_consumed": true,
+		"weapon_id": "longsword", "initial_weapon_id": "longsword",
+		"health": 30, "currency": 99,
+	})
+	# 空印记状态下直接命中 remove_negative 档：不得用 -1 索引越界。
+	assert_int(EventCatalog.minigame_tier_index(
+		state.event_choices()[MINIGAME_CHOICE_INDEX], SCORE_REMOVE_NEGATIVE
+	)).is_equal(1)
+	assert_bool(state.commit_event_minigame(
+		MINIGAME_CHOICE_INDEX, SCORE_REMOVE_NEGATIVE, "", {}
+	)).is_true()
+	assert_array(state.negative_marks).is_empty()
+	assert_bool(state.is_node_settled()).is_true()
+	assert_int(state.event_receipt()["currency_granted"]).is_zero()
+
+	# 重新进同一个事件，命中 upgrade_positive 档：没有可强化印记时同样安全降级。
+	_start_at_event(seed_value, MINIGAME_EVENT)
+	_stage_minigame()
+	assert_bool(_run.finish_event_minigame(SCORE_UPGRADE_POSITIVE)).is_true()
+	assert_bool(_run.get_event_minigame_view().is_showing_reward()).is_true()
+	assert_bool(_run.confirm_event_minigame_reward()).is_true()
+	state = _run.get_run_state()
+	assert_array(state.positive_marks).is_empty()
+	assert_bool(state.is_node_settled()).is_true()
+	assert_str(_read()["payload"]["resume_phase"]).is_equal(RunSaveCodec.EVENT_RESULT)
+	assert_bool(_run.get_event_view().get_node("Result").visible).is_true()
+
+
+## 中途重置或重复打开不得残留多个面板，也不得让旧面板的结束信号重复连到新会话。
+func test_reopening_or_resetting_minigame_never_leaves_stale_panels() -> void:
+	var seed_value := _event_seed(MINIGAME_EVENT)
+	_start_at_event(seed_value, MINIGAME_EVENT)
+	_stage_minigame()
+	var view := _run.get_event_minigame_view()
+	var host := view.get_node("Board/PanelHost")
+	assert_int(host.get_child_count()).is_equal(1)
+	var first: MinigamePanel = view.get_panel()
+	assert_object(first).is_not_null()
+	assert_int(first.finished.get_connections().size()).is_equal(1)
+	var first_id := first.get_instance_id()
+	# 放弃回到事件选项：旧面板立即移出宿主并释放。
+	assert_bool(_run.abandon_event_minigame()).is_true()
+	assert_int(host.get_child_count()).is_zero()
+	assert_object(view.get_panel()).is_null()
+	# 再次打开同一小游戏：宿主只有一个面板，信号只连一次。
+	_stage_minigame()
+	assert_int(host.get_child_count()).is_equal(1)
+	var second: MinigamePanel = view.get_panel()
+	assert_object(second).is_not_null()
+	assert_int(second.get_instance_id()).is_not_equal(first_id)
+	assert_int(second.finished.get_connections().size()).is_equal(1)
+	# 小游戏进行中直接重置/冷启恢复：同样清空宿主与面板引用。
+	_start_at_event(seed_value, MINIGAME_EVENT)
+	assert_int(host.get_child_count()).is_zero()
+	assert_object(view.get_panel()).is_null()

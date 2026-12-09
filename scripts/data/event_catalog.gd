@@ -134,55 +134,74 @@ static func validate(data: Variant) -> Array[String]:
 ## H_{f-1} 为前 f-1 层各抽两次形成的全部可达已见集合（H_0 = {∅}），
 ## 强制断言对每个 U ∈ H_{f-1} 均有 |A_f \ U| >= 2。
 ##
-## 只按 ID 枚举，不按权重；权重只控制机会，不提供兜底。
+## 事件楼层区间在加载期已校验为 `1..FLOOR_COUNT` 内的连续闭区间，因此同一区间的事件
+## 在防卡语义下完全等价。把可达已见集合按 6 种连续楼层区间计数即可得到最坏前序重叠
+## 上限，无需求解全部 ID 组合：整体复杂度 O(N)。
 static func _reachable_exhaustion_error(entries: Array) -> String:
-	var histories: Dictionary = {"": true}
+	var counts := _interval_counts(entries)
 	for floor_number in range(1, FLOOR_COUNT + 1):
-		var available := _floor_ids(entries, floor_number)
-		var next_histories := {}
-		for key: Variant in histories.keys():
-			var seen: Array[String] = []
-			if not str(key).is_empty():
-				for event_id: String in str(key).split("|"):
-					seen.append(event_id)
-			var unseen: Array[String] = []
-			for event_id: String in available:
-				if not seen.has(event_id):
-					unseen.append(event_id)
-			if unseen.size() < EVENTS_PER_FLOOR:
-				return (
-					"catalog.events floor %d can be exhausted by reachable prior draws "
-					+ "(minimum %d unseen, requires at least 2)"
-				) % [floor_number, unseen.size()]
-			if floor_number == FLOOR_COUNT:
-				continue
-			for first in unseen.size():
-				for second in range(first + 1, unseen.size()):
-					var merged: Array[String] = []
-					merged.append_array(seen)
-					merged.append(unseen[first])
-					merged.append(unseen[second])
-					merged.sort()
-					next_histories["|".join(merged)] = true
-		if floor_number == FLOOR_COUNT:
-			break
-		histories = next_histories
+		var minimum := _unseen_from_counts(counts, floor_number)
+		if minimum < EVENTS_PER_FLOOR:
+			return (
+				"catalog.events floor %d can be exhausted by reachable prior draws "
+				+ "(minimum %d unseen, requires at least 2)"
+			) % [floor_number, minimum]
 	return ""
 
 
-static func _floor_ids(entries: Array, floor_number: int) -> Array[String]:
-	var result: Array[String] = []
+## 指定层在全部可达历史下的最少未事件数；测试用公开入口，与穷举结果逐项等价。
+static func min_unseen_for_floor(entries: Array, floor_number: int) -> int:
+	return _unseen_from_counts(_interval_counts(entries), floor_number)
+
+
+## 统计 6 种连续楼层区间的事件条数；非连续或越界区间不参与防卡计数。
+static func _interval_counts(entries: Array) -> Dictionary:
+	var counts := {}
+	for floor_min in range(1, FLOOR_COUNT + 1):
+		for floor_max in range(floor_min, FLOOR_COUNT + 1):
+			counts["%d-%d" % [floor_min, floor_max]] = 0
 	for entry: Variant in entries:
 		if not entry is Dictionary:
 			continue
-		var event_id: Variant = entry.get("id")
-		if not DataValidator.is_non_empty_string(event_id):
+		if not DataValidator.is_non_empty_string(entry.get("id")):
 			continue
-		var floor_min := int(entry.get("floor_min", 0))
-		var floor_max := int(entry.get("floor_max", 0))
-		if floor_min <= floor_number and floor_number <= floor_max:
-			result.append(str(event_id))
-	return result
+		var key := "%d-%d" % [int(entry.get("floor_min", 0)), int(entry.get("floor_max", 0))]
+		if counts.has(key):
+			counts[key] += 1
+	return counts
+
+
+## 同时覆盖 `[first_floor, last_floor]` 的事件条数。区间连续，所以这等价于
+## `|A_first ∩ ... ∩ A_last|`。
+static func _covering_count(counts: Dictionary, first_floor: int, last_floor: int) -> int:
+	var total := 0
+	for floor_min in range(1, first_floor + 1):
+		for floor_max in range(maxi(last_floor, floor_min), FLOOR_COUNT + 1):
+			total += int(counts.get("%d-%d" % [floor_min, floor_max], 0))
+	return total
+
+
+## `|A_floor| - max_{U ∈ H_{floor-1}} |A_floor ∩ U|`。
+##
+## 第 i 层最多抽走 2 个同时覆盖第 floor 层的事件；只有覆盖 `[1,2]`、`[1,3]`、
+## `[2,3]` 的区间会影响第 2、3 层的最坏重叠：
+## - 第 2 层：前序只有第 1 层，上限 min(2, 覆盖 [1,2] 的事件数)。
+## - 第 3 层：第 1 层最多带走 min(2, 覆盖 [1,3]) 个；第 2 层还能带走覆盖 [2,3]
+##   的剩余事件，故上限 min(覆盖 [2,3] 的事件数, min(2, 覆盖 [1,3]) + 2)。
+static func _unseen_from_counts(counts: Dictionary, floor_number: int) -> int:
+	var total := _covering_count(counts, floor_number, floor_number)
+	return total - _max_prior_overlap(counts, floor_number)
+
+
+static func _max_prior_overlap(counts: Dictionary, floor_number: int) -> int:
+	if floor_number <= 1:
+		return 0
+	if floor_number == 2:
+		return mini(EVENTS_PER_FLOOR, _covering_count(counts, 1, 2))
+	var all_floors := _covering_count(counts, 1, FLOOR_COUNT)
+	var last_pair := _covering_count(counts, 2, FLOOR_COUNT)
+	var first_overlap := mini(EVENTS_PER_FLOOR, all_floors)
+	return mini(last_pair, first_overlap + EVENTS_PER_FLOOR)
 
 
 static func _validate_event(entry: Dictionary, where: String, rates: Dictionary) -> Array[String]:

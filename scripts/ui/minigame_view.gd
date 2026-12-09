@@ -23,7 +23,7 @@ const BUTTON_COLOR := Color(0.19, 0.25, 0.30)
 const FOCUS_COLOR := Color(1.0, 0.95, 0.55)
 
 var _session: MinigameSession
-var _panel: Control
+var _panel: MinigamePanel
 var _grace := 0
 
 @onready var _board: Control = $Board
@@ -56,7 +56,11 @@ func _ready() -> void:
 
 
 ## 打开棋盘界面；`panel` 由 `MinigameRegistry.create()` 创建且尚未入树。
-func show_minigame(session: MinigameSession, panel: Control) -> void:
+##
+## 挂载前先释放旧面板（断信号、移出树、排队释放），避免中途重置或重复打开时
+## 残留多个子面板，也避免旧面板的 `finished` 回调串到新会话。
+func show_minigame(session: MinigameSession, panel: MinigamePanel) -> void:
+	_clear_panel()
 	_session = session
 	_panel = panel
 	if panel != null:
@@ -106,8 +110,20 @@ func show_top_choice(cash_nominal: int, cash_actual: int) -> void:
 func hide_all() -> void:
 	visible = false
 	_session = null
-	if _panel != null and is_instance_valid(_panel):
-		_panel.queue_free()
+	_clear_panel()
+
+
+## 释放当前面板：先断开结束信号再移出树并排队释放，重置/重开后不留孤儿面板。
+func _clear_panel() -> void:
+	if _panel == null or not is_instance_valid(_panel):
+		_panel = null
+		return
+	if _panel.finished.is_connected(_on_panel_finished):
+		_panel.finished.disconnect(_on_panel_finished)
+	var parent := _panel.get_parent()
+	if parent != null:
+		parent.remove_child(_panel)
+	_panel.queue_free()
 	_panel = null
 
 
@@ -135,7 +151,7 @@ func is_showing_reward() -> bool:
 	return visible and _reward.visible
 
 
-func get_panel() -> Control:
+func get_panel() -> MinigamePanel:
 	return _panel
 
 

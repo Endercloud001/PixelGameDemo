@@ -803,13 +803,21 @@ func _apply_event_choice(
 		_apply_contract_marks(contract)
 	if result.has("remove_negative"):
 		var negative_index := _event_mark_index(negative_marks, result["remove_negative"])
-		_remove_negative_mark(negative_index)
+		# 小游戏分档可能包含玩家当前没有的负面印记，安全降级为无变化而不是用 -1 越界删除。
+		if negative_index >= 0:
+			_remove_negative_mark(negative_index)
 	if result.has("add_positive"):
 		_append_contract_mark(EventCatalog.contract(result["add_positive"], weapon_id), "mark", positive_marks)
 	if result.has("upgrade_positive"):
 		var upgrade := EventCatalog.contract(result["upgrade_positive"], weapon_id)
-		_remove_event_positive(upgrade["mark"]["id"])
-		_append_contract_mark(upgrade, "mark", positive_marks)
+		var upgrade_mark: Variant = upgrade.get("mark")
+		if upgrade_mark is Dictionary:
+			var held := _event_mark_index(positive_marks, upgrade_mark["id"])
+			# 契约解析失败或玩家没有可强化的正面印记时安全降级：不强化、不发新印记。
+			# 与普通 choice 的准入一致，已持有同级或更高幅度时也不做降级替换。
+			if held >= 0 and absf(positive_marks[held]["amount"]) < absf(upgrade_mark["amount"]):
+				_remove_event_positive(upgrade_mark["id"])
+				_append_contract_mark(upgrade, "mark", positive_marks)
 	_apply_max_health_delta(old_max)
 	health = mini(effective_max_health(), health + int(result.get("heal", 0)))
 

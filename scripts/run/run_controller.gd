@@ -277,7 +277,7 @@ func _hide_run_views() -> void:
 	_shop_view.visible = false
 	_rest_view.visible = false
 	_event_view.visible = false
-	_minigame_view.visible = false
+	_minigame_view.hide_all()
 	_weapon_reselect_view.visible = false
 
 
@@ -614,7 +614,8 @@ func finish_event_minigame(score: int) -> bool:
 
 ## 保底/中档的最终确认；`core` 提交唯一一次写 `event_result`。
 func confirm_event_minigame_reward() -> bool:
-	if not _awaiting_minigame or _minigame_session == null or not _minigame_session.resolved():
+	if _checkpoint_error != OK or not _awaiting_minigame or _minigame_session == null \
+			or not _minigame_session.resolved():
 		return false
 	if not _minigame_session.top_branch.is_empty():
 		return false
@@ -652,7 +653,7 @@ func choose_event_top_reward(branch: String) -> bool:
 
 ## 放弃小游戏：回到同一事件选项，不消耗选项、不写档。
 func abandon_event_minigame() -> bool:
-	if not _awaiting_minigame:
+	if not _awaiting_minigame or _awaiting_event_contract:
 		return false
 	_awaiting_minigame = false
 	_awaiting_event_contract = false

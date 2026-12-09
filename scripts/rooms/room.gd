@@ -7,6 +7,8 @@ extends CombatSimulation
 signal battle_won
 signal battle_lost
 
+const WeaponActionsScript := preload("res://scripts/combat/weapon_actions.gd")
+
 const ENEMY_SCENE := preload("res://scenes/actors/enemy.tscn")
 const ENEMY_INITIAL_CAPACITY := 8
 const ENEMY_POOL_LIMIT := 16
@@ -140,7 +142,7 @@ func _physics_process(delta: float) -> void:
 
 
 func _on_enemy_hit_for_hit_stop(_damage: int, _direction: int, lethal: bool) -> void:
-	if _player.get_weapon_id() == WeaponActions.DUAL_BLADES:
+	if _player.get_weapon_id() == WeaponActionsScript.DUAL_BLADES:
 		request_hit_stop(HitStopTable.Level.LIGHT)
 	else:
 		request_hit_stop(HitStopTable.Level.HEAVY if lethal else HitStopTable.Level.MEDIUM)

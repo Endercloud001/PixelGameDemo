@@ -9,6 +9,9 @@ signal damage_resolved(attack_id: int, source: Player, target: Enemy, health_los
 signal bow_perfect_cue
 signal player_volley_fired(attack_id: int, kind: String, count: int)
 
+const PlayerProjectileScript := preload("res://scripts/combat/player_projectile.gd")
+const WeaponActionsScript := preload("res://scripts/combat/weapon_actions.gd")
+
 const SOLID_TERRAIN_MASK := 1
 const PLAYER_PROJECTILE_CAPACITY := 8
 const BOW_GOLD := Color(1.0, 0.78, 0.26)
@@ -44,12 +47,16 @@ func _ready() -> void:
 	_player = get_node_or_null(player_path) as Player
 	_wall_query.collision_mask = SOLID_TERRAIN_MASK
 	_wall_query.hit_from_inside = true
-	_projectile_pool = ObjectPool.new(PlayerProjectile.new, _ignore_projectile, _ignore_projectile,
+	_projectile_pool = ObjectPool.new(_create_player_projectile, _ignore_projectile, _ignore_projectile,
 		PLAYER_PROJECTILE_CAPACITY, PLAYER_PROJECTILE_CAPACITY, ObjectPool.Overflow.REJECT, false)
 	_projectile_pool.prewarm()
 
 
-func _ignore_projectile(_projectile: PlayerProjectile) -> void:
+func _create_player_projectile() -> PlayerProjectileScript:
+	return PlayerProjectileScript.new()
+
+
+func _ignore_projectile(_projectile: PlayerProjectileScript) -> void:
 	pass
 
 
@@ -128,7 +135,7 @@ func _physics_process(delta: float) -> void:
 	_launch_pending_volleys()
 	var targets := _enemies.duplicate()
 	for item in flying:
-		var projectile := item as PlayerProjectile
+		var projectile := item as PlayerProjectileScript
 		if not projectile.advance(delta, targets, _solid_wall_hit, _settle_projectile):
 			_projectile_pool.release(projectile)
 	var ranged_visible := _projectile_pool.active_count() > 0 or _has_bow_preview()
@@ -146,8 +153,8 @@ func _physics_process(delta: float) -> void:
 
 func _advance_ranged() -> void:
 	var actions := _player.weapon_actions
-	var bow := actions.weapon_id == WeaponActions.BOW
-	if not bow and actions.weapon_id != WeaponActions.STAFF:
+	var bow := actions.weapon_id == WeaponActionsScript.BOW
+	if not bow and actions.weapon_id != WeaponActionsScript.STAFF:
 		return
 	var input := _player.consume_ranged_input()
 	# 设置调参由房间场景提供。动作层只读取当前 tick 的参数。
@@ -160,7 +167,7 @@ func _advance_ranged() -> void:
 
 	var origin := _player.get_visual_anchor()
 	if bow:
-		var idle := actions.bow_phase == WeaponActions.BowPhase.IDLE
+		var idle := actions.bow_phase == WeaponActionsScript.BowPhase.IDLE
 		var lost_target := _aim_spawn_serial != -1 and not _valid_lock()
 		if idle or lost_target:
 			_select_bow_target(origin)
@@ -177,7 +184,7 @@ func _advance_ranged() -> void:
 		_select_bow_target(origin)
 
 
-func _fire_ranged(attack: WeaponActions.RangedAttack, target: Enemy, origin: Vector2) -> void:
+func _fire_ranged(attack: WeaponActionsScript.RangedAttack, target: Enemy, origin: Vector2) -> void:
 	var direction := Vector2(float(_player.facing), 0)
 	if is_instance_valid(target):
 		var offset := target.get_visual_anchor() - origin
@@ -255,7 +262,7 @@ func _launch_pending_volleys() -> void:
 			if _full_pool_charge and spec.get("primary", count == 0):
 				bonus += full_pool_damage_bonus
 				_full_pool_charge = false
-			var projectile := _projectile_pool.acquire() as PlayerProjectile
+			var projectile := _projectile_pool.acquire() as PlayerProjectileScript
 			projectile.launch(spec, volley["id"], concentration * bonus)
 			count += 1
 			remaining -= 1
@@ -272,7 +279,7 @@ func _settle_player_attack(enemy: Enemy) -> void:
 		_player.get_visual_anchor(), true)
 
 
-func _settle_projectile(enemy: Enemy, projectile: PlayerProjectile, source: Vector2) -> bool:
+func _settle_projectile(enemy: Enemy, projectile: PlayerProjectileScript, source: Vector2) -> bool:
 	return _apply_damage(enemy, projectile.attack_id, projectile.damage, source)
 
 
@@ -308,7 +315,7 @@ func _draw() -> void:
 	if _projectile_pool == null:
 		return
 	for item in _projectile_pool.active_items():
-		var projectile := item as PlayerProjectile
+		var projectile := item as PlayerProjectileScript
 		var point := to_local(projectile.position).round()
 		draw_line(point, point - projectile.velocity.normalized() * 5.0, projectile.color, 2.0)
 		draw_rect(Rect2(point - Vector2.ONE, Vector2(3.0, 3.0)), projectile.color)
@@ -317,7 +324,7 @@ func _draw() -> void:
 
 
 func _has_bow_preview() -> bool:
-	return is_instance_valid(_player) and _player.get_health() > 0 and _player.get_weapon_id() == WeaponActions.BOW
+	return is_instance_valid(_player) and _player.get_health() > 0 and _player.get_weapon_id() == WeaponActionsScript.BOW
 
 
 func _draw_bow() -> void:
@@ -333,12 +340,12 @@ func _draw_bow() -> void:
 	draw_dashed_line(origin, target, tint, 1.0, 4.0)
 	if locked:
 		draw_rect(Rect2(target - Vector2(3, 3), Vector2(6, 6)), tint, false, 1.0)
-	if actions.bow_phase == WeaponActions.BowPhase.IDLE:
+	if actions.bow_phase == WeaponActionsScript.BowPhase.IDLE:
 		return
 	var bar := origin + Vector2(-16, -20)
 	draw_rect(Rect2(bar, Vector2(32, 4)), Color(0.10, 0.14, 0.18))
 	var fill := BOW_GOLD if actions.bow_progress() >= bow_perfect_start and actions.bow_progress() < bow_perfect_end else BOW_LINE
-	if actions.bow_phase == WeaponActions.BowPhase.WAIT_RELEASE:
+	if actions.bow_phase == WeaponActionsScript.BowPhase.WAIT_RELEASE:
 		fill = Color(0.94, 0.36, 0.28)
 	draw_rect(Rect2(bar, Vector2(32 * actions.bow_progress(), 3)), fill)
 	draw_rect(Rect2(bar + Vector2(32 * bow_perfect_start, 3),

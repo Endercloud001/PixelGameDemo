@@ -1,6 +1,8 @@
 class_name Player
 extends CharacterBody2D
 
+const WeaponActionsScript := preload("res://scripts/combat/weapon_actions.gd")
+
 const DEFAULT_MAX_SPEED := 80.0
 const DEFAULT_ACCELERATION := 800.0
 const DEFAULT_DECELERATION := 1200.0
@@ -194,7 +196,7 @@ var _parameters_bound := false
 	get: return parameters.read("player.last_stand_invulnerability_ticks")
 	set(value): _edit_parameter("player.last_stand_invulnerability_ticks", value)
 
-@export_enum("longsword", "dual_blades", "bow", "staff") var starting_weapon := WeaponActions.LONGSWORD
+@export_enum("longsword", "dual_blades", "bow", "staff") var starting_weapon := WeaponActionsScript.LONGSWORD
 
 var facing: int = 1
 var aim_mode := TouchSettings.CONE_60
@@ -204,7 +206,7 @@ var _input_source: InputSource
 var _coyote: CoyoteTimer
 var _input_buffer: InputBuffer
 var _slash: LongswordSlash
-var weapon_actions: WeaponActions
+var weapon_actions: WeaponActionsScript
 var _tick: int = 0
 var _jumps_used: int = 0
 var _jumping: bool = false
@@ -273,7 +275,7 @@ func _ready() -> void:
 		attack_box
 	)
 	_slash.turn_window_ticks = attack_turn_ticks
-	weapon_actions = WeaponActions.new(_slash)
+	weapon_actions = WeaponActionsScript.new(_slash)
 	weapon_actions.equip(starting_weapon)
 	_apply_effective_values_to_slash()
 	_crit_rng.seed = 0
@@ -492,7 +494,7 @@ func _resolve_hit_box(base_box: Rect2, direction: int, per_side_offset: int) -> 
 ## 本次攻击伤害：印记缓存值，可再叠加「背水增伤」与下场攻击补给物加成。
 func get_attack_damage() -> int:
 	var damage := _build_attack_damage()
-	return maxi(1, roundi(float(damage) * 0.5)) if get_weapon_id() == WeaponActions.DUAL_BLADES else damage
+	return maxi(1, roundi(float(damage) * 0.5)) if get_weapon_id() == WeaponActionsScript.DUAL_BLADES else damage
 
 
 func _build_attack_damage() -> int:
@@ -716,7 +718,7 @@ func _physics_process(delta: float) -> void:
 		_input_buffer.clear(InputBuffer.ATTACK)
 		_ranged_input = ActionState.new()
 	if _health > 0:
-		if get_weapon_id() in [WeaponActions.BOW, WeaponActions.STAFF]:
+		if get_weapon_id() in [WeaponActionsScript.BOW, WeaponActionsScript.STAFF]:
 			_ranged_input.attack_pressed = _ranged_input.attack_pressed or actions.attack_pressed
 			_ranged_input.attack_released = _ranged_input.attack_released or actions.attack_released
 			_ranged_input.attack_held = actions.attack_held

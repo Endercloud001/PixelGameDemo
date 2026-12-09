@@ -8,6 +8,7 @@ const WALL_CLEARANCE := 0.01
 var position: Vector2
 var velocity: Vector2
 var damage: int
+var scaled_damage: float
 var attack_id: int
 var base_damage: float
 var source_kind: String
@@ -23,7 +24,8 @@ var _hit_spawns: Array[int] = []
 func launch(spec: Dictionary, id: int, damage_multiplier: float) -> void:
 	position = spec["origin"]
 	velocity = spec["velocity"]
-	damage = maxi(1, roundi(float(spec["damage"]) * damage_multiplier))
+	scaled_damage = float(spec["damage"]) * damage_multiplier
+	damage = maxi(1, roundi(scaled_damage))
 	attack_id = id
 	base_damage = spec.get("base_damage", maxf(1.0, float(spec["damage"])))
 	source_kind = spec.get("source_kind", "primary")

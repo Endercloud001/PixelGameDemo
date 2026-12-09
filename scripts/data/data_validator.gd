@@ -210,6 +210,10 @@ static func is_mechanic_parameter(key: String, value: Variant) -> bool:
 		return false
 	if key.ends_with("_ratio"):
 		return value <= (2.0 if key == "heal_ratio" else 1.0)
+	if key in ["charge_damage_scale", "unmarked_damage_scale", "direct_damage_scale"]:
+		return value < 1.0
+	if key == "marked_damage_scale":
+		return value > 1.0 and value <= 3.0
 	if key.ends_with("_scale"):
 		return value <= 3.0
 	if key.ends_with("_degrees"):

@@ -74,6 +74,15 @@ const MECHANICS := {
 		"params": ["charge_hp", "window_ticks", "snowball_damage_scale", "permanent_slow_ratio"]},
 	"hailstorm": {"weapon": "staff", "group": "", "upgrade": "shielded_damage_scale",
 		"params": ["shielded_damage_scale", "unshielded_kill_hp"]},
+	"blast_shot": {"weapon": "bow", "group": "", "upgrade": "splash_scale",
+		"params": ["splash_scale", "splash_radius_pixels", "splash_max_targets", "charge_damage_scale"]},
+	"hunter_mark": {"weapon": "bow", "group": "", "upgrade": "marked_damage_scale",
+		"params": ["marked_damage_scale", "mark_ticks", "unmarked_damage_scale"]},
+	"frost_nova": {"weapon": "staff", "group": "", "upgrade": "splash_scale",
+		"params": ["splash_scale", "splash_radius_pixels", "splash_max_targets", "slow_ratio",
+			"slow_ticks", "direct_damage_scale"]},
+	"siphon_orb": {"weapon": "staff", "group": "", "upgrade": "heal_ratio",
+		"params": ["heal_ratio", "barrier_ratio", "direct_damage_scale"]},
 }
 ## 已注册、能在 Player/RoomCombat 中真实结算的契约效果键。
 const EFFECTS: Array[String] = [

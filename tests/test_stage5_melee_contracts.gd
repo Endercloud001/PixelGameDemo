@@ -193,12 +193,14 @@ func test_two_routes_per_weapon_split_sweep_from_single_target_burst() -> void:
 func test_shared_sweep_goal_pairs_bidirectionally_while_signature_epics_stay_null() -> void:
 	var catalog := _catalog()
 	var mappings := ContractDraft.load_counterparts(catalog)
-	assert_int(mappings.size()).is_equal(100)
+	assert_int(mappings.size()).is_equal(104)
 	assert_str(mappings["longsword_cleave_arc"]["dual_blades"]).is_equal("dual_blades_whirl_blades")
 	assert_str(mappings["dual_blades_whirl_blades"]["longsword"]).is_equal("longsword_cleave_arc")
+	# T5c 按 G1-C Q2 把同一「范围清场」目标补齐到远程：稀有横扫组扩成四武器同档。
 	for third: String in ["bow", "staff"]:
-		assert_bool(mappings["longsword_cleave_arc"][third] == null).is_true()
-		assert_bool(mappings["dual_blades_whirl_blades"][third] == null).is_true()
+		var expected := "bow_blast_shot" if third == "bow" else "staff_frost_nova"
+		assert_str(str(mappings["longsword_cleave_arc"][third])).is_equal(expected)
+		assert_str(str(mappings["dual_blades_whirl_blades"][third])).is_equal(expected)
 	for signature: String in ["longsword_execution", "dual_blades_overdrive"]:
 		var kind: String = _contract(signature)["mark"]["kind"]
 		for target: String in ContractDraft.WEAPONS:

@@ -165,10 +165,12 @@ func clear_player_projectiles() -> void:
 	for enemy in _enemies:
 		if is_instance_valid(enemy):
 			enemy.remove_status(&"bloodfire", &"slow")
+			enemy.remove_status(&"frost_nova", &"slow")
 	_burn_targets.clear()
 	_moving_geometry.clear()
 	if is_instance_valid(_player):
 		_player.weapon_actions.reset_staff_resources()
+		_player.weapon_actions.reset_hunt()
 	queue_redraw()
 
 
@@ -227,6 +229,7 @@ func _advance_ranged() -> void:
 	var bow := actions.weapon_id == WeaponActionsScript.BOW
 	if not bow and actions.weapon_id != WeaponActionsScript.STAFF:
 		return
+	actions.advance_hunt()
 	var input := _player.consume_ranged_input()
 	# 设置调参由房间场景提供。动作层只读取当前 tick 的参数。
 	actions.bow_charge_ticks = bow_charge_ticks
@@ -283,11 +286,18 @@ func _fire_ranged(attack: WeaponActionsScript.RangedAttack, target: Enemy, origi
 	if perfect and not actions.mechanic("bloom_shot").is_empty():
 		effects["heal_ratio"] = actions.mechanic("bloom_shot").heal_ratio
 		main.color = Color(0.59, 1.0, 0.66)
+	var hunt := actions.mechanic("hunter_mark")
+	if not hunt.is_empty():
+		effects["hunt_ticks_on_hit"] = int(hunt.mark_ticks) if perfect else 0
 	if attack.kind != "tap":
 		main["source_kind"] = "hold"
 		var repeat := actions.mechanic("repeat_shot")
 		if not repeat.is_empty():
 			effects["repeat"] = repeat
+		main.damage *= actions.penalty("blast_shot", "charge_damage_scale", 1.0)
+		var blast := actions.mechanic("blast_shot")
+		if not blast.is_empty():
+			effects["burst"] = blast
 	main["hit_effects"] = effects
 	var rapid := actions.mechanic("rapid_shot")
 	main["count_rapid"] = not rapid.is_empty()
@@ -342,6 +352,16 @@ func _fire_staff(attack: WeaponActionsScript.RangedAttack, origin: Vector2) -> v
 	if attack.kind == "snowball":
 		spec["radius"] = SNOWBALL_RADIUS
 		spec.hit_effects["ice_slow"] = actions.mechanic("ice_lance").permanent_slow_ratio
+	else:
+		# 霜环爆裂 / 噬血法球的直接伤害降伤只读负向印记；净化后恢复全额。
+		spec.damage *= actions.penalty("frost_nova", "direct_damage_scale", 1.0) \
+			* actions.penalty("siphon_orb", "direct_damage_scale", 1.0)
+		var nova := actions.mechanic("frost_nova")
+		if not nova.is_empty():
+			spec.hit_effects["burst"] = nova
+		var siphon := actions.mechanic("siphon_orb")
+		if not siphon.is_empty():
+			spec.hit_effects["siphon"] = siphon
 	request_player_volley([spec], attack.kind)
 
 
@@ -697,19 +717,76 @@ func _settle_player_attack(enemy: Enemy, actions: WeaponActionsScript, mechanics
 
 func _settle_projectile(enemy: Enemy, projectile: PlayerProjectileScript, source: Vector2) -> bool:
 	var effects := projectile.hit_effects
-	var receipt := _apply_damage(enemy, projectile.attack_id, projectile.damage, source,
+	var burst: Dictionary = effects.get("burst", {})
+	if not burst.is_empty() and _damage_budgets.get(projectile.attack_id, {}).get("spent", {}).has(enemy.get_spawn_id()):
+		return false
+	var actions := _player.weapon_actions
+	var damage := projectile.damage
+	if effects.has("hunt_ticks_on_hit") and not actions.mechanic("hunter_mark").is_empty():
+		damage = maxi(1, roundi(projectile.scaled_damage * actions.hunt_damage_scale(enemy.get_spawn_id())))
+	var receipt := _apply_damage(enemy, projectile.attack_id, damage, source,
 		projectile.base_damage, projectile.source_kind, 0.0, true, effects.get("staff_intent", ""))
 	if receipt.is_empty():
 		return false
 	if effects.has("ice_slow"):
 		enemy.apply_status(&"ice_lance", &"slow", effects.ice_slow, 0, true)
 	_player.heal(roundi(receipt.actual_hp_loss * float(effects.get("heal_ratio", 0.0))))
+	# 噬血法球：回血与屏障一律按扣除过量伤害后的实际生命损失结算。
+	var siphon: Dictionary = effects.get("siphon", {})
+	if not siphon.is_empty():
+		var lost: int = int(receipt["actual_hp_loss"])
+		_player.heal(roundi(float(lost) * float(siphon.get("heal_ratio", 0.0))))
+		_player.add_barrier(roundi(float(lost) * float(siphon.get("barrier_ratio", 0.0))))
+	if not burst.is_empty():
+		_apply_burst(enemy, projectile.attack_id, projectile.base_damage, burst, projectile.source_kind)
+	var hunt_ticks := int(effects.get("hunt_ticks_on_hit", 0))
+	if hunt_ticks > 0 and not receipt.is_lethal and not actions.mechanic("hunter_mark").is_empty():
+		actions.mark_hunted(enemy.get_spawn_id(), hunt_ticks)
 	var repeat: Dictionary = effects.get("repeat", {})
 	if not repeat.is_empty() and not receipt.is_lethal:
 		_schedule_hits(enemy, projectile.attack_id, projectile.base_damage, source, "hold",
 			maxi(1, roundi(projectile.damage * float(repeat.repeat_damage_scale))),
 			int(repeat.repeat_interval_ticks), int(repeat.repeat_count))
 	return true
+
+
+## 爆裂箭 / 霜环爆裂：以命中点为圆心，对半径内最多 `splash_max_targets` 名敌人结算。
+##
+## 实墙后的目标不结算；同一攻击编号下每个出生实例最多结算一次，因此穿透的多段命中
+## 与散射的多发弹道都不会对同一目标重复结算爆裂。
+func _apply_burst(primary: Enemy, attack_id: int, base_damage: float, params: Dictionary,
+		source_kind: String) -> void:
+	var radius := float(params.get("splash_radius_pixels", 0.0))
+	var scale := float(params.get("splash_scale", 0.0))
+	var limit := int(params.get("splash_max_targets", 0))
+	if radius <= 0.0 or scale <= 0.0 or limit <= 0 or not is_instance_valid(primary):
+		return
+	var center := primary.get_visual_anchor()
+	var settled: Dictionary = _damage_budgets.get(attack_id, {}).get("spent", {})
+	var slow_ratio := float(params.get("slow_ratio", 0.0))
+	var slow_ticks := int(params.get("slow_ticks", 0))
+	var applied := 0
+	for enemy: Enemy in _enemies.duplicate():
+		if applied >= limit:
+			break
+		if not is_instance_valid(enemy) or enemy == primary or not enemy.is_targetable():
+			continue
+		var spawn_id := enemy.get_spawn_id()
+		if settled.has(spawn_id):
+			continue
+		var point := enemy.get_visual_anchor()
+		if center.distance_squared_to(point) > radius * radius:
+			continue
+		if not _solid_wall_hit(center, point).is_empty():
+			continue
+		var receipt := _apply_damage(enemy, attack_id, base_damage * scale, center, base_damage,
+			source_kind, 0.0, false)
+		if receipt.is_empty():
+			continue
+		if slow_ticks > 0 and not receipt.is_lethal:
+			enemy.apply_status(&"frost_nova", &"slow", slow_ratio, slow_ticks)
+		_trace(center, point, Color(0.62, 0.88, 1.0), 1.0)
+		applied += 1
 
 
 func _schedule_hits(enemy: Enemy, attack_id: int, base_damage: float, origin: Vector2,

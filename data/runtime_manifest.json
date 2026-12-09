@@ -30,6 +30,7 @@
 		"res://scripts/build/weapon_carryover.gd",
 		"res://scripts/ui/route_view.gd",
 		"res://scripts/ui/contract_view.gd",
+		"res://scripts/ui/contract_conflict_dialog.gd",
 		"res://scripts/ui/ui_font.gd",
 		"res://scripts/ui/save_menu_view.gd",
 		"res://scripts/ui/save_slot_view.gd",

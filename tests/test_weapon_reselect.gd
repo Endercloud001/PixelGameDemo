@@ -272,3 +272,24 @@ func test_two_affordable_charge_offers_cannot_both_be_bought() -> void:
 	assert_bool(state.commit_weapon_reselect("staff", [chosen[0]])).is_true()
 	assert_str(state.weapon_id).is_equal("staff")
 	assert_int(state.currency).is_equal(snapshot["currency"])
+
+func test_repeated_charge_reward_preserves_the_enhanced_purified_claim() -> void:
+	var contract := _contract("staff_super_beam")
+	var state := _pending_reward("staff", ["staff_super_beam"])
+	var snapshot := state.snapshot()
+	snapshot["positive_marks"][0]["amount"] = 1.0
+	snapshot["positive_marks"][0]["enhanced"] = true
+	snapshot["positive_marks"][0]["negative_purified"] = true
+	snapshot["selected_marks"][0]["amount"] = 1.0
+	snapshot["negative_marks"].clear()
+	snapshot["selected_marks"].pop_back()
+	state = RunState.from_snapshot(snapshot)
+	var view := auto_free(load("res://scenes/ui/contract_view.tscn").instantiate()) as ContractView
+	add_child(view)
+	view.show_contracts([contract], state)
+	assert_str(view.get_card_text(0, "Replacement")).is_equal("数值不变")
+	assert_bool(state.claim_contract_reward(state.pending_reward_id(), contract)).is_true()
+	assert_array(state.positive_marks).is_equal(snapshot["positive_marks"])
+	assert_array(state.negative_marks).is_empty()
+	assert_array(state.selected_marks).is_equal(snapshot["selected_marks"])
+	assert_int(state.snapshot()["next_claim_id"]).is_equal(snapshot["next_claim_id"])

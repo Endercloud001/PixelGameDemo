@@ -1,6 +1,9 @@
 class_name ContractView
 extends CanvasLayer
 
+const ContractConflictDialogScript := preload("res://scripts/ui/contract_conflict_dialog.gd")
+const ContractSelectionScript := preload("res://scripts/build/contract_selection.gd")
+
 ## 战后三选一契约界面：三张卡片并排，显示稀有度、正面印记与负面印记。
 ##
 ## 每次 show_contracts 后只接受一次选择，发一次 contract_chosen；
@@ -50,7 +53,7 @@ var _contracts: Array = []
 var _chosen_index := -1
 var _state: RunState
 var _conflict_confirmed := false
-var _conflict := ContractConflictDialog.new()
+var _conflict := ContractConflictDialogScript.new()
 
 @onready var _container: Control = $Cards
 
@@ -129,7 +132,7 @@ static func contract_name(mark: Dictionary) -> String:
 
 static func replacement_text(contract: Dictionary, positive: Array) -> String:
 	var names: Array[String] = []
-	for mark: Dictionary in ContractSelection.replacements(contract, positive):
+	for mark: Dictionary in ContractSelectionScript.replacements(contract, positive):
 		var title := contract_name(mark)
 		if title not in names:
 			names.append(title)
@@ -196,7 +199,12 @@ func _render_card(index: int) -> void:
 	card.color = RARITY_COLORS.get(rarity, RARITY_COLORS["common"])
 	var fill := card.get_node("Fill")
 	(fill.get_node("Rarity") as Label).text = rarity_name(rarity)
-	(fill.get_node("Replacement") as Label).text = replacement_text(contract, _state.positive_marks) if _state != null else ""
+	var replacement := fill.get_node("Replacement") as Label
+	replacement.text = ""
+	if _state != null:
+		replacement.text = "数值不变" if ContractSelectionScript.is_held_exclusive_contract(
+			contract, _state.positive_marks
+		) else replacement_text(contract, _state.positive_marks)
 	(fill.get_node("Positive") as Label).text = "正面：\n" + describe_mark(contract.get("mark"))
 	var negative: Variant = contract.get("negative_mark")
 	(fill.get_node("Negative") as Label).text = \

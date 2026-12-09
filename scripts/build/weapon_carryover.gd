@@ -1,6 +1,8 @@
 class_name WeaponCarryover
 extends RefCounted
 
+const ContractSelectionScript := preload("res://scripts/build/contract_selection.gd")
+
 ## 可由整局模拟复用的纯逻辑引擎。调用者提供目录、对位表与定价。
 const RULES_PATH := "res://data/contracts/weapon_carryover.json"
 const CANDIDATE_COUNT := 6
@@ -119,11 +121,11 @@ static func select(preview_data: Dictionary, ids: Array, confirmed_ids: Array = 
 		if (not group.is_empty() and groups.has(group)) or candidate["price"] > draft["points_left"] \
 				or ShopInventory.contract_is_value_unchanged(contract, draft["positive_marks"]):
 			return {}
-		if not confirmed_ids.has(id) and not ContractSelection.bow_conflicts(
+		if not confirmed_ids.has(id) and not ContractSelectionScript.bow_conflicts(
 			contract, draft["positive_marks"], draft["negative_marks"]
 		).is_empty():
 			return {}
-		ContractSelection.apply(contract, draft["positive_marks"], draft["negative_marks"],
+		ContractSelectionScript.apply(contract, draft["positive_marks"], draft["negative_marks"],
 			draft["selected_marks"], draft["next_claim_id"])
 		draft["next_claim_id"] += 1
 		draft["points_left"] -= candidate["price"]
@@ -136,7 +138,7 @@ static func select(preview_data: Dictionary, ids: Array, confirmed_ids: Array = 
 static func _normalize_slots(positive: Array, negative: Array) -> Dictionary:
 	var winners := {}
 	for mark: Dictionary in positive:
-		var group := ContractSelection.group_for(mark)
+		var group := ContractSelectionScript.group_for(mark)
 		if group.is_empty():
 			continue
 		var current: Dictionary = winners.get(group, {})
@@ -145,15 +147,15 @@ static func _normalize_slots(positive: Array, negative: Array) -> Dictionary:
 	var retired := {}
 	var kept: Array = []
 	for mark: Dictionary in positive:
-		var group := ContractSelection.group_for(mark)
+		var group := ContractSelectionScript.group_for(mark)
 		if group.is_empty() or mark == winners[group]:
 			kept.append(mark)
 		else:
-			retired[ContractSelection.claim_key(mark)] = true
+			retired[ContractSelectionScript.claim_key(mark)] = true
 	return {
 		"positive": kept,
 		"negative": negative.filter(func(mark: Dictionary) -> bool:
-			return not retired.has(ContractSelection.claim_key(mark))),
+			return not retired.has(ContractSelectionScript.claim_key(mark))),
 	}
 
 

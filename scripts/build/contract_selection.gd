@@ -15,9 +15,15 @@ static func group_for(mark: Dictionary) -> String:
 static func claim_key(mark: Dictionary) -> Variant:
 	return mark.get("claim_id", mark.get("source_contract_id", mark["effect"]))
 
+## 同一槽位里的相同契约已生效时，保留原领取实例及其强化、净化状态。
+static func is_held_exclusive_contract(contract: Dictionary, positive: Array) -> bool:
+	return not str(contract.get("exclusive_group", "")).is_empty() \
+		and ShopInventory.contract_is_value_unchanged(contract, positive)
+
+
 static func replacements(contract: Dictionary, positive: Array) -> Array:
 	var group: String = contract.get("exclusive_group", "")
-	if group.is_empty():
+	if group.is_empty() or is_held_exclusive_contract(contract, positive):
 		return []
 	return positive.filter(func(mark: Dictionary) -> bool: return group_for(mark) == group)
 
@@ -44,7 +50,9 @@ static func _mechanic_name(mark: Dictionary) -> String:
 
 
 ## 在局内状态及换武器草稿中共用，按领取实例移除旧来源，再加入新来源。
-static func apply(contract: Dictionary, positive: Array, negative: Array, selected: Array, claim_id: int) -> void:
+static func apply(contract: Dictionary, positive: Array, negative: Array, selected: Array, claim_id: int) -> bool:
+	if is_held_exclusive_contract(contract, positive):
+		return false
 	var removed := replacements(contract, positive)
 	var retired := {}
 	for mark: Dictionary in removed:
@@ -58,6 +66,7 @@ static func apply(contract: Dictionary, positive: Array, negative: Array, select
 			remove_selected(selected, mark)
 	append_mark(contract, "mark", positive, selected, claim_id)
 	append_mark(contract, "negative_mark", negative, selected, claim_id)
+	return true
 
 
 static func append_mark(

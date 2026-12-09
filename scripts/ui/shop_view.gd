@@ -1,6 +1,8 @@
 class_name ShopView
 extends CanvasLayer
 
+const ContractConflictDialogScript := preload("res://scripts/ui/contract_conflict_dialog.gd")
+
 ## 640×360 的商店驻留界面：状态栏 + 2×3 货架 + 净化/刷新/离开 + 负印自选面板。
 ##
 ## 购买、净化、刷新后只发出一次请求，由 RunController 调用 RunState 结算并回灌
@@ -52,7 +54,7 @@ var _panel_focus := 0
 var _panel_page := 0
 var _panel_open := false
 var _locked := false
-var _conflict := ContractConflictDialog.new()
+var _conflict := ContractConflictDialogScript.new()
 
 @onready var _title: Label = $Title
 @onready var _status: Label = $Status

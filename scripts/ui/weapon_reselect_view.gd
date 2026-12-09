@@ -1,6 +1,10 @@
 class_name WeaponReselectView
 extends SaveMenuView
 
+const ContractConflictDialogScript := preload("res://scripts/ui/contract_conflict_dialog.gd")
+const ContractSelectionScript := preload("res://scripts/build/contract_selection.gd")
+const WeaponCarryoverScript := preload("res://scripts/build/weapon_carryover.gd")
+
 signal submitted(target: String, candidate_ids: Array[String], confirmed_ids: Array[String])
 
 const CANDIDATES_TOP := 156
@@ -17,7 +21,7 @@ var _continue_button: ColorRect
 var _confirm_button: Button
 var _details := ScrollContainer.new()
 var _details_label := Label.new()
-var _conflict := ContractConflictDialog.new()
+var _conflict := ContractConflictDialogScript.new()
 var _locked := false
 
 @onready var _title: Label = $Title
@@ -34,7 +38,7 @@ func _ready() -> void:
 		button.text = ContractView.weapon_name(weapon_id)
 		button.pressed.connect(select_target.bind(weapon_id))
 		_target_buttons.append(button)
-	for index in WeaponCarryover.CANDIDATE_COUNT:
+	for index in WeaponCarryoverScript.CANDIDATE_COUNT:
 		var button := _make_button("Candidate%d" % index, Rect2(
 			16 + (index % 2) * 310, CANDIDATES_TOP + floori(index / 2.0) * 52, CANDIDATE_WIDTH, 46
 		))
@@ -100,8 +104,8 @@ func select_candidate(index: int) -> bool:
 		_confirmed.erase(id)
 		_render()
 		return true
-	var draft := WeaponCarryover.select(_preview, _selected, _confirmed)
-	var lost := ContractSelection.bow_conflicts(contract, draft["positive_marks"], draft["negative_marks"])
+	var draft := WeaponCarryoverScript.select(_preview, _selected, _confirmed)
+	var lost := ContractSelectionScript.bow_conflicts(contract, draft["positive_marks"], draft["negative_marks"])
 	if not lost.is_empty():
 		_conflict.prompt(lost, _add_selection.bind(id, true))
 	else:
@@ -115,7 +119,7 @@ func _add_selection(id: String, conflict_confirmed: bool) -> void:
 	var confirmed := _confirmed.duplicate()
 	if conflict_confirmed:
 		confirmed.append(id)
-	if WeaponCarryover.select(_preview, proposed, confirmed).is_empty():
+	if WeaponCarryoverScript.select(_preview, proposed, confirmed).is_empty():
 		return
 	_selected = proposed
 	_confirmed = confirmed
@@ -179,7 +183,7 @@ func _render() -> void:
 	_confirm_button.visible = not _preview.is_empty()
 	_body.text = "当前武器：%s" % ContractView.weapon_name(_state.weapon_id)
 	_status.text = "已通过第 %d 层  货币: %d" % [_state.floors_cleared, _state.currency]
-	var draft := WeaponCarryover.select(_preview, _selected, _confirmed)
+	var draft := WeaponCarryoverScript.select(_preview, _selected, _confirmed)
 	var candidates: Array = draft.get("candidates", [])
 	if not draft.is_empty():
 		_body.text = "通用保留 %d   对位转换 %d   折算点数 %d   剩余 %d" % [
@@ -214,12 +218,12 @@ func _render_candidate(button: Button, candidate: Dictionary, draft: Dictionary)
 	var checked := _selected.has(id)
 	var allowed := _confirmed.duplicate()
 	allowed.append(id) # 这里只做准入预览，点击后仍需确认冲突。
-	button.disabled = not checked and WeaponCarryover.select(_preview, proposed, allowed).is_empty()
+	button.disabled = not checked and WeaponCarryoverScript.select(_preview, proposed, allowed).is_empty()
 	var text := "%s%s  %d 点" % [
 		"已选 " if checked else "", ContractView.contract_name(contract["mark"]), candidate["price"],
 	]
 	var replacement := ContractView.replacement_text(contract, _preview["positive_marks"])
-	var lost := ContractSelection.bow_conflicts(contract, draft["positive_marks"], draft["negative_marks"])
+	var lost := ContractSelectionScript.bow_conflicts(contract, draft["positive_marks"], draft["negative_marks"])
 	var detail := replacement
 	if not lost.is_empty():
 		detail = "蓄力冲突" if replacement.is_empty() else replacement + "  冲突"

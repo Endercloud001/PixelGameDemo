@@ -9,6 +9,9 @@ extends RefCounted
 
 signal changed
 
+const ContractSelectionScript := preload("res://scripts/build/contract_selection.gd")
+const WeaponCarryoverScript := preload("res://scripts/build/weapon_carryover.gd")
+
 ## 新开一局的满血，对应玩家默认最大生命。
 const INITIAL_HEALTH := 30
 ## 新开一局的初始局内货币。
@@ -99,7 +102,7 @@ var elite_wins: int = 0
 ## 本局已通过的层数（击败对应层 Boss 计 1）。
 var floors_cleared: int = 0
 
-static var _carryover: WeaponCarryover
+static var _carryover: WeaponCarryoverScript
 
 var _next_claim_id: int = 1
 var _route: Array[Dictionary] = []
@@ -371,10 +374,10 @@ func preview_weapon_reselect(target: String) -> Dictionary:
 	if _carryover == null:
 		var catalog := ContractDraft.load_catalog(ContractDraft.CATALOG_PATH)
 		var mappings := ContractDraft.load_counterparts(catalog)
-		var rules := WeaponCarryover.load_rules()
+		var rules := WeaponCarryoverScript.load_rules()
 		if catalog.is_empty() or mappings.is_empty() or rules.is_empty():
 			return {}
-		_carryover = WeaponCarryover.new(catalog, mappings, rules)
+		_carryover = WeaponCarryoverScript.new(catalog, mappings, rules)
 	return _carryover.preview(snapshot(), target)
 
 
@@ -386,7 +389,7 @@ func commit_weapon_reselect(target := "", candidate_ids: Array = [], confirmed_i
 		if not candidate_ids.is_empty():
 			return false
 	else:
-		var draft := WeaponCarryover.select(preview_weapon_reselect(target), candidate_ids, confirmed_ids)
+		var draft := WeaponCarryoverScript.select(preview_weapon_reselect(target), candidate_ids, confirmed_ids)
 		if draft.is_empty():
 			return false
 		var old_max := effective_max_health()
@@ -1027,11 +1030,12 @@ func _reprice_shop_slots() -> void:
 
 ## 购买和战斗奖励应用整份契约，事件可单独应用其中一枚印记。
 func _apply_contract_marks(contract: Dictionary) -> void:
-	ContractSelection.apply(contract, positive_marks, negative_marks, selected_marks, _allocate_claim_id())
+	if ContractSelectionScript.apply(contract, positive_marks, negative_marks, selected_marks, _next_claim_id):
+		_next_claim_id += 1
 
 
 func contract_conflicts(contract: Dictionary) -> Array[String]:
-	return ContractSelection.bow_conflicts(contract, positive_marks, negative_marks)
+	return ContractSelectionScript.bow_conflicts(contract, positive_marks, negative_marks)
 
 
 func _allocate_claim_id() -> int:
@@ -1043,7 +1047,7 @@ func _allocate_claim_id() -> int:
 func _append_contract_mark(contract: Dictionary, key: String, marks: Array, claim_id: int = 0) -> void:
 	if contract.get(key) is Dictionary:
 		var instance_id := claim_id if claim_id > 0 else _allocate_claim_id()
-		ContractSelection.append_mark(contract, key, marks, selected_marks, instance_id, claim_id == 0)
+		ContractSelectionScript.append_mark(contract, key, marks, selected_marks, instance_id, claim_id == 0)
 
 
 ## 购买补给物：即时回血直接结算；临时增益写入 active_supplements 并带生命周期。
@@ -1081,7 +1085,7 @@ func _supplement_applicable(item: Dictionary) -> bool:
 
 ## 移除 selected_marks 中与已净化负面印记对应的原始条目（按 id + amount 匹配）。
 func _remove_selected_mark(removed: Dictionary) -> void:
-	ContractSelection.remove_selected(selected_marks, removed)
+	ContractSelectionScript.remove_selected(selected_marks, removed)
 
 
 func _clear_supplements_with_scope(scope: String) -> void:

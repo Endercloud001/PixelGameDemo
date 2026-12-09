@@ -7,6 +7,19 @@ const BOW := "bow"
 const STAFF := "staff"
 const WEAPONS := [LONGSWORD, DUAL_BLADES, BOW, STAFF]
 
+## 弓/法杖基础时序与伤害倍率：单一真相源，平衡模拟器直接复用，避免双份硬编码。
+const BOW_CHARGE_TICKS := 58
+const BOW_PERFECT_START := 0.72
+const BOW_PERFECT_END := 0.88
+const BOW_OVERLOAD_TICKS := 30
+const BOW_OVERLOAD_DAMAGE_SCALE := 0.56
+const BOW_PERFECT_DAMAGE_SCALE := 0.9
+const BOW_CHARGE_DAMAGE_SCALE_MIN := 0.2
+const BOW_CHARGE_DAMAGE_SCALE_MAX := 0.7
+const STAFF_HOLD_TICKS := 12
+const STAFF_REPEAT_TICKS := 12
+const STAFF_ORB_DAMAGE_SCALE := 0.3
+
 enum BowPhase { IDLE, CHARGING, WAIT_RELEASE }
 
 class RangedAttack:
@@ -22,13 +35,13 @@ class RangedAttack:
 		penetration = extra_targets
 
 
-var bow_charge_ticks := 58
-var bow_perfect_start := 0.72
-var bow_perfect_end := 0.88
-var bow_overload_ticks := 30
+var bow_charge_ticks := BOW_CHARGE_TICKS
+var bow_perfect_start := BOW_PERFECT_START
+var bow_perfect_end := BOW_PERFECT_END
+var bow_overload_ticks := BOW_OVERLOAD_TICKS
 var bow_light_interval_ticks := 5
-var staff_hold_ticks := 12
-var staff_repeat_ticks := 12
+var staff_hold_ticks := STAFF_HOLD_TICKS
+var staff_repeat_ticks := STAFF_REPEAT_TICKS
 
 var bow_phase := BowPhase.IDLE
 var bow_charge := 0.0
@@ -358,13 +371,16 @@ func _in_perfect_window() -> bool:
 
 func _release_bow(overloaded: bool) -> RangedAttack:
 	if overloaded:
-		return RangedAttack.new("overload", 470.0, 0.56)
+		return RangedAttack.new("overload", 470.0, BOW_OVERLOAD_DAMAGE_SCALE)
 	if _in_perfect_window():
-		return RangedAttack.new("perfect", 560.0, 0.9, 2)
+		return RangedAttack.new("perfect", 560.0, BOW_PERFECT_DAMAGE_SCALE, 2)
 	var progress := bow_progress()
 	if progress < 0.12:
 		return _light_arrow()
-	return RangedAttack.new("charge", lerpf(310.0, 470.0, progress), lerpf(0.2, 0.7, progress))
+	return RangedAttack.new(
+		"charge", lerpf(310.0, 470.0, progress),
+		lerpf(BOW_CHARGE_DAMAGE_SCALE_MIN, BOW_CHARGE_DAMAGE_SCALE_MAX, progress)
+	)
 
 
 func _light_arrow() -> RangedAttack:
@@ -445,7 +461,7 @@ func _advance_staff(input: ActionState, can_start: bool) -> RangedAttack:
 				var interval := ceili(_staff_interval * penalty("electrodynamics", "interval_scale", 1.0))
 				_staff_next_shot = _staff_elapsed + interval
 				_staff_tap_cooldown = interval
-				return RangedAttack.new("hold", 350.0, 0.3)
+				return RangedAttack.new("hold", 350.0, STAFF_ORB_DAMAGE_SCALE)
 	return null
 
 
@@ -460,12 +476,12 @@ func _staff_tap(locked: bool) -> RangedAttack:
 	if _snowball_ticks > 0:
 		if interval > 1.0:
 			_staff_tap_cooldown = ceili(staff_repeat_ticks * interval)
-		return RangedAttack.new("snowball", 350.0, 0.3 * float(ice.snowball_damage_scale), 8)
+		return RangedAttack.new("snowball", 350.0, STAFF_ORB_DAMAGE_SCALE * float(ice.snowball_damage_scale), 8)
 	if locked:
 		return null
 	if interval > 1.0:
 		_staff_tap_cooldown = ceili(staff_repeat_ticks * interval)
-	return RangedAttack.new("tap", 350.0, 0.3)
+	return RangedAttack.new("tap", 350.0, STAFF_ORB_DAMAGE_SCALE)
 
 
 func _distortion_progress() -> float:

@@ -103,6 +103,7 @@ var elite_wins: int = 0
 var floors_cleared: int = 0
 
 static var _carryover: WeaponCarryoverScript
+static var _enhance_catalog: Array = []
 
 var _next_claim_id: int = 1
 var _route: Array[Dictionary] = []
@@ -372,7 +373,9 @@ func preview_weapon_reselect(target: String) -> Dictionary:
 	if not _can_reselect() or not ContractDraft.is_weapon(target) or target == weapon_id:
 		return {}
 	if _carryover == null:
-		var catalog := ContractDraft.load_catalog(ContractDraft.CATALOG_PATH)
+		if _enhance_catalog.is_empty():
+			_enhance_catalog = ContractDraft.load_catalog(ContractDraft.CATALOG_PATH)
+		var catalog := _enhance_catalog
 		var mappings := ContractDraft.load_counterparts(catalog)
 		var rules := WeaponCarryoverScript.load_rules()
 		if catalog.is_empty() or mappings.is_empty() or rules.is_empty():
@@ -1113,7 +1116,9 @@ func rest_enhance_options() -> Array[Dictionary]:
 	var options: Array[Dictionary] = []
 	if not _rest_action_allowed() or _rest_enhance_used or positive_marks.is_empty():
 		return options
-	var catalog := ContractDraft.load_catalog(ContractDraft.CATALOG_PATH)
+	if _enhance_catalog.is_empty():
+		_enhance_catalog = ContractDraft.load_catalog(ContractDraft.CATALOG_PATH)
+	var catalog := _enhance_catalog
 	var capped_ids := {}
 	for mark: Dictionary in RunBuild.merge([], positive_marks):
 		if ContractDraft.next_mark_contract(catalog, mark).is_empty():

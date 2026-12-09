@@ -168,14 +168,14 @@ func test_unique_ids_range_weight_and_mark_rules() -> void:
 	assert_bool(_has_error(DataValidator.validate_weight({"weight": 5}, "item"), "必须大于 0")).is_false()
 
 	assert_bool(_has_error(DataValidator.validate_mark_pair(
-		_mark("bow"), null, "entry", ContractDraft.KINDS
+		_mark("unknown_weapon"), null, "entry", ContractDraft.KINDS
 	), "kind 非法")).is_true()
 	assert_bool(_has_error(DataValidator.validate_mark(_mark("general", "8%"), "entry.mark"), "amount 必须是非零数值")).is_true()
 	assert_bool(_has_error(DataValidator.validate_mark_pair(
-		_mark("sword"), _mark("general"), "entry", ContractDraft.KINDS
+		_mark("longsword"), _mark("general"), "entry", ContractDraft.KINDS
 	), "kind 不一致")).is_true()
 	assert_bool(_has_error(DataValidator.validate_mark_pair(
-		_mark("sword"), null, "entry", ContractDraft.KINDS
+		_mark("longsword"), null, "entry", ContractDraft.KINDS
 	), "kind")).is_false()
 
 	assert_str(DataValidator.entry_where({"id": "move_speed_common"}, "contracts", 0))\

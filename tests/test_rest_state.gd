@@ -135,3 +135,29 @@ func test_rest_any_limits_each_action_across_snapshots_and_resets_at_next_rest()
 				assert_bool(state.begin_node_option()).is_true()
 				assert_bool(state.commit_node_leave()).is_true()
 	fail("第 2 层缺少休息处")
+
+
+func test_mechanic_enhancement_keeps_the_claim_and_uses_one_fixed_rarity() -> void:
+	var contract := _contract("longsword_guard_barrier")
+	var state := RunState.new(11)
+	assert_bool(state.advance_to(0, 0)).is_true()
+	state.begin_battle()
+	assert_bool(state.report_battle_result(true)).is_true()
+	assert_bool(state.claim_contract_reward(state.pending_reward_id(), contract)).is_true()
+	var claim: int = state.positive_marks[0]["claim_id"]
+	assert_int(state.negative_marks[0]["claim_id"]).is_equal(claim)
+	var snapshot := state.snapshot()
+	snapshot["node_index"] = 5
+	snapshot["current_node_type"] = RouteGenerator.TYPE_REST
+	snapshot["node_settled"] = false
+	state = RunState.from_snapshot(snapshot)
+	assert_bool(state.begin_node_option()).is_true()
+	var next: Dictionary = state.rest_enhance_options()[0]["contract"]
+	assert_int(int(next["params"]["barrier_hp"])).is_equal(3)
+	assert_bool(state.commit_rest_enhance(0)).is_true()
+	var held: Dictionary = RunState.from_snapshot(state.snapshot()).positive_marks[0]
+	assert_int(held["claim_id"]).is_equal(claim)
+	assert_str(held["source_contract_id"]).is_equal(contract["id"])
+	assert_str(held["rarity"]).is_equal("rare")
+	assert_bool(held["enhanced"]).is_true()
+	assert_dict(ContractDraft.next_mark_contract([contract], held)).is_empty()

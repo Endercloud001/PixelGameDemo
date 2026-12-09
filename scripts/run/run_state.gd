@@ -83,12 +83,14 @@ var current_event_state: Dictionary = {}
 var active_supplements: Array = []
 ## 已领取的印记字典数组，按领取顺序追加（兼容旧接口；正负印记另见下两列）。
 var selected_marks: Array = []
-## 显式追踪的正面印记：id、kind、effect、amount、rarity、source_contract_id。
+## 正面持有项以 claim_id 关联原领取，source_contract_id 随数值档位更新。
+## 机制强化单独用 enhanced 标记，净化状态在负面条目移除后由正面持有项记录。
 var positive_marks: Array = []
-## 显式追踪的负面印记：id、kind、effect、amount、source_contract_id。
+## 负面持有项保留领取时的目录 ID 和 claim_id。
 var negative_marks: Array = []
 ## 下一个奖励序号，从 0 开始。
 var reward_index: int = 0
+var weapon_id: String = ContractDraft.DEFAULT_WEAPON
 ## 当前怜悯偏移，单位万分比。
 var pity_offset_permille: int = INITIAL_PITY_OFFSET_PERMILLE
 ## 本局累计击败的精英节点数。
@@ -96,6 +98,7 @@ var elite_wins: int = 0
 ## 本局已通过的层数（击败对应层 Boss 计 1）。
 var floors_cleared: int = 0
 
+var _next_claim_id: int = 1
 var _route: Array[Dictionary] = []
 var _current_node_type: String = ""
 var _battle_in_progress: bool = false
@@ -111,13 +114,14 @@ var _run_completed: bool = false
 var _run_defeated: bool = false
 
 
-func _init(run_seed: int = 0, saved_route: Array[Dictionary] = []) -> void:
-	reset(run_seed, saved_route)
+func _init(run_seed: int = 0, saved_route: Array[Dictionary] = [], starting_weapon: String = ContractDraft.DEFAULT_WEAPON) -> void:
+	reset(run_seed, saved_route, starting_weapon)
 
 
 ## 回到一局开始前的初始状态，并记住新的种子。
-func reset(run_seed: int, saved_route: Array[Dictionary] = []) -> void:
+func reset(run_seed: int, saved_route: Array[Dictionary] = [], starting_weapon: String = ContractDraft.DEFAULT_WEAPON) -> void:
 	seed_value = run_seed
+	weapon_id = ContractDraft.DEFAULT_WEAPON if starting_weapon == "sword" else starting_weapon
 	_route = RouteGenerator.generate(run_seed) if saved_route.is_empty() else saved_route
 	floor_index = -1
 	node_index = -1
@@ -135,6 +139,7 @@ func reset(run_seed: int, saved_route: Array[Dictionary] = []) -> void:
 	selected_marks = []
 	positive_marks = []
 	negative_marks = []
+	_next_claim_id = 1
 	reward_index = 0
 	pity_offset_permille = INITIAL_PITY_OFFSET_PERMILLE
 	elite_wins = 0
@@ -412,6 +417,9 @@ func claim_reward(reward_id: String, marks: Array) -> bool:
 	for entry: Variant in marks:
 		if not entry is Dictionary:
 			continue
+		if entry.get("kind") == "sword":
+			entry = entry.duplicate(true)
+			ContractDraft.normalize_mark(entry)
 		selected_marks.append(entry)
 		_track_legacy_mark(entry)
 	_apply_max_health_delta(old_max)
@@ -708,6 +716,12 @@ func _remove_negative_mark(index: int) -> void:
 	var removed: Dictionary = negative_marks[index]
 	negative_marks.remove_at(index)
 	_remove_selected_mark(removed)
+	var claim_id: Variant = removed.get("claim_id")
+	if claim_id != null:
+		for positive: Dictionary in positive_marks:
+			if positive.get("claim_id") == claim_id:
+				positive["negative_purified"] = true
+				break
 
 
 
@@ -887,7 +901,7 @@ func commit_shop_refresh() -> bool:
 	var next_count := shop_refresh_count() + 1
 	var slots := ShopInventory.build_slots(
 		seed_value, floor_index, node_index, next_count,
-		owned_benedictions, positive_marks, excluded
+		owned_benedictions, positive_marks, excluded, weapon_id
 	)
 	if slots.size() != ShopInventory.SLOT_COUNT:
 		return false
@@ -933,7 +947,7 @@ func _ensure_shop_state() -> bool:
 		push_error("商店数据表未通过校验，无法生成货架")
 		return false
 	var generated := ShopInventory.build_slots(
-		seed_value, floor_index, node_index, 0, owned_benedictions, positive_marks, []
+		seed_value, floor_index, node_index, 0, owned_benedictions, positive_marks, [], weapon_id
 	)
 	if generated.size() != ShopInventory.SLOT_COUNT:
 		push_error("商店货架生成失败：槽位不足")
@@ -964,18 +978,30 @@ func _reprice_shop_slots() -> void:
 func _apply_contract_marks(contract: Dictionary) -> void:
 	if not contract.get("mark") is Dictionary:
 		return
-	_append_contract_mark(contract, "mark", positive_marks)
-	_append_contract_mark(contract, "negative_mark", negative_marks)
+	var claim_id := _allocate_claim_id()
+	_append_contract_mark(contract, "mark", positive_marks, claim_id)
+	_append_contract_mark(contract, "negative_mark", negative_marks, claim_id)
 
 
-func _append_contract_mark(contract: Dictionary, key: String, marks: Array) -> void:
+func _allocate_claim_id() -> int:
+	var claim_id := _next_claim_id
+	_next_claim_id += 1
+	return claim_id
+
+
+func _append_contract_mark(contract: Dictionary, key: String, marks: Array, claim_id: int = 0) -> void:
 	var mark: Variant = contract.get(key)
 	if not mark is Dictionary:
 		return
-	selected_marks.append(mark.duplicate(true))
 	var tracked: Dictionary = mark.duplicate(true)
+	ContractDraft.normalize_mark(tracked)
+	selected_marks.append(tracked.duplicate(true))
 	tracked["rarity"] = str(contract.get("rarity", ""))
 	tracked["source_contract_id"] = str(contract.get("id", ""))
+	tracked["claim_id"] = claim_id if claim_id > 0 else _allocate_claim_id()
+	if key == "mark":
+		# An event can grant only the benefit of a contract.
+		tracked["negative_purified"] = claim_id == 0 and contract.get("negative_mark") is Dictionary
 	marks.append(tracked)
 
 
@@ -1085,7 +1111,9 @@ func commit_rest_enhance(mark_index: int) -> bool:
 		var next_mark: Dictionary = contract["mark"]
 		var old_max := effective_max_health()
 		var upgraded: Dictionary = positive_marks[mark_index].duplicate(true)
-		upgraded["amount"] = next_mark["amount"]
+		upgraded.merge(next_mark, true)
+		if contract.has("mechanic_id"):
+			upgraded["enhanced"] = true
 		upgraded["rarity"] = contract["rarity"]
 		upgraded["source_contract_id"] = contract["id"]
 		_replace_selected_positive(mark_index, upgraded)
@@ -1114,7 +1142,7 @@ func _replace_selected_positive(mark_index: int, upgraded: Dictionary) -> void:
 		if occurrence == 0:
 			var updated: Dictionary = mark.duplicate(true)
 			updated["amount"] = upgraded["amount"]
-			for key in ["rarity", "source_contract_id"]:
+			for key in ["rarity", "source_contract_id", "description"]:
 				if updated.has(key):
 					updated[key] = upgraded[key]
 			selected_marks[index] = updated
@@ -1160,6 +1188,8 @@ func commit_node_leave() -> bool:
 func snapshot() -> Dictionary:
 	return {
 		"seed_value": seed_value,
+		"weapon_id": weapon_id,
+		"next_claim_id": _next_claim_id,
 		"floor_index": floor_index,
 		"node_index": node_index,
 		"current_node_type": _current_node_type,
@@ -1202,6 +1232,11 @@ func _restore_marks(data: Dictionary) -> void:
 	if positive is Array or negative is Array:
 		positive_marks = (positive as Array).duplicate(true) if positive is Array else []
 		negative_marks = (negative as Array).duplicate(true) if negative is Array else []
+		for marks in [positive_marks, negative_marks]:
+			for mark: Variant in marks:
+				ContractDraft.normalize_mark(mark)
+				if mark is Dictionary and mark.has("claim_id"):
+					mark["claim_id"] = int(mark["claim_id"])
 		return
 	positive_marks = []
 	negative_marks = []
@@ -1212,8 +1247,11 @@ func _restore_marks(data: Dictionary) -> void:
 
 ## 从 snapshot() 的结果重建一局状态。缺失的字段回落到初始值。
 static func from_snapshot(data: Dictionary, saved_route: Array[Dictionary] = []) -> RunState:
-	var state := RunState.new(int(data.get("seed_value", 0)), saved_route)
+	var state := RunState.new(
+		int(data.get("seed_value", 0)), saved_route, str(data.get("weapon_id", ContractDraft.DEFAULT_WEAPON))
+	)
 
+	state._next_claim_id = int(data.get("next_claim_id", 1))
 	state.floor_index = int(data.get("floor_index", -1))
 	state.node_index = int(data.get("node_index", -1))
 	var explicit_type := str(data.get("current_node_type", ""))
@@ -1282,6 +1320,8 @@ static func from_snapshot(data: Dictionary, saved_route: Array[Dictionary] = [])
 	var marks: Variant = data.get("selected_marks", [])
 	if marks is Array:
 		state.selected_marks = marks.duplicate(true)
+		for mark: Variant in state.selected_marks:
+			ContractDraft.normalize_mark(mark)
 	else:
 		state.selected_marks = []
 	state._restore_marks(data)

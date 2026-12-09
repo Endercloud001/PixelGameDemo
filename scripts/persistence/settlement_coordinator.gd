@@ -36,9 +36,7 @@ func _init(
 	_meta = MetaSaveStore.new(_root, io_hooks)
 	_validate_resumable = validate_resumable
 	for slot_index in range(MetaSaveStore.SLOT_COUNT):
-		var schema := SaveSchema.new(
-			SaveSchema.CURRENT_SCHEMA_VERSION, {}, _validate_slot_payload.bind(slot_index),
-		)
+		var schema := RunSaveCodec.schema(slot_index, _validate_slot_payload.bind(slot_index))
 		_slots.append(SaveStore.new(_root, SaveSchema.RUN_SLOT, slot_index, schema, io_hooks))
 
 
@@ -103,9 +101,11 @@ func _submit_receipt(slot: int, receipt: Dictionary) -> Error:
 			return _finish_receipt(slot, payload)
 	var payload := receipt.duplicate(true)
 	payload["resume_phase"] = TERMINAL_RECEIPT
+	if not payload.has("run_state"):
+		payload["run_state"] = {"weapon_id": ContractDraft.DEFAULT_WEAPON}
 	var envelope := {
 		"archive_kind": SaveSchema.RUN_SLOT,
-		"schema_version": SaveSchema.CURRENT_SCHEMA_VERSION,
+		"schema_version": RunSaveCodec.RUN_SLOT_SCHEMA_VERSION,
 		"revision": int(current.envelope.get("revision", 0)) + 1,
 		"saved_at_unix": int(Time.get_unix_time_from_system()),
 		"payload": payload,
@@ -178,14 +178,20 @@ static func _valid_slot(slot: int) -> bool:
 	return slot >= 0 and slot < MetaSaveStore.SLOT_COUNT
 
 
-func _validate_slot_payload(payload: Dictionary, _version: int, slot: int) -> bool:
+func _validate_slot_payload(payload: Dictionary, version: int, slot: int) -> bool:
 	var run_id: Variant = payload.get("run_id")
 	var phase: Variant = payload.get("resume_phase")
 	if not run_id is String or run_id.is_empty() or not phase is String or phase.is_empty():
 		return false
-	if phase == TERMINAL_RECEIPT:
-		return _valid_receipt(payload, slot)
-	return not _validate_resumable.is_valid() or _validate_resumable.call(payload, slot) == ""
+	if version == RunSaveCodec.RUN_SLOT_SCHEMA_VERSION:
+		var state: Variant = payload.get("run_state")
+		if not state is Dictionary or not ContractDraft.is_weapon(state.get("weapon_id")):
+			return false
+	if phase == TERMINAL_RECEIPT and not _valid_receipt(payload, slot):
+		return false
+	return version >= 1 and (
+		not _validate_resumable.is_valid() or _validate_resumable.call(payload, slot, version) == ""
+	)
 
 
 static func _valid_receipt(receipt: Dictionary, slot: int) -> bool:

@@ -69,9 +69,9 @@ func _write_temp(text: String) -> void:
 	file.close()
 
 
-func test_real_catalog_has_six_groups_by_three_rarities() -> void:
+func test_real_catalog_has_eight_general_and_four_weapon_pools() -> void:
 	var catalog := _real_catalog()
-	assert_int(catalog.size()).is_equal(39)
+	assert_int(catalog.size()).is_equal(120)
 	assert_array(ContractDraft.validate(catalog)).is_empty()
 
 	var ids := _ids(catalog)
@@ -79,7 +79,9 @@ func test_real_catalog_has_six_groups_by_three_rarities() -> void:
 		for rarity in ContractDraft.RARITIES:
 			assert_array(ids).contains(["%s_%s" % [group, rarity]])
 	for rarity in ContractDraft.RARITIES:
-		assert_int(catalog.filter(func(c: Dictionary) -> bool: return c["rarity"] == rarity).size()).is_equal(13)
+		assert_int(catalog.filter(func(c: Dictionary) -> bool:
+			return c["rarity"] == rarity and c["mark"]["kind"] == "general"
+		).size()).is_equal(8)
 
 
 func test_real_catalog_combat_groups_have_a_common_to_epic_gradient() -> void:
@@ -119,7 +121,7 @@ func test_real_catalog_values_match_the_plan() -> void:
 	assert_float(by_id["coyote_grace_epic"]["mark"]["amount"]).is_equal_approx(0.5, 0.0001)
 	for rarity in ContractDraft.RARITIES:
 		var sword: Dictionary = by_id["sword_gait_" + rarity]
-		assert_str(sword["mark"]["kind"]).is_equal("sword")
+		assert_str(sword["mark"]["kind"]).is_equal("longsword")
 		assert_object(sword["negative_mark"]).is_null()
 		assert_str(by_id["move_speed_" + rarity]["mark"]["kind"]).is_equal("general")
 
@@ -159,7 +161,7 @@ func test_missing_fields_are_rejected() -> void:
 
 func test_malformed_mark_values_are_rejected() -> void:
 	var catalog := _minimal_catalog()
-	catalog[0]["mark"]["kind"] = "bow"
+	catalog[0]["mark"]["kind"] = "unknown_weapon"
 	catalog[1]["mark"]["effect"] = ""
 	catalog[2]["mark"]["amount"] = "8%"
 	catalog[3]["negative_mark"]["amount"] = 0
@@ -190,7 +192,8 @@ func test_real_catalog_effects_are_all_registered() -> void:
 	for contract: Dictionary in _real_catalog():
 		for key in ["mark", "negative_mark"]:
 			var mark: Variant = contract.get(key)
-			if mark is Dictionary and not ContractDraft.EFFECTS.has(str(mark.get("effect", ""))):
+			if mark is Dictionary and not ContractDraft.EFFECTS.has(str(mark.get("effect", ""))) \
+				and mark["effect"] != "mechanic." + str(contract.get("mechanic_id", "")):
 				unregistered.append("%s.%s" % [contract["id"], key])
 	assert_array(unregistered).is_empty()
 
@@ -336,3 +339,83 @@ func test_pity_is_reachable_over_forty_rounds_with_a_fixed_seed() -> void:
 			assert_int(offset).is_equal(ContractDraft.INITIAL_OFFSET_PERMILLE)
 		reached_cap = reached_cap or offset == ContractDraft.OFFSET_CAP_PERMILLE
 	assert_bool(resets > 0 or reached_cap).is_true()
+
+
+func test_four_weapon_drafts_only_offer_general_or_current_weapon() -> void:
+	var catalog := _real_catalog()
+	for weapon: String in ["longsword", "dual_blades", "bow", "staff"]:
+		var seen := {}
+		var rng := _seeded(117)
+		for _round in 200:
+			var drawn := ContractDraft.draw(catalog, 2000, rng, weapon)
+			assert_int(drawn.size()).is_equal(3)
+			for entry: Dictionary in drawn:
+				var kind: String = entry["mark"]["kind"]
+				assert_bool(kind in ["general", weapon]).is_true()
+				if kind == weapon:
+					seen[entry["rarity"]] = true
+		assert_int(seen.size()).is_equal(3)
+
+
+func test_global_counts_do_not_hide_a_missing_weapon_pool() -> void:
+	var catalog := _real_catalog().filter(func(entry: Dictionary) -> bool:
+		return entry["rarity"] != "common" or entry["mark"]["kind"] == "longsword"
+	)
+	var errors := ContractDraft.validate(catalog)
+	assert_bool(_has_error(errors, "bow") and _has_error(errors, "staff")).is_true()
+	assert_bool(_has_error(errors, "longsword")).is_false()
+
+
+func test_mechanic_whitelist_slot_and_enhancement_are_checked_together() -> void:
+	var catalog := _real_catalog()
+	for entry: Dictionary in catalog:
+		if entry["id"] == "staff_super_beam":
+			entry["exclusive_group"] = "overheat"
+			entry["enhanced"] = {"held_move_scale": 0.9}
+			break
+	var errors := ContractDraft.validate(catalog)
+	assert_bool(_has_error(errors, "staff_super_beam).exclusive_group")).is_true()
+	assert_bool(_has_error(errors, "staff_super_beam).enhanced")).is_true()
+	for entry: Dictionary in catalog:
+		if entry["id"] == "bow_heavy_shot":
+			entry["mechanic_id"] = "unknown"
+			break
+	assert_bool(_has_error(ContractDraft.validate(catalog), "bow_heavy_shot).mechanic_id")).is_true()
+
+
+func test_counterparts_require_full_symmetric_tiers_and_preserve_polarity() -> void:
+	var catalog := _real_catalog()
+	var mappings := ContractDraft.load_counterparts(catalog)
+	assert_int(mappings.size()).is_equal(96)
+	assert_str(mappings["attack_damage_epic"]["bow"]).is_equal("bow_attack_damage_epic")
+	assert_str(mappings["bow_attack_damage_epic"]["longsword"]).is_equal("attack_damage_epic")
+	assert_bool(mappings["bow_rapid_shot"]["staff"] == null).is_true()
+	var altered := mappings.duplicate(true)
+	altered["staff_super_beam"]["bow"] = null
+	assert_bool(_has_error(ContractDraft.validate_counterparts(catalog, altered), "对位不对称")).is_true()
+	altered = mappings.duplicate(true)
+	altered["crit_chance_rare"]["bow"] = "bow_crit_chance_epic"
+	assert_bool(_has_error(ContractDraft.validate_counterparts(catalog, altered), "档位或极性")).is_true()
+	altered = mappings.duplicate(true)
+	altered["sword_gait_common"]["bow"] = "missing"
+	assert_bool(_has_error(ContractDraft.validate_counterparts(catalog, altered), "目标不存在")).is_true()
+	altered = mappings.duplicate(true)
+	altered["bow_rapid_shot"]["staff"] = "staff_ice_lance"
+	altered["staff_ice_lance"]["bow"] = "bow_rapid_shot"
+	# Two independently held source contracts must not replace each other on conversion.
+	for entry: Dictionary in catalog:
+		if entry["id"] == "bow_rapid_shot":
+			entry["rarity"] = "epic"
+	assert_bool(_has_error(ContractDraft.validate_counterparts(catalog, altered), "互斥槽冲突")).is_true()
+
+
+func test_old_catalog_normalizes_sword_without_changing_ids() -> void:
+	var catalog := _minimal_catalog()
+	catalog[0]["mark"]["kind"] = "sword"
+	catalog[0]["negative_mark"]["kind"] = "sword"
+	catalog.append(_contract("extra_general", "common"))
+	_write_temp(JSON.stringify({"version": 1, "contracts": catalog}))
+	var loaded := ContractDraft.load_catalog(TEMP_CATALOG_PATH)
+	assert_str(loaded[0]["id"]).is_equal("common_0")
+	assert_str(loaded[0]["mark"]["kind"]).is_equal("longsword")
+	assert_str(loaded[0]["negative_mark"]["kind"]).is_equal("longsword")

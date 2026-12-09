@@ -180,7 +180,7 @@ func test_future_and_io_error_slots_are_protected_from_both_cleanup_paths() -> v
 	assert_int(coordinator.settle(_receipt(0, "A", 4))).is_equal(OK)
 	assert_int(coordinator.settle(_receipt(1, "B", 5))).is_equal(OK)
 	assert_int(_put_run(0, "A")).is_equal(OK)
-	assert_int(_put_run(0, "A", ".bak", 2)).is_equal(OK)
+	assert_int(_put_run(0, "A", ".bak", RunSaveCodec.RUN_SLOT_SCHEMA_VERSION + 1)).is_equal(OK)
 	assert_int(_put_run(1, "B")).is_equal(OK)
 	var fault := func(path: String) -> Variant:
 		return {"error": ERR_FILE_NO_PERMISSION} if path.get_file() == SLOT_1 else null
@@ -244,7 +244,7 @@ func _balance(coordinator: SettlementCoordinator) -> int:
 
 
 func _slot_payload(slot: int) -> Dictionary:
-	return SaveStore.new(_root, SaveSchema.RUN_SLOT, slot).read().envelope.get("payload", {})
+	return JSON.parse_string(FileAccess.get_file_as_string(_root.path_join("run_slot_%d.json" % slot)))["payload"]
 
 
 func _assert_mirrored() -> void:

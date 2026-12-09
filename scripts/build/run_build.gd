@@ -25,7 +25,7 @@ static func multipliers(marks: Array) -> Dictionary:
 		if not (entry is Dictionary):
 			continue
 		var effect: Variant = entry.get("effect")
-		if not (effect is String) or effect.is_empty():
+		if not (effect is String) or effect.is_empty() or effect.begins_with("mechanic."):
 			continue
 		sums[effect] = float(sums.get(effect, 0.0)) + float(entry.get("amount", 0.0))
 	var result := {}

@@ -26,6 +26,8 @@
 		"res://scripts/run/route_generator.gd",
 		"res://scripts/build/contract_draft.gd",
 		"res://scripts/build/run_build.gd",
+		"res://scripts/build/contract_selection.gd",
+		"res://scripts/build/weapon_carryover.gd",
 		"res://scripts/ui/route_view.gd",
 		"res://scripts/ui/contract_view.gd",
 		"res://scripts/ui/ui_font.gd",
@@ -65,6 +67,7 @@
 	"required_data_json": [
 		"res://data/contracts/vertical_slice_2.json",
 		"res://data/contracts/weapon_counterparts.json",
+		"res://data/contracts/weapon_carryover.json",
 		"res://data/economy/economy_rules.json",
 		"res://data/economy/events.json",
 		"res://data/economy/shop_items.json",

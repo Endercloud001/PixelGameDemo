@@ -97,6 +97,35 @@ func test_empty_slot_seed_validation_and_physical_binding() -> void:
 	assert_array(Array(DirAccess.get_files_at(_root))).is_equal(["run_slot_2.json"])
 
 
+func test_new_slot_saves_each_selected_weapon() -> void:
+	for weapon: String in ContractDraft.WEAPONS:
+		await _menu_press("TitleView/Main/StartButton")
+		await _menu_press("SaveSlotView/Main/Cards/Slot1/PrimaryButton")
+		var buttons := _run.get_node_or_null("SaveSlotView/Dialog/Weapons")
+		assert_object(buttons).is_not_null()
+		if buttons == null:
+			return
+		assert_bool((buttons.get_node("longsword") as Button).button_pressed).is_true()
+		var path := "SaveSlotView/Dialog/Weapons/" + weapon
+		var pick := _run.get_node(path) as Button
+		var font := pick.get_theme_font("font")
+		assert_object(font).is_same(UiFont.FONT)
+		assert_bool(Rect2(0, 0, 640, 360).encloses(pick.get_global_rect())).is_true()
+		_press(path)
+		assert_bool(pick.button_pressed).is_true()
+		await _menu_press("SaveSlotView/Dialog/ConfirmButton")
+		assert_str(_run.get_run_state().weapon_id).is_equal(weapon)
+		assert_int(_read()["schema_version"]).is_equal(2)
+		assert_str(_read()["payload"]["run_state"]["weapon_id"]).is_equal(weapon)
+		_run.free()
+		_spawn()
+		await _menu_press("TitleView/Main/StartButton")
+		assert_str(_label_text("SaveSlotView/Main/Cards/Slot1/Status")).contains(ContractView.weapon_name(weapon))
+		assert_int(SettlementCoordinator.new(_root).abandon_slot(SLOT)).is_equal(OK)
+		_run.free()
+		_spawn()
+
+
 func test_slots_sort_by_time_then_physical_index_and_abandon_requires_confirmation() -> void:
 	var timing := _run.get_timing_stats()
 	for slot_index in 3:
@@ -722,6 +751,7 @@ func _v1_record(state: RunState, phase: String, offered: Array = [], summary: St
 	record["schema_version"] = 1
 	var snapshot: Dictionary = record["payload"]["run_state"]
 	snapshot.erase("weapon_id")
+	snapshot.erase("initial_weapon_id")
 	snapshot.erase("next_claim_id")
 	for field in ["positive_marks", "negative_marks"]:
 		for mark: Dictionary in snapshot[field]:
@@ -757,3 +787,120 @@ func test_bow_lost_knife_awards_and_saves_the_matching_attack_tier() -> void:
 		assert_str(held[0]["kind"]).is_equal("bow")
 		assert_str(held[0]["rarity"]).is_equal("common")
 		assert_float(held[0]["amount"]).is_equal_approx(0.10, 0.0001)
+
+func test_v1_to_bow_then_back_keeps_reselect_checkpoint_and_discards_unspent_points() -> void:
+	var catalog := ContractDraft.load_catalog(ContractDraft.CATALOG_PATH)
+	var legacy := RunState.new(5)
+	assert_bool(legacy.advance_to(0, 0)).is_true()
+	legacy.begin_battle()
+	assert_bool(legacy.report_battle_result(true)).is_true()
+	var damage: Dictionary = catalog.filter(func(contract: Dictionary) -> bool:
+		return contract["id"] == "attack_damage_common"
+	)[0]
+	assert_bool(legacy.claim_contract_reward(legacy.pending_reward_id(), damage)).is_true()
+	var record := _v1_record(legacy, RunSaveCodec.MAP)
+	for field in ["selected_marks", "positive_marks", "negative_marks"]:
+		for mark: Dictionary in record["payload"]["run_state"][field]:
+			mark["kind"] = "sword"
+	_save_text(SLOT_FILE, JSON.stringify(record))
+	_reload()
+	assert_str(_run.get_run_state().weapon_id).is_equal("longsword")
+
+	await _play_to_boss(0, 1, "longsword_guard_barrier")
+	_expect_phase(RunSaveCodec.WEAPON_RESELECT)
+	var funds := _run.get_run_state().currency
+	var view := _reselect()
+	assert_bool(view.select_target("bow")).is_true()
+	var preview := view.get_preview()
+	assert_int(preview["points"]).is_equal(6)
+	assert_array(preview["candidates"]).has_size(6)
+	assert_bool((view.get_node("Actions/Candidate0") as Button).disabled).is_true()
+	assert_bool(view.select_candidate(5)).is_true()
+	assert_str(view.get_body_text()).contains("剩余 2")
+	assert_bool(view.select_target("staff")).is_true()
+	assert_bool(view.select_target("bow")).is_true()
+	assert_array(view.get_preview()["candidates"]).is_equal(preview["candidates"])
+
+	_reload()
+	view = _reselect()
+	assert_bool(view.select_target("bow")).is_true()
+	assert_array(view.get_preview()["candidates"]).is_equal(preview["candidates"])
+	assert_int(view.get_preview()["points"]).is_equal(6)
+	assert_bool(view.select_candidate(5)).is_true()
+	assert_bool(view.submit_confirm()).is_true()
+	_expect_phase(RunSaveCodec.MAP)
+	_reload()
+	assert_str(_run.get_run_state().weapon_id).is_equal("bow")
+	assert_str(_run.get_run_state().initial_weapon_id).is_equal("longsword")
+	assert_int(_run.get_run_state().currency).is_equal(funds)
+	assert_bool(_reselect().visible).is_false()
+	assert_bool(_run.get_run_state().commit_weapon_reselect("longsword")).is_false()
+	assert_array(_run.get_run_state().positive_marks.filter(func(mark: Dictionary) -> bool:
+		return mark.get("source_contract_id") == "bow_crit_chance_common"
+	)).has_size(1)
+
+	await _play_to_boss(1, 0)
+	_expect_phase(RunSaveCodec.WEAPON_RESELECT)
+	view = _reselect()
+	assert_bool(view.select_target("longsword")).is_true()
+	assert_int(view.get_preview()["points"]).is_equal(0)
+	assert_bool(view.submit_confirm()).is_true()
+	_expect_phase(RunSaveCodec.MAP)
+	_reload()
+	assert_str(_run.get_run_state().weapon_id).is_equal("longsword")
+	assert_int(_run.get_run_state().floors_cleared).is_equal(2)
+	assert_bool(_run.select_node(2, 0)).is_true()
+
+
+func _reselect() -> WeaponReselectView:
+	return _run.get_node("WeaponReselectView") as WeaponReselectView
+
+
+func _play_to_boss(floor: int, start: int, preferred: String = "") -> void:
+	for node in range(start, RouteGenerator.NODES_PER_FLOOR):
+		var entry := RouteGenerator.node_at(_run.get_route(), floor, node)
+		assert_bool(_run.select_node(floor, node)).is_true()
+		if entry["type"] not in RunState.COMBAT_NODE_TYPES:
+			assert_bool(_run.submit_node_option_leave()).is_true()
+			continue
+		await _win(floor, node)
+		if entry["type"] == RouteGenerator.TYPE_BOSS:
+			return
+		var offers := _run.get_offered_contracts()
+		var selected := 0
+		for index in offers.size():
+			if not offers[index].has("mechanic_id"):
+				selected = index
+				break
+		for index in offers.size():
+			if offers[index]["id"] == preferred:
+				selected = index
+				preferred = ""
+				break
+		assert_bool(_run.choose_contract(selected)).is_true()
+
+func test_same_seed_restart_keeps_initial_weapon_after_swap_and_reload() -> void:
+	assert_int(_run.start_run(11, SLOT, "staff")).is_equal(OK)
+	await _play_to_boss(0, 0)
+	assert_bool(_reselect().select_target("bow")).is_true()
+	assert_bool(_reselect().submit_confirm()).is_true()
+	_reload()
+	assert_str(_run.get_run_state().weapon_id).is_equal("bow")
+	assert_bool(_run.select_node(1, 0)).is_true()
+	var room := _run.get_current_room()
+	room.parameters.edit("stop.heavy_ticks", 1)
+	var player := room.get_player()
+	player.set_last_stand_charges(0)
+	await get_tree().physics_frame
+	assert_bool(player.take_damage(player.get_health(), room.get_enemy().global_position)).is_true()
+	for _tick in BattleSettlement.MAX_WAIT_TICKS:
+		if _run.is_awaiting_restart():
+			break
+		await get_tree().physics_frame
+	assert_bool(_run.is_awaiting_restart()).is_true()
+	for _tick in RunController.RESTART_GRACE_TICKS + 1:
+		await get_tree().physics_frame
+	assert_bool(_run.restart_same_seed()).is_true()
+	assert_int(_run.get_run_state().seed_value).is_equal(11)
+	assert_str(_run.get_run_state().weapon_id).is_equal("staff")
+	assert_str(_read()["payload"]["run_state"]["weapon_id"]).is_equal("staff")

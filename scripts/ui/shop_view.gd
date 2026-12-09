@@ -7,7 +7,7 @@ extends CanvasLayer
 ## refresh_view()；只有「离开」才真正结束商店节点。所有可点区域都拦截鼠标与触点，
 ## 防止点击穿透到地图或下一场战斗。
 
-signal purchase_requested(slot_index: int)
+signal purchase_requested(slot_index: int, conflict_confirmed: bool)
 signal purify_requested(negative_index: int)
 signal refresh_requested
 signal leave_requested
@@ -52,6 +52,7 @@ var _panel_focus := 0
 var _panel_page := 0
 var _panel_open := false
 var _locked := false
+var _conflict := ContractConflictDialog.new()
 
 @onready var _title: Label = $Title
 @onready var _status: Label = $Status
@@ -78,6 +79,9 @@ func _ready() -> void:
 	_page_button = _build_page_button()
 	_panel.visible = false
 
+	_conflict.name = "ConflictDialog"
+	add_child(_conflict)
+
 
 func show_shop(state: RunState) -> void:
 	_state = state
@@ -91,6 +95,7 @@ func show_shop(state: RunState) -> void:
 
 ## RunState 接受一次店内操作后回灌界面；保持驻留，不隐藏商店。
 func refresh_view() -> void:
+	_conflict.dismiss()
 	if _state == null:
 		return
 	_locked = false
@@ -317,7 +322,10 @@ func _render_slot(index: int) -> void:
 				var rarity := str((contract as Dictionary).get("rarity", ""))
 				name_label.text = "%s契约" % ContractView.rarity_name(rarity)
 				detail_label.text = _contract_detail(contract)
-				if _state.is_contract_value_unchanged(contract):
+				var replacement := ContractView.replacement_text(contract, _state.positive_marks)
+				if not replacement.is_empty():
+					state_parts.append(replacement)
+				elif _state.is_contract_value_unchanged(contract):
 					state_parts.append("数值不变")
 		ShopInventory.CATEGORY_SUPPLEMENT:
 			_slot_base_colors[index] = SUPPLEMENT_COLOR
@@ -393,29 +401,40 @@ func _slot_buyable(index: int) -> bool:
 	return _state != null and _state.can_buy_shop_slot(index)
 
 
-func _request_purchase(index: int) -> void:
-	if _locked or _panel_open or not _slot_buyable(index):
+func request_purchase(index: int) -> void:
+	if not visible or _locked or _panel_open or _conflict.visible or not _slot_buyable(index):
+		return
+	var contract: Dictionary = _state.shop_slots()[index].get("contract", {})
+	var lost := _state.contract_conflicts(contract)
+	if not lost.is_empty():
+		_conflict.prompt(lost, _commit_purchase.bind(index, true))
+		return
+	_commit_purchase(index, false)
+
+
+func _commit_purchase(index: int, conflict_confirmed: bool) -> void:
+	if not visible or _locked or not _slot_buyable(index):
 		return
 	_locked = true
-	purchase_requested.emit(index)
+	purchase_requested.emit(index, conflict_confirmed)
 
 
 func _request_refresh() -> void:
-	if _locked or _panel_open or not _state.shop_can_refresh():
+	if _locked or _conflict.visible or _panel_open or not _state.shop_can_refresh():
 		return
 	_locked = true
 	refresh_requested.emit()
 
 
 func _request_leave() -> void:
-	if _locked or _panel_open:
+	if _locked or _conflict.visible or _panel_open:
 		return
 	_locked = true
 	leave_requested.emit()
 
 
 func _open_purify_panel() -> void:
-	if _locked or _panel_open or not _state.shop_can_purify():
+	if _locked or _conflict.visible or _panel_open or not _state.shop_can_purify():
 		return
 	_panel_open = true
 	_panel_focus = 0
@@ -519,7 +538,7 @@ func _on_slot_input(event: InputEvent, index: int) -> void:
 		return
 	if not _panel_open:
 		_focus_index = index
-		_request_purchase(index)
+		request_purchase(index)
 	get_viewport().set_input_as_handled()
 
 
@@ -579,6 +598,8 @@ func _on_cancel_input(event: InputEvent) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	if _conflict.visible:
+		return
 	if not visible:
 		return
 	if _panel_open:
@@ -588,7 +609,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		var keycode := (event as InputEventKey).keycode
 		if keycode >= KEY_1 and keycode <= KEY_6:
 			_focus_index = keycode - KEY_1
-			_request_purchase(_focus_index)
+			request_purchase(_focus_index)
 			get_viewport().set_input_as_handled()
 			return
 	if event.is_action_pressed("ui_accept"):
@@ -661,7 +682,7 @@ func _move_focus(dx: int, dy: int) -> void:
 
 func _activate_focus() -> void:
 	if _focus_index < SLOT_COUNT:
-		_request_purchase(_focus_index)
+		request_purchase(_focus_index)
 	elif _focus_index == SERVICE_PURIFY:
 		_open_purify_panel()
 	elif _focus_index == SERVICE_REFRESH:

@@ -1,6 +1,7 @@
 extends Node2D
 
 const Rig := preload("res://prototypes/d4_cat_v2/cat_rig.gd")
+const Art := preload("res://prototypes/d4_cat_v2/cat_art.gd")
 const Room := preload("res://prototypes/d4_cat_v2/comparison_room.gd")
 const VIEW_SIZE := Vector2i(640, 360)
 const CAPTURE_PATH := "res://reports/d4-cat-v2-20261210"
@@ -12,6 +13,7 @@ const INK := Color("#FAEDE2")
 const DIM := Color("#C7B5B3")
 const PANEL := Color("#2D2632")
 const LINE := Color("#67525C")
+const HEAD_DETAIL := Rect2(16, 2, 55, 50)
 
 var warm: Rig
 var silver: Rig
@@ -61,8 +63,9 @@ func _build_room() -> void:
 	camera.zoom = Vector2(2, 2)
 	room_viewport.add_child(camera)
 	camera.make_current()
-	_warm_actor = warm.make_view(1)
-	_silver_actor = silver.make_view(1)
+	var world_scale := 1.0 / Art.PIXELS_PER_WORLD_UNIT
+	_warm_actor = warm.make_view(world_scale)
+	_silver_actor = silver.make_view(world_scale)
 	room.add_child(_warm_actor)
 	room.add_child(_silver_actor)
 	place_actors()
@@ -88,16 +91,18 @@ func _build_ui() -> void:
 	panel(Rect2(0, 0, 640, 48), PANEL)
 	panel(Rect2(0, 48, 640, 1), LINE)
 	caption("D4  猫原型", Vector2(18, 8), 21, INK)
-	caption("6 层部件", Vector2(150, 16), 12, DIM)
+	caption("96×96 · 6 层", Vector2(150, 16), 12, DIM)
 	_metrics = caption("", Vector2(338, 16), 12, DIM)
 
 	panel(Rect2(442, 60, 182, 198), LINE)
 	panel(Rect2(443, 61, 180, 196), PANEL)
-	caption("暖橘猫 · 3× 细节", Vector2(454, 68), 13, INK)
+	caption("暖橘猫 · 3× 头肩", Vector2(454, 68), 13, INK)
 	_detail_bg = panel(Rect2(450, 91, 166, 154), Color("#DCC1A6"))
 	inspection = warm.make_view(3)
 	inspection.name = "Inspection"
-	inspection.position = Vector2(461, 96)
+	inspection.region_enabled = true
+	inspection.region_rect = HEAD_DETAIL
+	inspection.position = Vector2(450, 93)
 	_ui.add_child(inspection)
 
 	panel(Rect2(99, 247, 78, 24), PANEL)
@@ -195,7 +200,7 @@ func _refresh_buttons() -> void:
 func _set_light(enabled: bool) -> void:
 	light = enabled
 	room.set_light(enabled)
-	_detail_bg.color = Color("#DCC1A6") if light else Color("#232635")
+	_detail_bg.color = Color("#DCC1A6") if light else Color("#29282B")
 
 
 func _set_outline(enabled: bool) -> void:

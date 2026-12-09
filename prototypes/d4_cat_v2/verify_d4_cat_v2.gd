@@ -23,11 +23,15 @@ func _verify() -> void:
 	expect(showcase.room_viewport.size == Vector2i(640, 360), "640x360 combat room")
 	expect(showcase.inspection.scale == Vector2(3, 3), "3x detail")
 	expect(showcase.inspection.texture == showcase.warm.get_texture(), "detail reuses warm viewport")
+	expect(showcase.inspection.region_enabled and showcase.inspection.region_rect == showcase.HEAD_DETAIL,
+		"detail isolates head and shoulders")
+	expect(showcase._warm_actor.scale == Vector2(0.5, 0.5) and showcase._silver_actor.scale == Vector2(0.5, 0.5),
+		"96 source pixels map to 48 world units")
 	var composed_bytes := 0
 	for rig: Rig in [showcase.warm, showcase.silver]:
 		check_rig(rig)
 		composed_bytes += rig.texture_bytes
-	expect(composed_bytes == 2 * 17 * 48 * 48 * 4, "total RGBA8 bytes for both palettes")
+	expect(composed_bytes == 2 * 17 * 96 * 96 * 4, "total RGBA8 bytes for both palettes")
 	check_motion(showcase.warm, showcase.silver)
 	check_controls(showcase)
 	showcase.free()
@@ -40,7 +44,7 @@ func _verify() -> void:
 
 
 func check_rig(rig: Rig) -> void:
-	expect(rig.size == Vector2i(48, 48) and rig.transparent_bg, "transparent 48x48 rig")
+	expect(rig.size == Vector2i(96, 96) and rig.transparent_bg, "transparent 96x96 rig")
 	expect(rig.get_child_count() == Art.LAYERS.size(), "exactly six ordered part nodes")
 	expect(rig.canvas_item_default_texture_filter == Viewport.DEFAULT_CANVAS_ITEM_TEXTURE_FILTER_NEAREST,
 		"part view uses nearest filter")
@@ -51,7 +55,7 @@ func check_rig(rig: Rig) -> void:
 		expect(part != null and part.name == Art.LAYERS[i], "part names and order")
 		expect(rig._textures[i].size() == EXPECTED_BANK_SIZES[i], "bank frame count for layer %d" % i)
 		for texture: ImageTexture in rig._textures[i]:
-			expect(texture.get_size() == Vector2(48, 48), "part image dimensions")
+			expect(texture.get_size() == Vector2(96, 96), "part image dimensions")
 			part_texture_bytes += texture.get_width() * texture.get_height() * 4
 			texture_count += 1
 	expect(rig.frame_count == texture_count and texture_count <= 18, "art frame budget")

@@ -43,7 +43,7 @@ func _init(silver: bool) -> void:
 	set_motion(Motion.IDLE)
 
 
-func make_view(scale_factor: int) -> Sprite2D:
+func make_view(scale_factor: float) -> Sprite2D:
 	var view := Sprite2D.new()
 	view.texture = get_texture()
 	view.centered = false
@@ -84,7 +84,7 @@ func _piece(layer: int, frame: int, offset := Vector2i.ZERO) -> void:
 	var texture: ImageTexture = _textures[layer][frame]
 	if sprite.texture != texture:
 		sprite.texture = texture
-	sprite.position = Vector2(offset)
+	sprite.position = Vector2(offset * Art.PIXELS_PER_WORLD_UNIT)
 	_indices[layer] = frame
 
 

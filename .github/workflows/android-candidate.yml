@@ -1,9 +1,13 @@
 name: Android candidate
 
 on:
+  # PR 不设工作流级 paths：纯文档 PR 也要产出固定名汇总检查 `Android candidate gate`，
+  # 差异分类改由 classify 作业完成，避免日后设为必需检查时纯文档 PR 永久等待。
   pull_request:
     branches: [main]
-    paths: &android_paths
+  push:
+    branches: [main]
+    paths:
       - 'addons/build_info/**'
       - 'assets/**'
       - 'data/**'
@@ -12,9 +16,6 @@ on:
       - 'export_presets.cfg'
       - 'project.godot'
       - '.github/workflows/android-candidate.yml'
-  push:
-    branches: [main]
-    paths: *android_paths
   workflow_dispatch:
 
 permissions:
@@ -22,8 +23,57 @@ permissions:
   actions: read
 
 jobs:
+  classify:
+    name: Classify candidate changes
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      run_android: ${{ steps.classify.outputs.run_android }}
+      reason: ${{ steps.classify.outputs.reason }}
+    steps:
+      - name: Check out the pull request merge tree
+        if: github.event_name == 'pull_request'
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Collect changed paths
+        if: github.event_name == 'pull_request'
+        shell: bash
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          changed="$RUNNER_TEMP/changed-paths.txt"
+          if ! git diff --name-only "$BASE_SHA" HEAD > "$changed"; then
+            echo '基线差异不可用，回退到合并树第一父提交。'
+            git diff --name-only HEAD^1 HEAD > "$changed"
+          fi
+          wc -l < "$changed"
+
+      - name: Classify changed paths
+        id: classify
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT_NAME" != "pull_request" ]; then
+            echo "run_android=true" >> "$GITHUB_OUTPUT"
+            echo "reason=push 或 workflow_dispatch 事件，直接运行 Android 候选作业" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # 分类规则见 scripts/tools/run_android_24_nodes.py 的 classify_changed_paths；
+          # 运行时路径必须与上面 push paths 保持一致。
+          python3 -B scripts/tools/run_android_24_nodes.py \
+            --classify-changed-paths "$RUNNER_TEMP/changed-paths.txt" \
+            --github-output "$GITHUB_OUTPUT"
+
   apk:
     name: Export and verify Android APK
+    needs: classify
+    if: needs.classify.outputs.run_android == 'true'
     runs-on: windows-2022
     timeout-minutes: 35
     steps:
@@ -117,7 +167,8 @@ jobs:
 
   device:
     name: Android touch gameplay smoke
-    needs: apk
+    needs: [classify, apk]
+    if: needs.classify.outputs.run_android == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -152,3 +203,48 @@ jobs:
           name: android-device-evidence-${{ github.run_attempt }}
           path: reports/android-device
           retention-days: 7
+
+  # 观测版汇总检查：先观察一轮 PR 运行，再由用户决定是否把它设为必需状态检查。
+  gate:
+    name: Android candidate gate
+    needs: [classify, apk, device]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Summarize the candidate result
+        shell: bash
+        env:
+          CLASSIFY_RESULT: ${{ needs.classify.result }}
+          RUN_ANDROID: ${{ needs.classify.outputs.run_android }}
+          RUN_ANDROID_REASON: ${{ needs.classify.outputs.reason }}
+          APK_RESULT: ${{ needs.apk.result }}
+          DEVICE_RESULT: ${{ needs.device.result }}
+        run: |
+          set -euo pipefail
+          RUN_ANDROID="${RUN_ANDROID:-}"
+          echo "classify=${CLASSIFY_RESULT} run_android=${RUN_ANDROID:-<unset>} apk=${APK_RESULT} device=${DEVICE_RESULT}"
+          if [ "$CLASSIFY_RESULT" != "success" ]; then
+            echo "::error::差异分类作业未成功（${CLASSIFY_RESULT}），无法放行 Android 候选。"
+            exit 1
+          fi
+          case "$RUN_ANDROID" in
+            true)
+              if [ "$APK_RESULT" != "success" ]; then
+                echo "::error::APK 导出与验包未成功（${APK_RESULT}）。"
+                exit 1
+              fi
+              if [ "$DEVICE_RESULT" != "success" ]; then
+                echo "::error::触屏烟测未成功（${DEVICE_RESULT}）。"
+                exit 1
+              fi
+              echo "APK 与触屏烟测均通过，Android 候选门禁通过。"
+              ;;
+            false)
+              echo "纯文档改动，按分类跳过 APK 与触屏作业：${RUN_ANDROID_REASON:-无原因输出}"
+              ;;
+            *)
+              echo "::error::run_android 输出无效（${RUN_ANDROID:-<unset>}），按失败处理。"
+              exit 1
+              ;;
+          esac

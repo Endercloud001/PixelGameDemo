@@ -21,6 +21,14 @@
 单测校验设备、采样源、包哈希、完整秒数量、警告列表与门禁结论。空
 `surfaceflinger_fps` 或只有 `refresh_ns` 的记录不会回填成实测 FPS。
 
+`--gameplay-only`（CI 模拟器入口）下若 SurfaceFlinger 缺少 BLAST 层，启动与冷启
+恢复都只记录诊断并跳过帧时间采样，`surfaceflinger_fps` 保持 null，触屏菜单、
+商店、24 节点与 12 场战斗断言照常执行；真机默认验收模式缺层仍直接报错。
+
+脚本还提供 `classify_changed_paths` 纯函数与 `--classify-changed-paths` 入口，供
+`.github/workflows/android-candidate.yml` 的 `classify` 作业按 PR 差异判定是否运行
+Android 候选作业：只有明确的纯文档改动能跳过，未知或空的差异一律按运行时变更处理。
+
 用法：
     python scripts/tools/run_android_24_nodes.py --connect 127.0.0.1:7555 --verify-force-stop-resume
     python scripts/tools/run_android_24_nodes.py --serial <序列号> --seed 1
@@ -137,6 +145,24 @@ EVENT_RESULT_RGB = (33, 46, 59)
 # 采样源分列：应用渲染完成帧与显示合成器帧时间不得互相回填。
 RENDERED_FPS_SOURCE = "Godot RenderingServer.frame_post_draw"
 SURFACEFLINGER_FPS_SOURCE = "surfaceflinger_fps"
+
+# PR 差异分类：与 `.github/workflows/android-candidate.yml` 的 push paths 保持一致。
+# 命中任一运行时路径，或存在未知/空差异时都必须运行 Android 候选作业。
+ANDROID_RUNTIME_PREFIXES = (
+    "addons/build_info/",
+    "assets/",
+    "data/",
+    "scenes/",
+    "scripts/",
+)
+ANDROID_RUNTIME_FILES = (
+    ".github/workflows/android-candidate.yml",
+    "export_presets.cfg",
+    "project.godot",
+)
+# 只有明确的纯文档改动才允许跳过 APK 与触屏作业。
+DOCUMENTATION_PREFIXES = ("docs/",)
+DOCUMENTATION_SUFFIXES = (".md",)
 
 
 @dataclass(frozen=True)
@@ -505,6 +531,33 @@ def compute_battle_fps(
     }
 
 
+def build_battle_report(
+    battle_intervals: Sequence[dict],
+    frame_times_ns: Sequence[int],
+    rendered_fps: dict[tuple[int, int], list[int]],
+) -> tuple[list[dict], list[int]]:
+    """把战斗区间整理成证据条目；SurfaceFlinger 无帧时保持 null，不换算 FPS。"""
+    battles_report: list[dict] = []
+    all_complete_seconds: list[int] = []
+    for battle in battle_intervals:
+        counts = rendered_fps.get((battle["floor"], battle["node"]), [])
+        fps_stats = {
+            "source": RENDERED_FPS_SOURCE,
+            "complete_seconds": len(counts),
+            "per_second_fps": counts,
+            "min_complete_second_fps": min(counts, default=None),
+        }
+        battle_out = dict(battle)
+        battle_out["surfaceflinger_fps"] = compute_battle_fps(
+            frame_times_ns, battle["sf_start_ns"], battle["sf_end_ns"]
+        )
+        battle_out["fps"] = fps_stats
+        battles_report.append(battle_out)
+        if counts:
+            all_complete_seconds.extend(counts)
+    return battles_report, all_complete_seconds
+
+
 _SHA256_RE = re.compile(r"^[0-9a-fA-F]{64}$")
 _RENDERED_FPS_RE = re.compile(
     r"RUN_BATTLE_FRAMES floor=(\d+) node=(\d+) fps=(\[[^\r\n]*?\])"
@@ -741,6 +794,98 @@ def default_out_dir(root: Path = REPORTS_DIR, now: datetime | None = None) -> Pa
     return root / f"android-{timestamp}"
 
 
+def _normalized_relative_path(raw: str) -> str:
+    """归一化 `git diff --name-only` 输出：去空白、`./` 前缀并统一成正斜杠。"""
+    path = raw.strip().replace("\\", "/")
+    while path.startswith("./"):
+        path = path[2:]
+    return path
+
+
+def is_android_runtime_path(path: str) -> bool:
+    """是否命中 `android-candidate.yml` 原有的运行时路径范围。"""
+    return path in ANDROID_RUNTIME_FILES or path.startswith(ANDROID_RUNTIME_PREFIXES)
+
+
+def is_documentation_path(path: str) -> bool:
+    """纯文档豁免：`docs/` 下任意文件（含图片）与任意 `.md`。"""
+    return path.startswith(DOCUMENTATION_PREFIXES) or path.lower().endswith(
+        DOCUMENTATION_SUFFIXES
+    )
+
+
+def classify_changed_paths(paths: Iterable[str]) -> dict:
+    """判定 PR 差异是否需要 Android 候选作业；只有纯文档改动才返回 `False`。
+
+    未知路径、空差异与分类失败一律按运行时变更处理，避免漏跑 APK 与触屏验收。
+    """
+    files = [path for path in (_normalized_relative_path(raw) for raw in paths) if path]
+    runtime = [path for path in files if is_android_runtime_path(path)]
+    documentation = [
+        path
+        for path in files
+        if not is_android_runtime_path(path) and is_documentation_path(path)
+    ]
+    unknown = [
+        path
+        for path in files
+        if not is_android_runtime_path(path) and not is_documentation_path(path)
+    ]
+    if runtime:
+        reason = f"命中 {len(runtime)} 个运行时路径，必须运行 Android 候选作业"
+    elif not files:
+        reason = "差异为空，按运行时变更处理"
+    elif unknown:
+        reason = f"{len(unknown)} 个未知路径不在文档豁免范围，按运行时变更处理"
+    else:
+        reason = f"全部 {len(files)} 个改动均为纯文档，跳过 Android 候选作业"
+    return {
+        "run_android": bool(runtime) or bool(unknown) or not files,
+        "reason": reason,
+        "changed_paths": files,
+        "runtime_paths": runtime,
+        "documentation_paths": documentation,
+        "unknown_paths": unknown,
+    }
+
+
+def _write_github_output(target: str | None, values: dict[str, str]) -> None:
+    """把 `key=value` 追加到 GitHub Actions 输出文件；本地运行或未指定时跳过。"""
+    if not target:
+        return
+    with Path(target).open("a", encoding="utf-8") as stream:
+        for key, value in values.items():
+            stream.write(f"{key}={value}\n")
+
+
+def emit_classification(paths_file: Path, github_output: str | None = None) -> int:
+    """读取 `git diff --name-only` 输出并写出门禁结论；读取失败返回非零。"""
+    try:
+        changed = paths_file.read_text(encoding="utf-8").splitlines()
+    except OSError as error:
+        print(f"分类失败：无法读取差异文件 {paths_file}: {error}", file=sys.stderr)
+        return 1
+    result = classify_changed_paths(changed)
+    print(json.dumps(result, ensure_ascii=False, indent=2))
+    print(
+        "run_android={value} reason={reason} files={count}".format(
+            value="true" if result["run_android"] else "false",
+            reason=result["reason"],
+            count=len(result["changed_paths"]),
+        )
+    )
+    for path in result["changed_paths"]:
+        print(f"  changed: {path}")
+    _write_github_output(
+        github_output,
+        {
+            "run_android": "true" if result["run_android"] else "false",
+            "reason": " ".join(result["reason"].split()),
+        },
+    )
+    return 0
+
+
 def godot_editor_settings_path(env: dict[str, str] | None = None) -> Path:
     env = os.environ if env is None else env
     if env.get("APPDATA"):
@@ -928,14 +1073,63 @@ def find_blast_layer(adb: AdbClient, component: str) -> str | None:
     return None
 
 
+def resolve_blast_layer(
+    layer: str | None, *, gameplay_only: bool, after_cold_resume: bool = False
+) -> tuple[str | None, str | None]:
+    """校验 BLAST 层是否可用于帧时间采样。
+
+    真机默认验收模式缺层直接报错；`--gameplay-only` 模拟器模式把缺层降级成诊断
+    信息并返回 `None`，由 `PerfCollector` 跳过 SurfaceFlinger 轮询，FPS 保持 null。
+    """
+    if layer:
+        return layer, None
+    if not gameplay_only:
+        raise RuntimeError(
+            "Could not find SurfaceFlinger BLAST layer after cold resume"
+            if after_cold_resume
+            else "Could not find SurfaceFlinger BLAST layer"
+        )
+    stage = "冷启恢复后" if after_cold_resume else "启动时"
+    return None, (
+        f"{stage}未找到 SurfaceFlinger BLAST 层：--gameplay-only 下跳过 "
+        "SurfaceFlinger 帧时间采样，surfaceflinger_fps 保持 null"
+    )
+
+
+def lookup_blast_layer(
+    adb: AdbClient,
+    component: str,
+    *,
+    gameplay_only: bool,
+    after_cold_resume: bool = False,
+) -> tuple[str | None, str | None]:
+    """查询 BLAST 层；查询本身失败与缺层同样处理，避免模拟器取证直接中断。"""
+    query_error = None
+    try:
+        layer = find_blast_layer(adb, component)
+    except (RuntimeError, OSError, subprocess.SubprocessError) as error:
+        layer = None
+        query_error = str(error)
+    layer, diagnostic = resolve_blast_layer(
+        layer, gameplay_only=gameplay_only, after_cold_resume=after_cold_resume
+    )
+    if diagnostic and query_error:
+        diagnostic = f"{diagnostic}（SurfaceFlinger 查询失败：{query_error}）"
+    return layer, diagnostic
+
+
 def get_total_pss_kb(adb: AdbClient, package: str) -> int | None:
     return parse_pss_kb(adb.shell("dumpsys", "meminfo", package))
 
 
 class PerfCollector:
-    """后台轮询 SurfaceFlinger latency 与 PSS，线程退出时收集最后一批样本。"""
+    """后台轮询 SurfaceFlinger latency 与 PSS，线程退出时收集最后一批样本。
 
-    def __init__(self, adb: AdbClient, layer: str, package: str):
+    `layer` 为 `None` 时只采 PSS：`--gameplay-only` 模拟器可能没有 BLAST 层，
+    缺少帧时间只能保持 `surfaceflinger_fps` 为 null，不得换算成 FPS。
+    """
+
+    def __init__(self, adb: AdbClient, layer: str | None, package: str):
         self.adb = adb
         self.layer = layer
         self.package = package
@@ -958,47 +1152,60 @@ class PerfCollector:
         with self.lock:
             return self.layer_latest_ns
 
-    def rebind_layer(self, layer: str) -> None:
+    def rebind_layer(self, layer: str | None) -> None:
         with self.lock:
             self.layer = layer
             self.layer_latest_ns = None
 
+    def sample_once(self) -> None:
+        """采样一轮；没有可用的 BLAST 层时只更新 PSS 样本。"""
+        self.poll_surfaceflinger()
+        self.poll_pss()
+
+    def poll_surfaceflinger(self) -> None:
+        with self.lock:
+            layer = self.layer
+        if layer is None:
+            return
+        try:
+            output = self.adb.shell("dumpsys", "SurfaceFlinger", "--latency", f"'{layer}'")
+            lines = [line.strip() for line in output.splitlines() if line.strip()]
+            if not lines:
+                return
+            refresh_ns = int(lines[0])
+            new_frames = []
+            for line in lines[1:]:
+                parts = line.split("\t")
+                if len(parts) == 3:
+                    actual_ns = int(parts[1])
+                    if 0 < actual_ns < (1 << 62):
+                        new_frames.append(actual_ns)
+            with self.lock:
+                if refresh_ns > 0:
+                    self.refresh_ns = refresh_ns
+                self.frames_ns.update(new_frames)
+                if layer == self.layer and new_frames:
+                    self.layer_latest_ns = max(new_frames)
+        except Exception as error:  # 掉线或瞬时命令失败不终止采样
+            print(f"SF poll error: {error}")
+
+    def poll_pss(self) -> None:
+        try:
+            pss = get_total_pss_kb(self.adb, self.package)
+        except Exception:
+            return
+        if pss is not None:
+            with self.lock:
+                self.pss_samples.append((time.monotonic(), pss))
+
     def _loop(self) -> None:
         last_pss = 0.0
         while not self.stop_event.is_set():
-            try:
-                with self.lock:
-                    layer = self.layer
-                output = self.adb.shell("dumpsys", "SurfaceFlinger", "--latency", f"'{layer}'")
-                lines = [line.strip() for line in output.splitlines() if line.strip()]
-                if lines:
-                    refresh_ns = int(lines[0])
-                    new_frames = []
-                    for line in lines[1:]:
-                        parts = line.split("\t")
-                        if len(parts) == 3:
-                            actual_ns = int(parts[1])
-                            if 0 < actual_ns < (1 << 62):
-                                new_frames.append(actual_ns)
-                    with self.lock:
-                        if refresh_ns > 0:
-                            self.refresh_ns = refresh_ns
-                        self.frames_ns.update(new_frames)
-                        if layer == self.layer and new_frames:
-                            self.layer_latest_ns = max(new_frames)
-            except Exception as error:  # 掉线或瞬时命令失败不终止采样
-                print(f"SF poll error: {error}")
-
+            self.poll_surfaceflinger()
             now = time.monotonic()
             if now - last_pss >= 3.0:
                 last_pss = now
-                try:
-                    pss = get_total_pss_kb(self.adb, self.package)
-                    if pss is not None:
-                        with self.lock:
-                            self.pss_samples.append((now, pss))
-                except Exception:
-                    pass
+                self.poll_pss()
             time.sleep(0.45)
 
 
@@ -1041,7 +1248,7 @@ def build_parser() -> argparse.ArgumentParser:
                         help="重负载模式只输出门禁摘要，详细日志落盘。")
     parser.add_argument(
         "--gameplay-only", action="store_true",
-        help="只判定设备上的玩法流程，保留采样且不应用 FPS/PSS 门槛。",
+        help="只判定设备上的玩法流程，保留采样且不应用 FPS/PSS 门槛；模拟器缺 BLAST 层时记录诊断并跳过 SurfaceFlinger 帧时间采样。",
     )
     parser.add_argument(
         "--verify-force-stop-resume", action="store_true",
@@ -1058,6 +1265,15 @@ def build_parser() -> argparse.ArgumentParser:
         "--activity",
         default=DEFAULT_ACTIVITY,
         help=f"启动 Activity，默认 {DEFAULT_ACTIVITY}（可写全限定组件名）。",
+    )
+    parser.add_argument(
+        "--classify-changed-paths",
+        metavar="FILE",
+        help="离线 PR 差异分类：读取 `git diff --name-only` 输出文件，判定是否需要运行 Android 候选作业。",
+    )
+    parser.add_argument(
+        "--github-output",
+        help="把 run_android/reason 写入 GitHub Actions 输出文件（CI 传 $GITHUB_OUTPUT）。",
     )
     return parser
 
@@ -1356,6 +1572,10 @@ def run_staff_load(adb: AdbClient, args: argparse.Namespace, component: str,
 def main(argv: Sequence[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
+    if args.classify_changed_paths:
+        return emit_classification(
+            Path(args.classify_changed_paths), args.github_output
+        )
     if args.expected_apk_sha256 and not _SHA256_RE.fullmatch(args.expected_apk_sha256):
         parser.error("--expected-apk-sha256 需要 64 位十六进制值")
 
@@ -1403,10 +1623,14 @@ def main(argv: Sequence[str] | None = None) -> int:
     adb.shell("am", "start", "-W", "-n", component)
     time.sleep(2.5)
 
-    layer = find_blast_layer(adb, component)
-    log(f"Active BLAST layer: {layer}")
-    if not layer:
-        raise RuntimeError("Could not find SurfaceFlinger BLAST layer")
+    layer, layer_diagnostic = lookup_blast_layer(
+        adb, component, gameplay_only=args.gameplay_only
+    )
+    layer_diagnostics = [layer_diagnostic] if layer_diagnostic else []
+    if layer_diagnostic:
+        log(layer_diagnostic)
+    else:
+        log(f"Active BLAST layer: {layer}")
 
     collector = PerfCollector(adb, layer, args.package)
     collector.start()
@@ -1466,9 +1690,15 @@ def main(argv: Sequence[str] | None = None) -> int:
                     verify_force_stop_resume(
                         adb, mapping, args.package, component, entry, force_stop_resume, messages,
                     )
-                    resumed_layer = find_blast_layer(adb, component)
-                    if not resumed_layer:
-                        raise RuntimeError("Could not find SurfaceFlinger BLAST layer after cold resume")
+                    resumed_layer, resume_diagnostic = lookup_blast_layer(
+                        adb,
+                        component,
+                        gameplay_only=args.gameplay_only,
+                        after_cold_resume=True,
+                    )
+                    if resume_diagnostic:
+                        layer_diagnostics.append(resume_diagnostic)
+                        log(resume_diagnostic)
                     collector.rebind_layer(resumed_layer)
                 else:
                     enter_battle(adb, mapping, entry)
@@ -1597,25 +1827,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         refresh_ns = collector.refresh_ns
         pss_samples = list(collector.pss_samples)
 
-    battles_report = []
-    all_complete_seconds: list[int] = []
     rendered_fps = parse_rendered_fps(logcat)
-    for battle in battle_intervals:
-        counts = rendered_fps.get((battle["floor"], battle["node"]), [])
-        fps_stats = {
-            "source": RENDERED_FPS_SOURCE,
-            "complete_seconds": len(counts),
-            "per_second_fps": counts,
-            "min_complete_second_fps": min(counts, default=None),
-        }
-        battle_out = dict(battle)
-        battle_out["surfaceflinger_fps"] = compute_battle_fps(
-            all_frames, battle["sf_start_ns"], battle["sf_end_ns"]
-        )
-        battle_out["fps"] = fps_stats
-        battles_report.append(battle_out)
-        if counts:
-            all_complete_seconds.extend(counts)
+    battles_report, all_complete_seconds = build_battle_report(
+        battle_intervals, all_frames, rendered_fps
+    )
 
     pss_values = [sample for _, sample in pss_samples] + ([final_pss] if final_pss else [])
     gate_checks: list[str] = []
@@ -1677,6 +1892,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         "log_errors": log_errors,
         "log_warnings": log_warnings,
         "sampling_errors": sampling_errors,
+        "sampling_diagnostics": layer_diagnostics,
         "gate": {"passed": passed, "checks": gate_checks, "performance_required": not args.gameplay_only},
         "godot_logcat": logcat,
     }
@@ -1716,6 +1932,12 @@ def main(argv: Sequence[str] | None = None) -> int:
         f"{summary['surfaceflinger_fps']['measured_battles']} "
         f"empty_battles={summary['surfaceflinger_fps']['empty_battles']}"
     )
+    if layer_diagnostics:
+        log(
+            "Sampling diagnostics: "
+            f"{len(layer_diagnostics)} 条缺 BLAST 层记录"
+            "（只影响 SurfaceFlinger 帧时间采样，不改变玩法门禁）"
+        )
     log(f"Gate: {'PASS' if passed else 'FAIL'} checks={evidence['gate']['checks']}")
     return 0 if passed else 1
 

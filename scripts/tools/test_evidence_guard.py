@@ -6,7 +6,9 @@
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
+import io
 import json
 import subprocess
 import sys
@@ -278,6 +280,291 @@ class DispatchRecoveryTests(unittest.TestCase):
         errors = guard.validate_dispatch_record(bad)
         self.assertTrue(any("workspace" in err for err in errors))
         self.assertTrue(any("base_sha" in err for err in errors))
+
+
+def junit_xml(tests: int = 2, failures: int = 0, errors: int = 0, skipped: int = 0) -> str:
+    """构造与 gdUnit4 相同根元素形状的最小 JUnit；计数取自根属性。"""
+    return (
+        '<?xml version="1.0" encoding="UTF-8" ?>\n'
+        f'<testsuites name="report_1" tests="{tests}" failures="{failures}" '
+        f'errors="{errors}" skipped="{skipped}">\n'
+        f'\t<testsuite name="test_fixture" tests="{tests}" failures="{failures}" '
+        f'errors="{errors}" skipped="{skipped}">\n'
+        '\t\t<testcase name="case_one"/>\n'
+        "\t</testsuite>\n"
+        "</testsuites>\n"
+    )
+
+
+class ManifestFixture(GitFixture):
+    """构造 run_tests.ps1 会写出的清单；默认是干净、全量、全通过候选。"""
+
+    JUNIT_REL = "reports/test-fixture/report_1/results.xml"
+
+    def candidate(self, message: str = "candidate") -> str:
+        write(self.repo / "candidate.txt", "candidate\n")
+        self.commit(message)
+        return self.rev("HEAD")
+
+    def tree_of(self, ref: str = "HEAD") -> str:
+        return self.rev(f"{ref}^{{tree}}")
+
+    def make_manifest(
+        self,
+        head: str,
+        *,
+        commit_sha: str | None = None,
+        tree_sha: str | None = None,
+        worktree_clean: bool = True,
+        scope: str = "full",
+        junit_text: str | None = None,
+        junit_sha256: str | None = None,
+        junit_exists: bool = True,
+        tests: int = 2,
+        failures: int = 0,
+        errors: int = 0,
+        skipped: int = 0,
+        import_exit: int = 0,
+        test_exit: int = 0,
+        entry_exit: int = 0,
+        extra: dict | None = None,
+        drop: str | None = None,
+        name: str = "test_manifest.json",
+    ) -> Path:
+        junit_path = self.repo / self.JUNIT_REL
+        if junit_text is None and junit_exists:
+            junit_text = junit_xml(
+                tests=tests, failures=failures, errors=errors, skipped=skipped
+            )
+        if junit_text is not None:
+            write(junit_path, junit_text)
+        if junit_sha256 is None and junit_path.is_file():
+            junit_sha256 = hashlib.sha256(junit_path.read_bytes()).hexdigest()
+        manifest = {
+            "schema_version": 1,
+            "commit_sha": commit_sha if commit_sha is not None else head,
+            "tree_sha": tree_sha if tree_sha is not None else self.tree_of(head),
+            "worktree_clean": worktree_clean,
+            "scope": scope,
+            "godot_version": "4.3.stable.official.77dcf97d8",
+            "junit_path": self.JUNIT_REL if junit_exists else None,
+            "junit_sha256": junit_sha256,
+            "junit_suites": 1,
+            "junit_tests": tests,
+            "junit_failures": failures,
+            "junit_errors": errors,
+            "junit_skipped": skipped,
+            "import_exit": import_exit,
+            "test_exit": test_exit,
+            "entry_exit": entry_exit,
+        }
+        if extra:
+            manifest.update(extra)
+        if drop:
+            manifest.pop(drop)
+        path = self.repo / "input" / name
+        write(path, json.dumps(manifest, ensure_ascii=False, indent=2) + "\n")
+        return path
+
+
+class TestManifestVerificationTests(ManifestFixture):
+    def test_clean_full_candidate_passes_and_reports_counts(self):
+        head = self.candidate()
+        manifest = self.make_manifest(head)
+        record = guard.verify_test_manifest(self.repo, manifest, head)
+        self.assertTrue(record["passed"])
+        self.assertTrue(record["gate"]["passed"])
+        self.assertFalse(record["diagnostic_only"])
+        self.assertEqual(record["commit_sha"], head)
+        self.assertEqual(record["tree_sha"], self.tree_of(head))
+        self.assertEqual(record["scope"], "full")
+        self.assertEqual(record["junit"]["tests"], 2)
+        self.assertEqual(record["junit"]["failures"], 0)
+        self.assertIn("测试门禁：PASS", record["summary"])
+
+    def test_old_manifest_commit_is_rejected(self):
+        self.candidate()
+        stale = self.make_manifest(
+            self.base_sha,
+            commit_sha=self.base_sha,
+            tree_sha=self.tree_of(self.base_sha),
+        )
+        with self.assertRaises(guard.EvidenceGuardError):
+            guard.verify_test_manifest(self.repo, stale, self.rev("HEAD"))
+
+    def test_tree_sha_mismatch_is_rejected(self):
+        head = self.candidate()
+        manifest = self.make_manifest(head, tree_sha=self.tree_of(self.base_sha))
+        with self.assertRaises(guard.EvidenceGuardError):
+            guard.verify_test_manifest(self.repo, manifest, head)
+
+    def test_replaced_junit_is_rejected_by_hash(self):
+        head = self.candidate()
+        manifest = self.make_manifest(head)
+        # 同计数替换附件：哈希必须能发现它不再是被测 JUnit。
+        write(self.repo / self.JUNIT_REL, junit_xml(tests=2) + "<!-- replaced -->\n")
+        with self.assertRaises(guard.EvidenceGuardError):
+            guard.verify_test_manifest(self.repo, manifest, head)
+
+    def test_junit_count_mismatch_is_rejected(self):
+        head = self.candidate()
+        manifest = self.make_manifest(head, junit_text=junit_xml(tests=3), tests=2)
+        with self.assertRaises(guard.EvidenceGuardError):
+            guard.verify_test_manifest(self.repo, manifest, head)
+
+    def test_missing_junit_is_rejected(self):
+        head = self.candidate()
+        manifest = self.make_manifest(head, junit_exists=False)
+        with self.assertRaises(guard.EvidenceGuardError):
+            guard.verify_test_manifest(self.repo, manifest, head)
+
+    def test_nonzero_exit_codes_are_rejected(self):
+        head = self.candidate()
+        for field, value in (
+            ("import_exit", 42),
+            ("test_exit", 100),
+            ("entry_exit", 1),
+        ):
+            with self.subTest(field=field):
+                manifest = self.make_manifest(head, **{field: value})
+                with self.assertRaises(guard.EvidenceGuardError):
+                    guard.verify_test_manifest(self.repo, manifest, head)
+
+    def test_failed_junit_and_empty_junit_are_rejected(self):
+        head = self.candidate()
+        failed = self.make_manifest(
+            head, junit_text=junit_xml(tests=2, failures=1), failures=1
+        )
+        with self.assertRaises(guard.EvidenceGuardError):
+            guard.verify_test_manifest(self.repo, failed, head)
+        empty = self.make_manifest(
+            head, junit_text=junit_xml(tests=0), tests=0
+        )
+        with self.assertRaises(guard.EvidenceGuardError):
+            guard.verify_test_manifest(self.repo, empty, head)
+
+    def test_partial_scope_is_rejected_unless_allowed_for_diagnostics(self):
+        head = self.candidate()
+        manifest = self.make_manifest(head, scope="res://tests/test_weapon_combat.gd")
+        with self.assertRaises(guard.EvidenceGuardError):
+            guard.verify_test_manifest(self.repo, manifest, head)
+        record = guard.verify_test_manifest(
+            self.repo, manifest, head, require_full_scope=False
+        )
+        self.assertTrue(record["diagnostic_only"])
+        self.assertFalse(record["admissible"])
+
+    def test_dirty_worktree_is_rejected_unless_allowed_for_diagnostics(self):
+        head = self.candidate()
+        manifest = self.make_manifest(head, worktree_clean=False)
+        with self.assertRaises(guard.EvidenceGuardError):
+            guard.verify_test_manifest(self.repo, manifest, head)
+        record = guard.verify_test_manifest(
+            self.repo, manifest, head, require_clean=False
+        )
+        self.assertTrue(record["diagnostic_only"])
+
+    def test_malformed_manifest_is_rejected(self):
+        head = self.candidate()
+        with self.subTest("missing field"):
+            missing = self.make_manifest(head, drop="tree_sha")
+            with self.assertRaises(guard.EvidenceGuardError):
+                guard.verify_test_manifest(self.repo, missing, head)
+        with self.subTest("schema version"):
+            wrong_schema = self.make_manifest(head, extra={"schema_version": 2})
+            with self.assertRaises(guard.EvidenceGuardError):
+                guard.verify_test_manifest(self.repo, wrong_schema, head)
+        with self.subTest("short sha"):
+            short = self.make_manifest(head, commit_sha=head[:12])
+            with self.assertRaises(guard.EvidenceGuardError):
+                guard.verify_test_manifest(self.repo, short, head)
+        with self.subTest("file missing"):
+            with self.assertRaises(FileNotFoundError):
+                guard.verify_test_manifest(
+                    self.repo, self.repo / "input" / "absent.json", head
+                )
+
+    def test_cli_exit_codes_cover_pass_and_rejection(self):
+        head = self.candidate()
+        passing = self.make_manifest(head, name="passing.json")
+        partial = self.make_manifest(
+            head, scope="res://tests/test_weapon_combat.gd", name="partial.json"
+        )
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(
+                guard.main(
+                    ["--repo", str(self.repo), "--verify-manifest", str(passing), "--expected-head", head]
+                ),
+                0,
+            )
+            self.assertEqual(
+                guard.main(
+                    ["--repo", str(self.repo), "--verify-manifest", str(partial), "--expected-head", head]
+                ),
+                1,
+            )
+            self.assertEqual(
+                guard.main(
+                    [
+                        "--repo",
+                        str(self.repo),
+                        "--verify-manifest",
+                        str(partial),
+                        "--expected-head",
+                        head,
+                        "--allow-partial",
+                    ]
+                ),
+                0,
+            )
+
+
+class ReviewBundleManifestTests(ManifestFixture):
+    def test_bundle_embeds_verified_manifest_and_checksum(self):
+        head = self.candidate()
+        manifest = self.make_manifest(head)
+        expected = hashlib.sha256(manifest.read_bytes()).hexdigest()
+        transfer = self.repo / "reports" / "review"
+        guard.write_review_bundle(
+            self.repo, self.base_sha, head, transfer, test_manifest=manifest
+        )
+        record = json.loads((transfer / "review.json").read_text(encoding="utf-8"))
+        self.assertEqual(record["head_sha"], head)
+        self.assertEqual("test_manifest.json", record["test_manifest"]["path"])
+        self.assertEqual(expected, record["test_manifest"]["sha256"])
+        verified = record["test_manifest"]["verified"]
+        self.assertEqual(head, verified["commit_sha"])
+        self.assertEqual(self.tree_of(head), verified["tree_sha"])
+        self.assertEqual("full", verified["scope"])
+        self.assertTrue(verified["worktree_clean"])
+        self.assertTrue(verified["gate_passed"])
+        self.assertEqual(
+            expected, hashlib.sha256((transfer / "test_manifest.json").read_bytes()).hexdigest()
+        )
+
+    def test_bundle_rejects_manifest_for_other_candidate(self):
+        head = self.candidate()
+        stale = self.make_manifest(
+            self.base_sha,
+            commit_sha=self.base_sha,
+            tree_sha=self.tree_of(self.base_sha),
+        )
+        output = self.repo / "reports" / "stale"
+        with self.assertRaises(guard.EvidenceGuardError):
+            guard.write_review_bundle(
+                self.repo, self.base_sha, head, output, test_manifest=stale
+            )
+        self.assertFalse(output.exists())
+
+    def test_bundle_without_manifest_keeps_manual_attachment_behavior(self):
+        head = self.candidate()
+        attachment = self.repo / "worker" / "issue.json"
+        write(attachment, '{"number": 59}\n')
+        transfer = self.repo / "reports" / "manual"
+        guard.write_review_bundle(self.repo, self.base_sha, head, transfer, [attachment])
+        record = json.loads((transfer / "review.json").read_text(encoding="utf-8"))
+        self.assertNotIn("test_manifest", record)
+        self.assertIn("evidence/issue.json", record["evidence_sha256"])
 
 
 if __name__ == "__main__":

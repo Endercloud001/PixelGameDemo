@@ -58,7 +58,7 @@ function Assert-Log([string]$Expected) {
     }
 }
 
-function Check-Entry([string]$Entry, [string]$Case, [int]$ExpectedExit, [string[]]$ExpectedLines) {
+function Check-Entry([string]$Entry, [string]$Case, [int]$ExpectedExit, [string[]]$ExpectedLines, [string]$SuiteArg = '', [string]$ExpectedScope = 'full') {
     $project = Join-Path $fixtureRoot "$($Entry[0]) $Case"
     $scriptDir = Join-Path $project 'scripts'
     $null = New-Item -ItemType Directory -Path $scriptDir
@@ -72,6 +72,7 @@ function Check-Entry([string]$Entry, [string]$Case, [int]$ExpectedExit, [string[
     } elseif ($Case -ne 'default-path') {
         $entryArgs = @('-Godot', $godotPath)
     }
+    if ($SuiteArg) { $entryArgs += @('-Suite', $SuiteArg) }
 
     # 从项目之外调用，确认入口负责设置 Godot 的工作目录。
     Push-Location -LiteralPath $fixtureRoot
@@ -100,6 +101,32 @@ function Check-Entry([string]$Entry, [string]$Case, [int]$ExpectedExit, [string[
         throw "$Entry/$Case 预期退出 $ExpectedExit，实际 $actualExit。见 $project/console.log"
     }
 
+    # R2/R7：run_tests 每轮必须写 UTF-8 无 BOM 的 test_manifest.json，并记录本次范围。
+    if ($Entry -eq 'run_tests') {
+        $manifestFiles = @(Get-ChildItem -LiteralPath (Join-Path $project 'reports') -Filter 'test_manifest.json' -File -Recurse -ErrorAction SilentlyContinue)
+        $expectedManifests = if ($Case -eq 'history') { 2 } else { 1 }
+        if ($manifestFiles.Count -ne $expectedManifests) {
+            throw "$Entry/$Case 预期 $expectedManifests 份 test_manifest.json，实际 $($manifestFiles.Count)。见 $project"
+        }
+        foreach ($manifestFile in $manifestFiles) {
+            $bytes = [System.IO.File]::ReadAllBytes($manifestFile.FullName)
+            if ($bytes.Length -ge 3 -and $bytes[0] -eq 0xEF -and $bytes[1] -eq 0xBB -and $bytes[2] -eq 0xBF) {
+                throw "$Entry/$Case 的 test_manifest.json 含 UTF-8 BOM：$($manifestFile.FullName)"
+            }
+            $manifestJson = Get-Content -Raw -LiteralPath $manifestFile.FullName | ConvertFrom-Json
+            if ($manifestJson.schema_version -ne 1) { throw "$Entry/$Case 清单 schema_version 不是 1。" }
+            if ($manifestJson.scope -ne $ExpectedScope) {
+                throw "$Entry/$Case 清单 scope 预期 '$ExpectedScope'，实际 '$($manifestJson.scope)'。"
+            }
+            if ($manifestJson.commit_sha -notmatch '^[0-9a-f]{40}$') {
+                throw "$Entry/$Case 清单 commit_sha 不是完整 40 位 SHA：$($manifestJson.commit_sha)"
+            }
+            if ($manifestJson.tree_sha -notmatch '^[0-9a-f]{40}$') {
+                throw "$Entry/$Case 清单 tree_sha 不是完整 40 位 SHA：$($manifestJson.tree_sha)"
+            }
+        }
+    }
+
     $diagnostics = @(Get-ChildItem -LiteralPath (Join-Path $project 'reports') -Filter 'diagnostics.log' -File -Recurse |
         Where-Object { $_.FullName -notin $priorLogs.FullName })
     if ($diagnostics.Count -ne 1) { throw "$Entry/$Case 应有一份当前轮次的日志。" }
@@ -107,7 +134,7 @@ function Check-Entry([string]$Entry, [string]$Case, [int]$ExpectedExit, [string[
     foreach ($expected in @('os=', 'powershell=', "project_workdir=$project", "entry_exit=$ExpectedExit") + $ExpectedLines) {
         Assert-Log $expected
     }
-    if ($Case -ne 'missing-godot') {
+    if ($Case -notin @('missing-godot', 'missing-suite', 'missing-suite-relative')) {
         Assert-Log "godot_path=$godotPath"
         Assert-Log 'godot_version=4.3.stable.fixture'
         Assert-Log 'version native_exit=0'
@@ -126,6 +153,8 @@ try {
     Check-Entry 'run_tests' 'test-failure' 100 @('test native_exit=100')
     Check-Entry 'run_tests' 'test-warning' 101 @('test native_exit=101')
     Check-Entry 'run_tests' 'missing-godot' 127 @('godot_path=unavailable', 'godot_version=unavailable')
+    Check-Entry 'run_tests' 'missing-suite' 1 @('suite_exists=false', '指定的测试套件不存在') -SuiteArg 'res://tests/nonexistent_suite.gd' -ExpectedScope 'res://tests/nonexistent_suite.gd'
+    Check-Entry 'run_tests' 'missing-suite-relative' 1 @('suite_exists=false', '指定的测试套件不存在') -SuiteArg 'tests/nonexistent_suite.gd' -ExpectedScope 'res://tests/nonexistent_suite.gd'
     foreach ($case in 'missing-report', 'invalid-xml', 'zero', 'wrong-root', 'wrong-count', 'no-testcase', 'history') {
         Check-Entry 'run_tests' $case 1 @('test native_exit=0', 'JUnit 校验失败')
     }

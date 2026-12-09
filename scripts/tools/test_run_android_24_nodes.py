@@ -20,6 +20,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import run_android_24_nodes as subject  # noqa: E402
 
+try:  # 可选依赖：没装 PyYAML 时跳过工作流契约测试。
+    import yaml
+except ImportError:  # pragma: no cover - 取决于本机环境
+    yaml = None
+
 
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = Path(__file__).resolve().parent / "run_android_24_nodes.py"
@@ -713,6 +718,232 @@ class EvidenceReportTests(unittest.TestCase):
         self.assertTrue(summary["gate_passed"])
 
 
+def meminfo_text(pss_kb: int) -> str:
+    return (
+        "** MEMINFO in pid 1234 [org.pixelgamedemo.vs1] **\n"
+        f"TOTAL PSS:   {pss_kb}  TOTAL RSS:  234567  TOTAL SWAP PSS: 0\n"
+    )
+
+
+class BlastLayerDegradationTests(unittest.TestCase):
+    """`--gameplay-only` 模拟器取证缺 BLAST 层时降级，真机验收模式仍严格报错。"""
+
+    def test_gameplay_only_startup_missing_layer_becomes_diagnostic(self):
+        adb = Mock()
+        adb.shell.return_value = "RequestedLayerState{SurfaceView[app/Act]#9 parentId=2}\n"
+        layer, diagnostic = subject.lookup_blast_layer(adb, "app/Act", gameplay_only=True)
+        self.assertIsNone(layer)
+        self.assertIsNotNone(diagnostic)
+        self.assertIn("BLAST", diagnostic)
+        self.assertIn("启动时", diagnostic)
+        # 缺层只记录诊断，绝不换算或捏造 FPS。
+        self.assertIn("surfaceflinger_fps 保持 null", diagnostic)
+
+    def test_gameplay_only_cold_resume_missing_layer_becomes_diagnostic(self):
+        adb = Mock()
+        adb.shell.return_value = ""
+        layer, diagnostic = subject.lookup_blast_layer(
+            adb, "app/Act", gameplay_only=True, after_cold_resume=True
+        )
+        self.assertIsNone(layer)
+        self.assertIn("冷启恢复后", diagnostic)
+
+    def test_gameplay_only_records_both_startup_and_cold_resume_diagnostics(self):
+        adb = Mock()
+        adb.shell.return_value = ""
+        diagnostics = [
+            subject.lookup_blast_layer(adb, "app/Act", gameplay_only=True)[1],
+            subject.lookup_blast_layer(
+                adb, "app/Act", gameplay_only=True, after_cold_resume=True
+            )[1],
+        ]
+        self.assertEqual(len([message for message in diagnostics if message]), 2)
+        self.assertIn("启动", diagnostics[0])
+        self.assertIn("冷启恢复后", diagnostics[1])
+
+    def test_gameplay_only_survives_surfaceflinger_query_failure(self):
+        adb = Mock()
+        adb.shell.side_effect = subprocess.CalledProcessError(1, "adb")
+        layer, diagnostic = subject.lookup_blast_layer(adb, "app/Act", gameplay_only=True)
+        self.assertIsNone(layer)
+        self.assertIn("查询失败", diagnostic)
+
+    def test_acceptance_mode_missing_layer_still_raises(self):
+        adb = Mock()
+        adb.shell.return_value = ""
+        for after_cold_resume in (False, True):
+            with self.subTest(after_cold_resume=after_cold_resume):
+                with self.assertRaisesRegex(
+                    RuntimeError, "Could not find SurfaceFlinger BLAST layer"
+                ):
+                    subject.lookup_blast_layer(
+                        adb,
+                        "app/Act",
+                        gameplay_only=False,
+                        after_cold_resume=after_cold_resume,
+                    )
+
+    def test_found_layer_is_returned_without_diagnostic(self):
+        layer_name = "SurfaceView[app/Act](BLAST)#1"
+        adb = Mock()
+        adb.shell.return_value = f"RequestedLayerState{{{layer_name} parentId=2}}\n"
+        layer, diagnostic = subject.lookup_blast_layer(adb, "app/Act", gameplay_only=False)
+        self.assertEqual(layer, layer_name)
+        self.assertIsNone(diagnostic)
+
+    def test_collector_without_layer_skips_surfaceflinger_and_keeps_pss(self):
+        adb = Mock()
+        adb.shell.return_value = meminfo_text(123456)
+        collector = subject.PerfCollector(adb, None, "org.pixelgamedemo.vs1")
+        collector.sample_once()
+        self.assertEqual(
+            adb.shell.call_args_list,
+            [call("dumpsys", "meminfo", "org.pixelgamedemo.vs1")],
+        )
+        self.assertEqual(collector.frames_ns, set())
+        self.assertIsNone(collector.snapshot_latest_ns())
+        self.assertEqual([sample for _, sample in collector.pss_samples], [123456])
+
+    def test_collector_rebound_to_missing_layer_stops_surfaceflinger_polling(self):
+        adb = Mock()
+        adb.shell.return_value = meminfo_text(200000)
+        collector = subject.PerfCollector(adb, "SurfaceView[app/Act](BLAST)#1", "app.pkg")
+        collector.rebind_layer(None)
+        collector.sample_once()
+        for recorded in adb.shell.call_args_list:
+            self.assertEqual(recorded.args[:2], ("dumpsys", "meminfo"))
+
+    def test_battle_without_frames_keeps_null_fps_and_passes_gameplay_only_evidence(self):
+        intervals = [
+            {
+                "floor": 0,
+                "node": 0,
+                "type": "combat",
+                "wall_s": 30.0,
+                "sf_start_ns": None,
+                "sf_end_ns": None,
+                "attacks": 5,
+            }
+        ]
+        battles, complete_seconds = subject.build_battle_report(intervals, [], {})
+        self.assertIsNone(battles[0]["surfaceflinger_fps"])
+        self.assertEqual(battles[0]["fps"]["source"], subject.RENDERED_FPS_SOURCE)
+        self.assertEqual(battles[0]["fps"]["complete_seconds"], 0)
+        self.assertEqual(complete_seconds, [])
+        evidence = make_evidence(
+            battles=battles,
+            sampling_diagnostics=["启动时未找到 SurfaceFlinger BLAST 层"],
+            gate={"passed": True, "checks": [], "performance_required": False},
+        )
+        self.assertEqual(
+            subject.validate_evidence_report(evidence, require_complete_seconds=False), []
+        )
+        summary = subject.summarize_evidence(evidence)
+        self.assertEqual(summary["surfaceflinger_fps"]["measured_battles"], 0)
+        self.assertEqual(summary["surfaceflinger_fps"]["empty_battles"], 1)
+        self.assertIsNone(summary["surfaceflinger_fps"]["min_fps"])
+
+
+class ChangedPathClassificationTests(unittest.TestCase):
+    """PR 差异分类：只有明确的纯文档改动才允许跳过 APK 与触屏作业。"""
+
+    def test_documentation_only_paths_skip_android_jobs(self):
+        result = subject.classify_changed_paths(
+            ["docs/plans/game_development_roadmap.md", "README.md", "./docs/images/neko_reference.jpg"]
+        )
+        self.assertFalse(result["run_android"])
+        self.assertEqual(result["runtime_paths"], [])
+        self.assertEqual(result["unknown_paths"], [])
+        self.assertIn("纯文档", result["reason"])
+
+    def test_every_original_runtime_path_requires_android_jobs(self):
+        runtime_paths = (
+            "addons/build_info/plugin.gd",
+            "assets/fonts/chill-bitmap-16px-ui.ttf",
+            "data/economy/events.json",
+            "scenes/run/run.tscn",
+            "scripts/ui/shop_view.gd",
+            "export_presets.cfg",
+            "project.godot",
+            ".github/workflows/android-candidate.yml",
+        )
+        for path in runtime_paths:
+            with self.subTest(path=path):
+                result = subject.classify_changed_paths(["docs/plans/game_development_roadmap.md", path])
+                self.assertTrue(result["run_android"])
+                self.assertEqual(result["runtime_paths"], [path])
+
+    def test_mixed_documentation_and_runtime_paths_still_run_android_jobs(self):
+        result = subject.classify_changed_paths(
+            ["README.md", "scripts/tools/run_android_24_nodes.py"]
+        )
+        self.assertTrue(result["run_android"])
+        self.assertEqual(result["documentation_paths"], ["README.md"])
+        self.assertEqual(
+            result["runtime_paths"], ["scripts/tools/run_android_24_nodes.py"]
+        )
+
+    def test_unknown_and_empty_differences_run_android_jobs(self):
+        for paths in (
+            ["tests/test_shop_flow.gd"],
+            [".github/workflows/ci.yml"],
+            ["icon.svg"],
+            [],
+        ):
+            with self.subTest(paths=paths):
+                result = subject.classify_changed_paths(paths)
+                self.assertTrue(result["run_android"], paths)
+        self.assertIn("差异为空", subject.classify_changed_paths([])["reason"])
+        self.assertIn("未知", subject.classify_changed_paths(["icon.svg"])["reason"])
+
+    def test_cli_writes_run_android_to_github_output(self):
+        with tempfile.TemporaryDirectory() as temp:
+            temp_path = Path(temp)
+            diff = temp_path / "changed.txt"
+            diff.write_text("docs/plans/game_development_roadmap.md\nREADME.md\n", encoding="utf-8")
+            output = temp_path / "github-output.txt"
+            completed = subprocess.run(
+                [
+                    sys.executable,
+                    "-B",
+                    str(SCRIPT),
+                    "--classify-changed-paths",
+                    str(diff),
+                    "--github-output",
+                    str(output),
+                ],
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                cwd=ROOT,
+            )
+            self.assertEqual(completed.returncode, 0, completed.stderr)
+            self.assertIn("纯文档", completed.stdout)
+            self.assertEqual(
+                output.read_text(encoding="utf-8").splitlines()[0], "run_android=false"
+            )
+
+    def test_cli_fails_when_diff_file_is_unreadable(self):
+        with tempfile.TemporaryDirectory() as temp:
+            completed = subprocess.run(
+                [
+                    sys.executable,
+                    "-B",
+                    str(SCRIPT),
+                    "--classify-changed-paths",
+                    str(Path(temp) / "missing.txt"),
+                ],
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                cwd=ROOT,
+            )
+            self.assertNotEqual(completed.returncode, 0)
+            self.assertIn("分类失败", completed.stderr)
+
+
 class OutputAndDiscoveryTests(unittest.TestCase):
     def test_default_out_dir_is_gitignored_reports_bucket(self):
         now = datetime(2026, 12, 7, 12, 0, 0, tzinfo=timezone.utc)
@@ -811,6 +1042,54 @@ class OutputAndDiscoveryTests(unittest.TestCase):
             self.assertEqual(saved, out_dir / "unexpected_shop_0_2.png")
             self.assertTrue(saved.is_file())
             self.assertIsNone(subject.capture_failure_png(FakeAdb(OSError("adb offline")), out_dir, "fail"))
+
+
+@unittest.skipUnless(yaml, "需要 PyYAML 解析工作流")
+class WorkflowContractTests(unittest.TestCase):
+    """固定名汇总检查的结构契约：PR 不做 paths 过滤，gate 恒有结论。"""
+
+    @classmethod
+    def setUpClass(cls):
+        path = ROOT / ".github" / "workflows" / "android-candidate.yml"
+        cls.workflow = yaml.safe_load(path.read_text(encoding="utf-8"))
+        # PyYAML 按 YAML 1.1 把未加引号的 `on` 解析成布尔键。
+        cls.triggers = cls.workflow.get("on", cls.workflow.get(True)) or {}
+        cls.jobs = cls.workflow["jobs"]
+
+    def test_pull_request_has_no_path_filter(self):
+        self.assertEqual(self.triggers["pull_request"], {"branches": ["main"]})
+        self.assertIn("paths", self.triggers["push"])
+
+    def test_gate_job_is_the_fixed_name_summary(self):
+        gate = self.jobs["gate"]
+        self.assertEqual(gate["name"], "Android candidate gate")
+        self.assertEqual(set(gate["needs"]), {"classify", "apk", "device"})
+        self.assertEqual(gate["if"], "always()")
+        self.assertEqual(gate["runs-on"], "ubuntu-24.04")
+
+    def test_classify_exports_run_android_output(self):
+        classify = self.jobs["classify"]
+        self.assertEqual(
+            classify["outputs"],
+            {
+                "run_android": "${{ steps.classify.outputs.run_android }}",
+                "reason": "${{ steps.classify.outputs.reason }}",
+            },
+        )
+        step_ids = [step.get("id") for step in classify["steps"]]
+        self.assertIn("classify", step_ids)
+
+    def test_android_jobs_follow_the_classification_output(self):
+        for job_name in ("apk", "device"):
+            with self.subTest(job=job_name):
+                job = self.jobs[job_name]
+                needs = job["needs"]
+                needs = [needs] if isinstance(needs, str) else list(needs)
+                self.assertIn("classify", needs)
+                self.assertIn("run_android == 'true'", job["if"])
+        device_needs = self.jobs["device"]["needs"]
+        device_needs = [device_needs] if isinstance(device_needs, str) else list(device_needs)
+        self.assertEqual(set(device_needs), {"classify", "apk"})
 
 
 if __name__ == "__main__":

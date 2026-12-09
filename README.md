@@ -48,10 +48,10 @@
   powershell -ExecutionPolicy Bypass -File scripts/run_tests.ps1
   ```
 
-  首次在新检出的目录运行时，脚本会先做一次无窗口资源导入再执行测试；导入失败会直接以非零退出码结束，不会跑测试。Godot 不在 PATH 时用 `-Godot <Godot 可执行文件路径>` 指定。
+  首次在新检出的目录运行时，脚本会先做一次无窗口资源导入再执行测试；导入失败会直接以非零退出码结束，不会跑测试。Godot 不在 PATH 时用 `-Godot <Godot 可执行文件路径>` 指定。开发循环可用 `-Suite <res://tests/... 或相对路径>` 点跑单个套件（局部运行会在 `test_manifest.json` 中标记非全量范围，不可作为合并证据）。
 
   退出码 `0` 表示全部通过，`100` 表示测试有失败或错误，`101` 表示有孤儿节点警告，`127` 表示无法启动 Godot 或取得退出码。缺失、损坏或零用例的 JUnit 报告返回 `1`。
-  每次运行的证据写在独立目录 `reports/test-*/`，其中 `report_1/results.xml` 是 JUnit 报告，`diagnostics.log` 记录环境、实际命令与退出码。
+  每次运行的证据写在独立目录 `reports/test-*/`，其中 `report_1/results.xml` 是 JUnit 报告，`diagnostics.log` 记录环境、实际命令与退出码，`test_manifest.json` 绑定被测提交 SHA、树 SHA 与 JUnit 校验和供 `scripts/tools/evidence_guard.py --verify-manifest` 核验。
 
 - **gdUnit4 编辑器插件默认关闭**：启用后 Godot 4.3 在 `--headless --import` 退出时会段错误（导入本身已完成）。命令行测试不依赖该插件；需要在编辑器里用 gdUnit4 面板时，在「项目设置 → 插件」手动勾选即可。
 

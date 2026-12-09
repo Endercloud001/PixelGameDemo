@@ -41,7 +41,7 @@
    → /code-review →（/pr）→ /retro
 ```
 
-**当前位置：阶段 1–3 与跨阶段专项阶段 3.5（`640×360` 逻辑分辨率与寒蝉点阵体 16px，[ADR-0005](../ADRs/0005-logical-resolution-and-ui-font.md)）均已完成并验收；阶段 4（武器与构筑广度）G1–G5 已完成并发布 Issues `#75–#81`，即将合入规格文档 PR 并启动 G6 实施。** 阶段 1（`#33–#38`）、阶段 2（`#43–#49`）与阶段 3（`#62–#66`）均已走完 G1–G8 并归档；并行 D5 弓原型已由用户拍板定案（见 §7 D5）。
+**当前位置：阶段 1–4 与阶段 3.5 已结项，下一阶段为内容广度。** 阶段 4 的筛查工具和双端验收已合入，规格与工单已归档。四武器契约池扩充后的数值复查由 [#88](https://github.com/Endercloud001/PixelGameDemo/issues/88) 跟踪。
 
 > 进度更新（2026-12-09）：
 > - **阶段 1（占位三层 24 节点贯通）**：Issues `#33–#38` 已通过 [PR #39](https://github.com/Endercloud001/PixelGameDemo/pull/39) 合入 `main`，规格与工单迁入 [`../archived/stage-1/`](../archived/stage-1/) 冻结；阶段 1 复盘改进项已随 [PR #41](https://github.com/Endercloud001/PixelGameDemo/pull/41) 合入 `main@7bb04e9`。
@@ -49,7 +49,7 @@
 > - **阶段 2 G8 复盘与候选硬化**：G8 复盘改进项（[复盘报告](../retro/retro_%2343-%2349_stage2_improvement.md)、`/grill` 独立子代理规则、远程植物冷却调整）已随 [PR #59](https://github.com/Endercloud001/PixelGameDemo/pull/59) 合入 `main`；候选产物 SHA 绑定与托管 Android 模拟器 24 节点烟测（`.github/workflows/android-candidate.yml`）已随 [PR #60](https://github.com/Endercloud001/PixelGameDemo/pull/60) 合入 `main@a5ff6e3`。阶段 2 规格、工单与映射已整体迁入 [`../archived/stage-2/`](../archived/stage-2/) 冻结。用例数、包体字节与真机采样以 CI、导出脚本与归档记录为准，本文不重复缓存。
 > - **阶段 3（持久化）G1–G8 收口**：独立子代理 G1 访谈（[阶段 3 访谈记录](../grilling/2026-12-08-stage3-grilling.md)，Q1–Q13）、两轮 G3 技术调研（[持久化与 Android 生命周期调研](../research/persistence_and_android_lifecycle_survey.md)、[二次可行性调研](../research/stage3_feasibility_review.md)）、[GLOSSARY](../../GLOSSARY.md#持久化) 与 [ADR-0004](../ADRs/0004-persistence-partition-and-atomic-save.md) 随 [PR #67](https://github.com/Endercloud001/PixelGameDemo/pull/67) 合入；Issues `#62–#66`（[PR #68–#72](https://github.com/Endercloud001/PixelGameDemo/pulls?q=is%3Apr+is%3Aclosed)）已全部合入 `main@59149b2` 并关闭，完成 Windows 双进程冷启、MuMu 12（Android 15）与 GitHub Actions API 34 模拟器两次 `force-stop` 强杀冷启恢复及包体门禁验收。阶段 3 复盘见 [复盘报告](../retro/retro_%2362-%2366_stage3_persistence.md)，规格、工单与映射已整体迁入 [`../archived/stage-3/`](../archived/stage-3/) 冻结。
 > - **阶段 3.5（跨阶段专项：逻辑分辨率与汉字清晰度）**：经一手调研（[分辨率与清晰度调研](../research/ui_resolution_and_clarity_survey.md)）、双端四方案并排原型（`origin/prototype/ui-clarity@0615e82`，不合入 `main`）与用户拍板（[阶段 3.5 访谈纪要](../grilling/2026-12-09-phase3.5-resolution-grilling.md)、[ADR-0005](../ADRs/0005-logical-resolution-and-ui-font.md)），主线已升级至 `640×360` 逻辑视口（桌面默认 `1280×720`、`FollowCamera.zoom = Vector2(2, 2)`）并统一替换为单字库 `ChillBitmap 16px`（SIL OFL 1.1），全量 UI/触控/飘字/24 节点取证链同步迁移并通过双端门禁与托管 CI（[PR #74](https://github.com/Endercloud001/PixelGameDemo/pull/74)）。
-> - **阶段 4（武器与构筑广度）G1–G5 收口**：独立子代理完成第 1–3 轮 `/grill-with-docs`（[阶段 4 访谈记录](../grilling/2026-12-09-stage4-grilling.md)，Q1–Q16；确认跳过 G2 原型），GPT 6.2-Sol 完成 G3 实现与开源许可调研（[阶段 4 实现调研](../research/stage4_weapons_and_build_implementation_survey.md)），已落盘 [GLOSSARY](../../GLOSSARY.md)、[ADR-0006](../ADRs/0006-four-weapons-and-build-carryover.md)、[ADR-0003](../ADRs/0003-json-data-and-validation.md) 校验补充、正式规格（[stage-4-weapons-and-build.spec.md](../specs_and_tickets/stage-4-weapons-and-build.spec.md)）与工单映射（[stage-4-weapons-and-build.tickets.md](../specs_and_tickets/stage-4-weapons-and-build.tickets.md)，Issues `#75–#81`，`FAIL=0`），随文档 PR 合入 `main` 后启动 G6 实施。
+> - **阶段 4（武器与构筑广度）结项**：G1–G5 随 [PR #82](https://github.com/Endercloud001/PixelGameDemo/pull/82) 合入。四武器、构筑对位与单屏换武器随 PR #83–#87 交付，平衡筛查工具和双端门禁分别由 [PR #89](https://github.com/Endercloud001/PixelGameDemo/pull/89) 与 [PR #90](https://github.com/Endercloud001/PixelGameDemo/pull/90) 合入。Issues #75–#81 均已关闭。规格与工单见[阶段 4 归档](../archived/stage-4/)，过程与证据见 [G8 复盘](../retro/retro_%2375-%2381_stage4_weapons_and_build.md)。
 
 ### 3.2 每个阶段都要过的闸门
 
@@ -89,16 +89,16 @@
 | `blast-radius`                                       | 改 `RunState`、契约数据等被广泛依赖的接口前，先查会波及哪里             |
 
 
-## 4. 当前已证实基线（截至阶段 3.5 收口）
+## 4. 历史基线（截至阶段 3.5 收口）
 
-> 阶段 1 实施前（2026-12-07）的原始起点快照与阶段 1–3 过程证据已归档于 [`../archived/vs1-vs2/`](../archived/vs1-vs2/)、[`../archived/stage-1/`](../archived/stage-1/)、[`../archived/stage-2/`](../archived/stage-2/) 与 [`../archived/stage-3/`](../archived/stage-3/)。下表汇总当前进入**阶段 4**前的主线事实：
+> 阶段 1 实施前（2026-12-07）的原始起点快照与阶段 1–3 过程证据已归档于 [`../archived/vs1-vs2/`](../archived/vs1-vs2/)、[`../archived/stage-1/`](../archived/stage-1/)、[`../archived/stage-2/`](../archived/stage-2/) 与 [`../archived/stage-3/`](../archived/stage-3/)。下表汇总进入**阶段 4**前的主线事实：
 
 | 事实 | 证据 |
 |---|---|
 | 三层 24 节点主流程、首层真实商店/休息处/事件/精英/Boss 与 3 栏位原子持久化（含局外货币 `M` 幂等入账与 Android `force-stop` 续跑恢复）均已合入 `main` 并归档 | [ADR-0003](../ADRs/0003-json-data-and-validation.md)、[ADR-0004](../ADRs/0004-persistence-partition-and-atomic-save.md)、[`../archived/stage-1/`](../archived/stage-1/)–[`stage-3/`](../archived/stage-3/) |
 | 逻辑视口已升级至 `640×360`（桌面默认 `1280×720`、`viewport + integer`、`FollowCamera.zoom = Vector2(2, 2)` 维持 `320×180` 世界空间与 `48×48` 角色格网），全量 UI/触控/飘字统一采用单字库 `ChillBitmap 16px`（SIL OFL 1.1） | [ADR-0005](../ADRs/0005-logical-resolution-and-ui-font.md)、[PR #74](https://github.com/Endercloud001/PixelGameDemo/pull/74) |
 | 自动化门禁与 CI 全链自动断言就绪：无头测试（`scripts/run_tests.ps1`）、Windows 导出与玩法烟测（`≤ 90 MB`）、Android 双 ABI debug APK 体积门禁（`≤ 55 MB`，替换单字库后净省包体并扩大余量）与托管模拟器 24 节点触屏烟测（`.github/workflows/android-candidate.yml`） | [ADR-0002](../ADRs/0002-package-size-metrics.md)、[README](../../README.md#ci-github-actions) |
-| 玩法范围边界：当前主线仅含长剑与首层实装内容、占位色块、无音频、无科技树界面；并行原型 `origin/prototype/d5-bow@17c5c6b`（弓，已拍板定案）与 `origin/prototype/ui-clarity@0615e82`（分辨率/字体对比，已定案）作为只读分支留存，不合入 `main` | §7 D5、[ADR-0005](../ADRs/0005-logical-resolution-and-ui-font.md) |
+| 玩法范围边界：阶段 3.5 收口时主线仅含长剑与首层实装内容、占位色块、无音频、无科技树界面；并行原型 `origin/prototype/d5-bow@17c5c6b`（弓，已拍板定案）与 `origin/prototype/ui-clarity@0615e82`（分辨率/字体对比，已定案）作为只读分支留存，不合入 `main` | §7 D5、[ADR-0005](../ADRs/0005-logical-resolution-and-ui-font.md) |
 
 文档口径说明：ADR-0002 的 MB 按 `10⁶` 字节计（MiB 为 `2²⁰` 口径）；本文与 [README](../../README.md) 均不缓存实时用例数与精确字节数，以最新导出/校验脚本与 CI 输出为准。
 
@@ -147,9 +147,11 @@
 
 「可再开」同时依赖阶段 3 与阶段 6。每个阶段的 G4–G8 相同，见 §3.2，不在表里重复。
 
-### 6.3 已完成阶段归档索引（阶段 1–3 与阶段 3.5）
+### 6.3 已完成阶段归档索引（阶段 1–4 与阶段 3.5）
 
 阶段 1（三层薄贯通占位，含原占位原则）、阶段 2（首层真实商店/休息处/事件/精英/Boss 回填）、阶段 3（3 栏位局内/局外持久化与强杀恢复）的正式规格、工单与验收映射均已迁入 [`../archived/stage-1/`](../archived/stage-1/)、[`../archived/stage-2/`](../archived/stage-2/)、[`../archived/stage-3/`](../archived/stage-3/) 冻结；阶段 3.5（`640×360` 逻辑视口与 `ChillBitmap 16px` 单字库升级）决策与实测记录见 [ADR-0005](../ADRs/0005-logical-resolution-and-ui-font.md) 与 [阶段 3.5 决策计划](phase3.5-resolution-decision-plan.md)。
+
+阶段 4 的[规格](../archived/stage-4/stage-4-weapons-and-build.spec.md)、[工单](../archived/stage-4/stage-4-weapons-and-build.tickets.md)和[依赖映射](../archived/stage-4/stage-4-weapons-and-build.tickets.json)保存立项时约定。数值校准延期和 Boss 时长作为参考的决定见 [G8 复盘](../retro/retro_%2375-%2381_stage4_weapons_and_build.md)。
 
 ### 6.4 持续轨道
 
@@ -257,16 +259,16 @@
 4. 验收可观察：headless 测试、导出烟测、真机采样，口径明确。
 5. 能拆成数张单上下文装得下的 tracer bullet。
 
-> 阶段 1–3 均已按上述五条标准完成 G4–G8 并归档；阶段 1 历史复核表见[阶段 1 访谈记录](../grilling/2026-12-07-stage1-grilling.md)与 [`../archived/stage-1/`](../archived/stage-1/)。阶段 4 及后续阶段进入 `/to-spec` 前重新按这五条标准判定。
+> 阶段 1–3 均已按上述五条标准完成 G4–G8 并归档；阶段 1 历史复核表见[阶段 1 访谈记录](../grilling/2026-12-07-stage1-grilling.md)与 [`../archived/stage-1/`](../archived/stage-1/)。后续阶段进入 `/to-spec` 前重新按这五条标准判定。
 
 ## 12. 下一步
 
 > 状态更新（2026-12-09，阶段 3.5 收口 / [PR #74](https://github.com/Endercloud001/PixelGameDemo/pull/74)）：阶段 1（`#33–#38`）、阶段 2（`#43–#49`）、阶段 3（`#62–#66`）均已归档冻结；跨阶段专项阶段 3.5（`640×360` 逻辑视口 + `ChillBitmap 16px` 单字库，[ADR-0005](../ADRs/0005-logical-resolution-and-ui-font.md)）已完成双端门禁与托管 CI 验证。
 
-### 当前可推进事项（进入阶段 4：武器与构筑广度）
+### 当前可推进事项
 
-1. **推进阶段 4 G6 实施（当前主线）**：合入阶段 4 G1–G5 文档与规格 PR 至 `main` 后，从最新 `main` 切出独立 worktree 并行启动 Issues `#75`（T1）与 `#76`（T2），沿 `T1/T2 → T3 → T4 ∥ T5 → T6 → T7` 依次推进 TDD 实施、双轴评审、无头平衡模拟与双端验收。
-2. **用户侧并行试玩与原型（不阻塞阶段 4）**：
+1. **进入阶段 5 内容广度的 G1 访谈**：确定第 2、3 层的敌人家族和 Boss 机制、场景变体、事件与小游戏，以及契约池扩充的优先级。待契约池能够代表四武器构筑，再按 [#88](https://github.com/Endercloud001/PixelGameDemo/issues/88) 复查换武器强度和往返套利。
+2. **用户侧并行试玩与原型**：
    - 在 `640×360` 新主线上实机试玩，核对汉字清晰度与 30–40 分钟整局节奏（必要时按 §10 校准）；
    - `origin/prototype/d5-bow@17c5c6b` 的 Android 真机手感复验（供阶段 4A 实现参考）；
    - 按 §7 D4 在合适窗口启动角色程序化美术抛弃式原型（`prototype/<name>`，可与玩法并行）。

@@ -10,7 +10,7 @@
 > - `T5` → [#79](https://github.com/Endercloud001/PixelGameDemo/issues/79)（`blockedBy`: #76）
 > - `T6` → [#80](https://github.com/Endercloud001/PixelGameDemo/issues/80)（`blockedBy`: #78, #79）
 > - `T7` → [#81](https://github.com/Endercloud001/PixelGameDemo/issues/81)（`blockedBy`: #80）
-> **参考调研**：[阶段 4 武器与构筑实现调研](../research/stage4_weapons_and_build_implementation_survey.md)（含 Godot 4.3 一手资料与 10 个 GitHub 仓库固定提交/许可筛查）。
+> **参考调研**：[阶段 4 武器与构筑实现调研](../../research/stage4_weapons_and_build_implementation_survey.md)（含 Godot 4.3 一手资料与 10 个 GitHub 仓库固定提交/许可筛查）。
 > **许可红线（所有工单通用）**：仅允许借鉴下文列出的 **MIT** 仓库代码模式（若复用具体代码须保留版权与许可声明，美术资源一律不引入）；**严禁引入或移植** GPL v3（`micahkepe/43-monkeys`）或无许可声明仓库（`UluruMao/godot_2D_shooting_auto`、`EnriqueSampson/tower-defense-roguelike`）的任何代码。
 
 ---
@@ -143,7 +143,7 @@ L4    T7（4C 验收：双端导出烟测、24 节点适配、重负载房间性
   - `scripts/ui/save_slot_view.gd`、`scripts/ui/weapon_reselect_view.gd`、`scripts/ui/contract_view.gd`、`scripts/ui/shop_view.gd`
   - `scripts/run/run_state.gd`、`scripts/run/run_controller.gd`、`scripts/run/shop_inventory.gd`
 - **GitHub 与调研参考**：
-  - 本项目调研 [weapon_swap_build_carryover.md](../research/weapon_swap_build_carryover.md) §4.1–§4.3 与 [stage4_weapons_and_build_implementation_survey.md](../research/stage4_weapons_and_build_implementation_survey.md) §3（单屏事务、确定性候选种子与防套利边界）。
+  - 本项目调研 [weapon_swap_build_carryover.md](../../research/weapon_swap_build_carryover.md) §4.1–§4.3 与 [stage4_weapons_and_build_implementation_survey.md](../../research/stage4_weapons_and_build_implementation_survey.md) §3（单屏事务、确定性候选种子与防套利边界）。
 - **验证标准**：`scripts/run_tests.ps1` 全绿（新增接缝 3 端到端测试覆盖开局选四武器、同槽替换与弓冲突二次确认、休息强化/商店净化继承、单屏换武器零头作废、以及完整防套利轨迹「旧长剑 `v1` 档 → 第 1 层换弓 → 退出重启续跑核验同候选且不重复领点 → 第 2 层换回」+ 字库零缺字）。
 
 ---

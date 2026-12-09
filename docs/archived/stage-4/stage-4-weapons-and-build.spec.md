@@ -1,7 +1,7 @@
 # 阶段 4：武器与构筑广度（Stage 4 Weapons & Build Breadth）
 
 > **状态**：G4/G5 已获用户确认并发布 Issues `#75–#81`（2026-12-09，基线 `main@1af1bb1`，`sync_issue_deps.py --apply` 校验 `FAIL=0`），随文档 PR 合入 `main` 后启动 G6 实施。
-> **来源**：[开发路线图](../plans/game_development_roadmap.md)（§3.2、§5、§6.2 阶段 4、§7 D5、§11）、[基础构想](../plans/basic_idea.md)（§6–§8）、[阶段 4 G1 访谈记录](../grilling/2026-12-09-stage4-grilling.md)（Q1–Q16）、[阶段 4 实现调研](../research/stage4_weapons_and_build_implementation_survey.md)、[术语表](../../GLOSSARY.md)、[ADR-0002](../ADRs/0002-package-size-metrics.md)、[ADR-0003](../ADRs/0003-json-data-and-validation.md)、[ADR-0004](../ADRs/0004-persistence-partition-and-atomic-save.md)、[ADR-0005](../ADRs/0005-logical-resolution-and-ui-font.md)、[ADR-0006](../ADRs/0006-four-weapons-and-build-carryover.md)、只读原型 `origin/prototype/d5-bow@17c5c6b:docs/prototypes/d5_bow_findings.md`。
+> **来源**：[开发路线图](../../plans/game_development_roadmap.md)（§3.2、§5、§6.2 阶段 4、§7 D5、§11）、[基础构想](../../plans/basic_idea.md)（§6–§8）、[阶段 4 G1 访谈记录](../../grilling/2026-12-09-stage4-grilling.md)（Q1–Q16）、[阶段 4 实现调研](../../research/stage4_weapons_and_build_implementation_survey.md)、[术语表](../../../GLOSSARY.md)、[ADR-0002](../../ADRs/0002-package-size-metrics.md)、[ADR-0003](../../ADRs/0003-json-data-and-validation.md)、[ADR-0004](../../ADRs/0004-persistence-partition-and-atomic-save.md)、[ADR-0005](../../ADRs/0005-logical-resolution-and-ui-font.md)、[ADR-0006](../../ADRs/0006-four-weapons-and-build-carryover.md)、只读原型 `origin/prototype/d5-bow@17c5c6b:docs/prototypes/d5_bow_findings.md`。
 > **范围一句话**：在 `640×360` + `ChillBitmap 16px` 主线上实装四把首发全开主武器（长剑、双刃、弓、法杖）与统一两键自动瞄准战斗底座、四武器基础对位与特色机制契约池（含同槽互斥替换、屏障、锁链、射线、清弹与灼烧地段）、开局选武器与 Boss 后单屏换武器/折算点数事务（含局内存档 `v1 → v2` 迁移），以及无头纯 GDScript 蒙特卡洛平衡模拟与双端门禁验收。
 
 ---
@@ -10,10 +10,10 @@
 
 阶段 1–3 与阶段 3.5 已打通三层 24 节点主流程、首层真实节点内容、3 栏位原子持久化以及 `640×360` 高清点阵界面，但战斗与构筑广度仍停留在单武器原型阶段：
 
-1. **战斗体系仅支持长剑。** [player.gd](../../scripts/actors/player.gd) 与 [longsword_slash.gd](../../scripts/combat/longsword_slash.gd) 强耦合长剑单段挥砍，缺少双刃、弓与法杖的动作解释层，也未接入 D5 拍板的两键自动瞄准、蓄力冻锁、完美窗口与过载机制。
-2. **远程弹道与多机制战斗基础设施缺失。** 现有房间仅含敌方弹道（[enemy_projectile.gd](../../scripts/combat/enemy_projectile.gd)），缺少玩家 8 槽 `REJECT` 弹道池、单向平台穿透与实墙碰撞/反弹、实墙视野遮挡过滤、溢出浓缩、屏障承伤、状态聚合（减速取高/石化/敌人异常抗性）以及射线/锁链/清弹扇区/灼烧地段等轻量绘制与结算通路。
-3. **契约目录与构筑规则未覆盖多武器。** [vertical_slice_2.json](../../data/contracts/vertical_slice_2.json) 仅含 `general` 与 `sword` 两类基础数值印记，尚无四武器基础对位映射、单一稀有度机制契约（含 `enhanced` 强化档位）、同槽互斥替换（`exclusive_group`）及弓构筑冲突二次确认。
-4. **开局与 Boss 后换武器流程尚未实装。** [save_slot_view.gd](../../scripts/ui/save_slot_view.gd) 建档时默认固定长剑，[run_state.gd](../../scripts/run/run_state.gd) 与 `run_slot_*.json`（`v1`）未记录 `weapon_id`；第 1/2 层 Boss 后的 [weapon_reselect_view.gd](../../scripts/ui/weapon_reselect_view.gd) 仍是占位界面，缺少对位自动转换、盈余印记折算点数单屏选购与防套利事务。
+1. **战斗体系仅支持长剑。** [player.gd](../../../scripts/actors/player.gd) 与 [longsword_slash.gd](../../../scripts/combat/longsword_slash.gd) 强耦合长剑单段挥砍，缺少双刃、弓与法杖的动作解释层，也未接入 D5 拍板的两键自动瞄准、蓄力冻锁、完美窗口与过载机制。
+2. **远程弹道与多机制战斗基础设施缺失。** 现有房间仅含敌方弹道（[enemy_projectile.gd](../../../scripts/combat/enemy_projectile.gd)），缺少玩家 8 槽 `REJECT` 弹道池、单向平台穿透与实墙碰撞/反弹、实墙视野遮挡过滤、溢出浓缩、屏障承伤、状态聚合（减速取高/石化/敌人异常抗性）以及射线/锁链/清弹扇区/灼烧地段等轻量绘制与结算通路。
+3. **契约目录与构筑规则未覆盖多武器。** [vertical_slice_2.json](../../../data/contracts/vertical_slice_2.json) 仅含 `general` 与 `sword` 两类基础数值印记，尚无四武器基础对位映射、单一稀有度机制契约（含 `enhanced` 强化档位）、同槽互斥替换（`exclusive_group`）及弓构筑冲突二次确认。
+4. **开局与 Boss 后换武器流程尚未实装。** [save_slot_view.gd](../../../scripts/ui/save_slot_view.gd) 建档时默认固定长剑，[run_state.gd](../../../scripts/run/run_state.gd) 与 `run_slot_*.json`（`v1`）未记录 `weapon_id`；第 1/2 层 Boss 后的 [weapon_reselect_view.gd](../../../scripts/ui/weapon_reselect_view.gd) 仍是占位界面，缺少对位自动转换、盈余印记折算点数单屏选购与防套利事务。
 5. **缺少跨武器与换武器平衡自动化验证。** 路线图要求「换与不换强度比 `±10%`」「各武器击杀 Boss 时长落入同一区间」「反复换武器不套利」，目前尚无同源读取 `res://data/` 的无头蒙特卡洛模拟器。
 
 ---

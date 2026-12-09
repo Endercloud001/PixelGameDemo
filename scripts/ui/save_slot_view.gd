@@ -63,6 +63,7 @@ func _ready() -> void:
 		button.toggle_mode = true
 		button.button_group = _weapon_group
 		_weapons.add_child(button)
+		_accept_touch(button, func() -> void: button.button_pressed = true)
 	_confirm = _button(_dialog, "ConfirmButton", Rect2(126, 254, 180, 48), "确认", _confirm_dialog)
 	_cancel = _button(_dialog, "CancelButton", Rect2(334, 254, 180, 48),
 		"取消", _close_dialog, SECONDARY_FILL)

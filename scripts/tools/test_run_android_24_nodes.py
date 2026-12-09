@@ -27,6 +27,32 @@ GREEN = subject.RESTART_FILL_RGB
 WHITE = (235, 235, 235)
 
 
+class WeaponCheckpointTests(unittest.TestCase):
+    def test_invalid_checkpoint_is_reported_as_route_failure(self):
+        for invalid in ("truncated", "{}"):
+            adb = Mock()
+            adb.shell.side_effect = ["run_slot_0.json", invalid]
+            with self.assertRaisesRegex(RuntimeError, "Invalid saved checkpoint run_slot_0.json"):
+                subject.read_run_checkpoints(adb, "game")
+
+    def test_meminfo_must_start_and_end_inside_window(self):
+        samples = [{"start_epoch": start, "end_epoch": end, "kib": 200}
+                   for start, end in [(10, 12), (11, 12), (11, 13), (12, 14), (13, 14)]]
+        self.assertEqual(subject.window_pss_samples(samples, 11, 13), samples[1:3])
+        self.assertEqual(subject.window_pss_samples(samples, None, 13), [])
+
+    def test_persisted_swap_requires_expected_weapon_and_map_phase(self):
+        payload = {"resume_phase": "map", "run_state": {"weapon_id": "staff"}}
+        save = {"revision": 10, "payload": payload}
+        self.assertEqual(subject.assert_weapon_checkpoint(save, "staff"),
+                         {"weapon_id": "staff", "revision": 10})
+        with self.assertRaises(RuntimeError):
+            subject.assert_weapon_checkpoint(save, "bow")
+        payload["resume_phase"] = "weapon_reselect"
+        with self.assertRaises(RuntimeError):
+            subject.assert_weapon_checkpoint(save, "staff")
+
+
 def make_raw(
     screen_w: int,
     screen_h: int,
@@ -72,7 +98,7 @@ class SaveMenuEntryTests(unittest.TestCase):
                 patch.object(subject, "tap_viewport") as tap, patch.object(subject.time, "sleep"):
             subject.start_run_from_title(adb, mapping)
         self.assertEqual([call.args[2:] for call in tap.call_args_list],
-                         [(320.0, 179.0), (488.0, 170.0), (216.0, 278.0)])
+                         [(320.0, 179.0), (488.0, 170.0), (137, 195), (216.0, 278.0)])
 
     def test_resume_requires_narrow_green_button_next_to_abandon(self):
         mapping = subject.compute_viewport_mapping(1280, 720)

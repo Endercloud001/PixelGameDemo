@@ -382,6 +382,9 @@ if ($runSmokeText -match '(?m)^SMOKE_RUN FAIL' -or $runSmoke.StdErr -match 'SCRI
 if ($runSmokeText -notmatch '(?m)^SMOKE_RUN runtime exported=true' -or
     $runSmokeText -notmatch '(?m)^SMOKE_RUN title=pass slots=3\s*$' -or
     $runSmokeText -notmatch '(?m)^SMOKE_RUN invalid_seed=pass\s*$' -or
+    $runSmokeText -notmatch '(?m)^SMOKE_RUN start_weapons=4 weapon=dual_blades\s*$' -or
+    $runSmokeText -notmatch '(?m)^SMOKE_RUN boss_swap floor=1 weapon=bow map=pass\s*$' -or
+    $runSmokeText -notmatch '(?m)^SMOKE_RUN boss_swap floor=2 weapon=staff map=pass\s*$' -or
     $runSmokeText -notmatch '(?m)^SMOKE_RUN route_nodes=24\b' -or
     $runSmokeText -notmatch '(?m)^SMOKE_RUN restart currency=99 health=30\s*$' -or
     $runSmokeText -notmatch '(?m)^SMOKE_RUN PASS\s*$') {

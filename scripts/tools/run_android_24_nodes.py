@@ -109,6 +109,8 @@ SEED_CONFIRM_FILL = (128.0, 256.0, 304.0, 300.0)
 WEAPON_IDS = ("longsword", "dual_blades", "bow", "staff")
 START_WEAPON = "dual_blades"
 BOSS_SWAP_WEAPONS = ("bow", "staff")
+# The player stops inside the two blades' 31 px base reach plus the target's hurtbox.
+WEAPON_ATTACK_RANGES = {"dual_blades": 34, "bow": 84, "staff": 84}
 FORCE_STOP_STEPS = ("non_combat_checkpoint", "battle_rollback")
 FORCE_STOP_ROUTE_INDEX = 1
 
@@ -1189,13 +1191,16 @@ def read_battle_log(process: subprocess.Popen, messages: queue.Queue, evidence: 
 
 def fight(
     adb: AdbClient, mapping: ViewportMapping, timeout: float,
-    keyboard: BattleInput | None, messages: queue.Queue, floor: int, node: int,
+    keyboard: BattleInput | None, messages: queue.Queue, floor: int, node: int, weapon_id: str,
 ) -> int:
     """用 debug APK 的只读战场坐标预测弹道，经 Android 输入设备操作。"""
     deadline = time.monotonic() + timeout
     facing = 1
     attacks = 0
     attack_at = jump_at = 0.0
+    attack_range = WEAPON_ATTACK_RANGES[weapon_id]
+    charge_bow = keyboard is not None and weapon_id == "bow"
+    attack_interval, hold_time = (0.92, 0.76) if charge_bow else (0.31, 0.10)
     try:
         while time.monotonic() < deadline:
             try:
@@ -1218,13 +1223,13 @@ def fight(
                 target, velocity, charging = min(state["foes"], key=lambda foe: abs(foe[0] - player_x))
                 distance = target - player_x
                 toward = 1 if distance > 0 else -1
-                attack_range = 48
-                if charging and velocity * toward < 0:
-                    attack_range += 18
-                if abs(distance) > attack_range or facing != toward:
+                closing_range = attack_range
+                if weapon_id != "dual_blades" and charging and velocity * toward < 0:
+                    closing_range += 18
+                if abs(distance) > closing_range or facing != toward:
                     direction = toward
                     facing = direction
-                elif now - attack_at >= 0.31:
+                elif now - attack_at >= attack_interval:
                     attack_at = now
                     attacks += 1
             if state["grounded"] and now - jump_at > 0.45:
@@ -1234,7 +1239,7 @@ def fight(
                         jump_at = now
                         break
             if keyboard:
-                keyboard.update(direction, now - jump_at < 0.18, now - attack_at < 0.10)
+                keyboard.update(direction, now - jump_at < 0.18, now - attack_at < hold_time)
             else:
                 if now == jump_at:
                     tap_viewport(adb, mapping, 488, 294)
@@ -1377,6 +1382,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         [run_slot] = [slot for slot, save in current.items()
                       if save["payload"]["run_id"] != previous.get(slot, {}).get("payload", {}).get("run_id")]
         log(f"Starting weapon checkpoint: {assert_weapon_checkpoint(current[run_slot], START_WEAPON)}")
+        weapon_id = START_WEAPON
         run_start_t = time.monotonic()
         event_index = 0
         for index, entry in enumerate(ROUTE):
@@ -1406,7 +1412,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 try:
                     attempts = fight(
                         adb, mapping, 70 if node_type == "boss" else 45,
-                        battle_input, messages, floor_index, node_index,
+                        battle_input, messages, floor_index, node_index, weapon_id,
                     )
                 except RuntimeError:
                     capture_png(adb, out_dir / f"stuck_{floor_index}_{node_index}.png")

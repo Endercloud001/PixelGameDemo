@@ -36,7 +36,7 @@ offset_top = 7.0
 mouse_filter = 2
 theme_override_colors/font_color = Color(0.97, 0.92, 0.86, 1)
 theme_override_font_sizes/font_size = 21
-text = "猫娘 · 参考图还原"
+text = "猫娘 · 动作原型"
 
 [node name="CanvasSize" type="Label" parent="."]
 offset_left = 224.0
@@ -45,6 +45,14 @@ mouse_filter = 2
 theme_override_colors/font_color = Color(0.80, 0.72, 0.67, 1)
 theme_override_font_sizes/font_size = 13
 text = "96×96"
+
+[node name="PauseHint" type="Label" parent="."]
+offset_left = 404.0
+offset_top = 15.0
+mouse_filter = 2
+theme_override_colors/font_color = Color(0.80, 0.72, 0.67, 1)
+theme_override_font_sizes/font_size = 13
+text = "空格暂停"
 
 [node name="LargeFrame" type="Panel" parent="."]
 offset_left = 24.0
@@ -78,7 +86,7 @@ centered = false
 
 [node name="NativeView" type="Sprite2D" parent="."]
 texture_filter = 1
-position = Vector2(457, 248)
+position = Vector2(457, 224)
 scale = Vector2(1, 1)
 texture = ExtResource("2")
 centered = false
@@ -93,7 +101,7 @@ text = "2×"
 
 [node name="NativeLabel" type="Label" parent="."]
 offset_left = 359.0
-offset_top = 275.0
+offset_top = 252.0
 mouse_filter = 2
 theme_override_colors/font_color = Color(0.80, 0.72, 0.67, 1)
 theme_override_font_sizes/font_size = 13

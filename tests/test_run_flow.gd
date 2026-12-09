@@ -1179,8 +1179,7 @@ func test_full_three_floor_24_node_run_verifies_hp_currency_boss_reselect_and_va
 			if node_type in [RouteGenerator.TYPE_COMBAT, RouteGenerator.TYPE_ELITE, RouteGenerator.TYPE_BOSS]:
 				assert_bool(_run.select_node(f, n)).is_true()
 				var room := _run.get_current_room()
-				# 第 2、3 层普通/精英战带家族配置，生命按实例配置；首层与
-				# 二/三层 Boss 仍沿用类型默认生命。
+				# 家族敌人按实例配置断言生命；常规原型沿用类型默认生命。
 				var node_variant := str(
 					RouteGenerator.node_at(route, f, n).get("variant", "")
 				)
@@ -1190,6 +1189,13 @@ func test_full_three_floor_24_node_run_verifies_hp_currency_boss_reselect_and_va
 				var expected_profiles := RunController.battle_wave_profiles(
 					state.seed_value, f, n, node_type, node_variant
 				)
+				if f == RouteGenerator.FLOOR_2_INDEX and node_type == RouteGenerator.TYPE_BOSS \
+						and node_variant == RouteGenerator.VARIANT_ROBOT:
+					expected_kinds.assign([Enemy.KIND_CHASER, Enemy.KIND_PLANT])
+					expected_profiles.assign([
+						EnemyWaveCatalog.profile(EnemyWaveCatalog.FAMILY_ROBOT, EnemyWaveCatalog.ROLE_CHASE),
+						EnemyWaveCatalog.profile(EnemyWaveCatalog.FAMILY_ROBOT, EnemyWaveCatalog.ROLE_RANGED),
+					])
 				assert_array(room.get_enemy_kinds()).is_equal(expected_kinds)
 				var enemies := room.get_enemies()
 				for index in enemies.size():

@@ -4,6 +4,7 @@ extends GdUnitTestSuite
 ## 阶段 5 为第 2、3 层追加专属事件后，六次事件抽取的确定性顺序随之更新。
 const SEED := 14
 const RunSceneFixture = preload("res://tests/support/run_scene_fixture.gd")
+const BattleSettlement := preload("res://scripts/demo/battle_settlement.gd")
 const EVENT_IDS := ["pawn_step", "lost_knife", "back_alley", "rust_nest", "empty_drawer", "hollow_crown"]
 
 var _run: RunController
@@ -55,10 +56,14 @@ func _battle(floor_index: int, node_type: String, inspect: bool) -> void:
 		var route_entry := RouteGenerator.node_at(
 			_run.get_route(), floor_index, state.node_index
 		)
-		assert_array(room.get_enemy_kinds()).is_equal(RunController.battle_wave_kinds(
+		var expected_kinds := RunController.battle_wave_kinds(
 			_run.get_run_state().seed_value, floor_index, state.node_index,
 			node_type, str(route_entry.get("variant", "")),
-		))
+		)
+		if floor_index == RouteGenerator.FLOOR_2_INDEX and node_type == RouteGenerator.TYPE_BOSS \
+				and route_entry.get("variant") == RouteGenerator.VARIANT_ROBOT:
+			expected_kinds.assign([Enemy.KIND_CHASER, Enemy.KIND_PLANT])
+		assert_array(room.get_enemy_kinds()).is_equal(expected_kinds)
 	room.parameters.edit("enemy.death_fade_ticks", 2)
 	if inspect and floor_index == 0:
 		if state.node_index == 0:
@@ -120,7 +125,7 @@ func _battle(floor_index: int, node_type: String, inspect: bool) -> void:
 				break
 		assert_bool(_run.choose_contract(chosen)).is_true()
 	elif floor_index < 2:
-		assert_bool(await _wait_for(_run.is_awaiting_weapon_reselect)).is_true()
+		assert_bool(await BattleSettlement.win_node(room, _run, node_type, floor_index)).is_true()
 		assert_int(state.floors_cleared).is_equal(floor_index + 1)
 		assert_bool(_run.continue_weapon_reselect()).is_true()
 	else:

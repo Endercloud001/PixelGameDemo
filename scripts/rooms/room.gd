@@ -439,10 +439,10 @@ func _on_enemy_projectile_requested(
 	var projectile := _projectile_pool.acquire() as EnemyProjectile
 	if projectile == null:
 		return
-	projectile.activate(self, origin, velocity, damage, size)
+	projectile.activate(origin, velocity, damage, size)
 
 
-## 弹道命中或飞出场地后由 EnemyProjectile 调用，立即归还对象池。
+## 由 RoomCombat 在清弹、碰伤或越界后归还对象池。
 func release_enemy_projectile(projectile: EnemyProjectile) -> void:
 	_projectile_pool.release(projectile)
 

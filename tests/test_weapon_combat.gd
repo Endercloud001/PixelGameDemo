@@ -637,6 +637,416 @@ func test_staff_release_before_threshold_and_holding() -> void:
 	await _advance(36)
 	assert_array(kinds).is_equal(["tap", "hold", "hold", "hold"])
 
+func _staff_contracts(ids: Array[String], enhanced := false) -> void:
+	var marks: Array = []
+	for id in ids:
+		marks.append_array(_contract_marks(id, enhanced))
+	_player.apply_run_marks(marks)
+	for level in ["light", "medium", "heavy"]:
+		_room.parameters.edit("stop.%s_ticks" % level, 0)
+
+
+func _staff_targets(kinds: Array, xs: Array) -> Array:
+	_room.set_node_mode(true)
+	_room.configure_wave(kinds, xs)
+	var targets := _room.get_enemies()
+	for enemy: Enemy in targets:
+		enemy.set_physics_process(false)
+		enemy.position.y = 150
+	if not targets.is_empty():
+		_enemy = targets.front()
+	return targets
+
+
+func _staff_damage(enemy: Enemy, damage: int, kind := "primary") -> void:
+	_combat.request_player_volley([{"origin": enemy.get_visual_anchor(),
+		"velocity": Vector2(60, 0), "damage": damage}], kind)
+	await _advance(2)
+
+
+func test_staff_ray_takes_priority_over_accelerando_and_basic_shots() -> void:
+	_equip("staff")
+	_staff_contracts(["staff_sweeping_ray", "staff_accelerando"], true)
+	var damage: Array[int] = []
+	_combat.damage_receipt.connect(func(receipt: Dictionary) -> void: damage.append(receipt.raw_damage))
+	_source.set_frames(_hold(20))
+	await _advance(12)
+	assert_array(damage).is_equal([5])
+	assert_array(_combat.get_player_projectiles()).is_empty()
+
+
+func test_staff_accelerando_heat_cools_linearly_and_locks_out(enhanced: bool, limit: int,
+		test_parameters := [[false, 180], [true, 210]]) -> void:
+	_equip("staff")
+	_staff_contracts(["staff_accelerando"], enhanced)
+	_staff_targets([], [])
+	_player.position = Vector2(595, 150)
+	var ticks: Array[int] = []
+	var counter := [0]
+	_probe.ticked.connect(func() -> void: counter[0] += 1)
+	_combat.player_volley_fired.connect(func(_id: int, kind: String, _count: int) -> void:
+		if kind == "hold":
+			ticks.append(counter[0]))
+	_source.set_frames(_hold(31))
+	await _advance(31)
+	assert_array(ticks).is_equal([11, 22])
+	assert_float(_player.weapon_actions.staff_mechanism_bars().overheat.ratio).is_equal_approx(20.0 / limit, 0.001)
+	_source.set_frames([_release()])
+	await _advance(5)
+	assert_float(_player.weapon_actions.staff_mechanism_bars().overheat.ratio).is_equal_approx(15.0 / limit, 0.001)
+	_source.set_frames(_hold(limit + 75))
+	await _advance(11 + limit - 15)
+	assert_bool(_player.weapon_actions.staff_mechanism_bars().overheat.highlight).is_true()
+	var count := ticks.size()
+	await _advance(60)
+	assert_int(ticks.size()).is_equal(count)
+	await _advance(1)
+	assert_int(ticks.size()).is_equal(count + 1)
+
+
+func test_staff_enhanced_beam_consumes_next_hold_before_ray_and_stops_at_wall() -> void:
+	_equip("staff")
+	_staff_contracts(["staff_accelerando", "staff_sweeping_ray", "staff_super_beam"], true)
+	var targets := _staff_targets([Enemy.KIND_CHASER, Enemy.KIND_CHASER], [225, 290])
+	var behind: Enemy = targets[1]
+	_thin_wall(Vector2(260, 140))
+	await _advance(2)
+	var receipts: Array[Dictionary] = []
+	_combat.damage_receipt.connect(func(hit: Dictionary) -> void: receipts.append(hit))
+	var frames := _hold(60, 12)
+	frames.append(_release())
+	frames.append_array(_hold(24))
+	_source.set_frames(frames)
+	await _advance(60)
+	assert_array(_raw_damage(receipts)).is_equal([5, 5, 5, 5, 5])
+	assert_bool(_player.is_grounded()).is_true()
+	assert_float(_player.weapon_actions.staff_mechanism_bars().charge.ratio).is_equal(1.0)
+	await _advance(25)
+	assert_array(_raw_damage(receipts)).is_equal([5, 5, 5, 5, 5, 26])
+	assert_float(_player.weapon_actions.staff_mechanism_bars().charge.ratio).is_zero()
+	assert_float(_player.weapon_actions.staff_mechanism_bars().overheat.ratio).is_zero()
+	assert_int(behind.get_health()).is_equal(30)
+
+
+func test_staff_electrodynamics_is_equal_damage_and_expands_enhanced_radius() -> void:
+	_equip("staff")
+	_staff_contracts(["staff_electrodynamics", "staff_cold_current"], true)
+	var targets := _staff_targets([Enemy.KIND_CHASER, Enemy.KIND_CHASER, Enemy.KIND_CHASER,
+		Enemy.KIND_CHASER], [225, 305, 348, 381])
+	var damage: Array[Dictionary] = []
+	_combat.damage_receipt.connect(func(hit: Dictionary) -> void: damage.append(hit))
+	_source.set_frames([_release(), ActionState.new()])
+	await _advance(2)
+	assert_array(damage).is_empty()
+	var frames := _hold(1)
+	frames.append(_release())
+	frames.append_array(_hold(1))
+	frames.append(_release())
+	_source.set_frames(frames)
+	await _advance(4)
+	assert_array(_raw_damage(damage)).is_equal([3, 3, 3])
+	assert_float(targets[1].get_slow_ratio()).is_equal(0.5)
+	assert_float(targets[3].get_slow_ratio()).is_zero()
+	assert_int(_player.get_barrier()).is_equal(6)
+	assert_array(_combat.get_player_projectiles()).is_empty()
+
+
+func test_staff_enhanced_distortion_clears_after_motion_before_player_collision() -> void:
+	_equip("staff")
+	_staff_contracts(["staff_time_distortion", "staff_electrodynamics"], true)
+	_staff_targets([], [])
+	var frames := _hold(53)
+	frames.append(_release())
+	_source.set_frames(frames)
+	var hp := _player.get_health()
+	await _advance(12)
+	var center := _player.get_visual_anchor()
+	_room._on_enemy_projectile_requested(center + Vector2(112, 0), Vector2(120, 0), 4, Vector2(4, 4))
+	await _advance(1)
+	var far := _room.get_active_projectiles()[0] as EnemyProjectile
+	assert_float(far.velocity.x).is_equal(60.0)
+	await _advance(14)
+	assert_float(far.velocity.x).is_equal(120.0)
+	await _advance(26)
+	assert_int(_combat.get_hit_count()).is_zero()
+	_room._on_enemy_projectile_requested(center + Vector2(20, 0), Vector2(-1800, 0), 4, Vector2(4, 4))
+	await _advance(1)
+	assert_int(_player.get_health()).is_equal(hp)
+	assert_int(_room.get_active_projectile_count()).is_equal(1)
+
+
+func test_staff_petrification_uses_full_boss_duration_and_enemy_resistance() -> void:
+	_equip("staff")
+	_staff_contracts(["staff_petrification"], true)
+	var targets := _staff_targets([Enemy.KIND_CHIMERA_BOSS, Enemy.KIND_ELITE, Enemy.KIND_CHASER],
+		[280, 260, 310])
+	var boss: Enemy = targets[0]
+	var elite: Enemy = targets[1]
+	elite.status_duration_scale = 0.5
+	await _staff_damage(boss, 24, "hold")
+	_source.set_frames(_hold(12))
+	await _advance(12)
+	assert_bool(boss.is_petrified()).is_true()
+	assert_bool(elite.is_petrified()).is_true()
+	assert_bool(targets[2].is_petrified()).is_false()
+	boss.set_physics_process(true)
+	elite.set_physics_process(true)
+	_player.apply_slow(&"test", 0.5, 10)
+	await _advance(14)
+	assert_float(_player.get_slow_ratio()).is_equal(0.5)
+	await _advance(1)
+	assert_float(_player.get_slow_ratio()).is_zero()
+	await _advance(164)
+	assert_bool(elite.is_petrified()).is_true()
+	await _advance(1)
+	assert_bool(elite.is_petrified()).is_false()
+	await _advance(179)
+	assert_bool(boss.is_petrified()).is_true()
+	await _advance(1)
+	assert_bool(boss.is_petrified()).is_false()
+
+
+func test_staff_enhanced_bloodfire_waits_one_tick_and_overlaps_at_highest_dot() -> void:
+	_equip("staff")
+	_staff_contracts(["staff_bloodfire"], false)
+	var targets := _staff_targets([Enemy.KIND_CHASER, Enemy.KIND_CHASER, Enemy.KIND_CHASER],
+		[310, 320, 346])
+	var victim: Enemy = targets[2]
+	await _staff_damage(targets[0], 30)
+	assert_float(victim.get_slow_ratio()).is_zero()
+	await _advance(1)
+	assert_float(victim.get_slow_ratio()).is_equal(0.5)
+	_staff_contracts(["staff_bloodfire"], true)
+	await _staff_damage(targets[1], 30)
+	_player.add_barrier(9)
+	_player.take_damage(2, Vector2.ZERO)
+	assert_int(_player.get_barrier()).is_equal(6)
+	await _advance(27)
+	assert_int(victim.get_health()).is_equal(27)
+	await _advance(154)
+	assert_float(victim.get_slow_ratio()).is_zero()
+
+
+func test_staff_super_beam_scales_held_speed_and_jump_height() -> void:
+	_equip("staff")
+	_staff_contracts(["staff_super_beam"], false)
+	_staff_targets([], [])
+	var frames := _hold(24, 14)
+	for frame in frames:
+		frame.move_axis = 1.0
+	_source.set_frames(frames)
+	await _advance(14)
+	assert_float(_player.velocity.x).is_less_equal(_player.max_speed * 0.75 + 0.01)
+	await _advance(1)
+	assert_float(_player.velocity.y).is_equal_approx(-_player.jump_speed * sqrt(0.75), 0.1)
+
+
+func test_staff_cold_current_reduces_move_speed_and_ignores_hold_damage() -> void:
+	_equip("staff")
+	_staff_contracts(["staff_cold_current"], false)
+	await _staff_damage(_enemy, 20, "hold")
+	assert_int(_player.get_barrier()).is_zero()
+	_staff_targets([], [])
+	var frames: Array[ActionState] = []
+	for index in 20:
+		var frame := ActionState.new()
+		frame.move_axis = 1.0
+		frames.append(frame)
+	_source.set_frames(frames)
+	await _advance(20)
+	assert_float(_player.velocity.x).is_equal_approx(_player.max_speed * 0.92, 0.1)
+
+
+func test_staff_electrodynamics_filters_solid_walls_and_uses_base_radius() -> void:
+	_equip("staff")
+	_staff_contracts(["staff_electrodynamics"], false)
+	var targets := _staff_targets([Enemy.KIND_CHASER, Enemy.KIND_CHASER, Enemy.KIND_CHASER],
+		[225, 290, 370])
+	var damage: Array[Dictionary] = []
+	_combat.damage_receipt.connect(func(hit: Dictionary) -> void: damage.append(hit))
+	var frames := _hold(1)
+	frames.append(_release())
+	_source.set_frames(frames)
+	await _advance(2)
+	assert_array(_raw_damage(damage)).is_equal([3, 3])
+	assert_int(targets[2].get_health()).is_equal(30)
+
+	damage.clear()
+	_thin_wall(Vector2(260, 140))
+	await _advance(20)
+	_source.set_frames(frames)
+	await _advance(2)
+	assert_array(_raw_damage(damage)).is_equal([3])
+	assert_int(targets[1].get_health()).is_equal(27)
+
+
+func test_staff_sweeping_ray_blocks_landing_buffered_jump_and_scales_pulse() -> void:
+	_equip("staff")
+	_staff_contracts(["staff_sweeping_ray"], false)
+	var damage: Array[int] = []
+	_combat.damage_receipt.connect(func(receipt: Dictionary) -> void: damage.append(receipt.raw_damage))
+	_player.reset_for_room(Vector2(200, 128))
+	_source.set_frames(_hold(20, 14))
+	await _advance(15)
+	assert_bool(_player.is_grounded()).is_true()
+	assert_float(_player.velocity.y).is_zero()
+	assert_array(damage).is_equal([4])
+
+
+func test_staff_purified_accelerando_speeds_up_without_overheat() -> void:
+	_equip("staff")
+	var marks := _contract_marks("staff_accelerando", false)
+	_player.apply_run_marks([marks[0]])
+	_staff_targets([], [])
+	var shots := [0]
+	_combat.player_volley_fired.connect(func(_id: int, kind: String, _count: int) -> void:
+		if kind == "hold":
+			shots[0] += 1)
+	_source.set_frames(_hold(200))
+	await _advance(200)
+	assert_bool(_player.weapon_actions.staff_mechanism_bars().has("overheat")).is_false()
+	assert_int(shots[0]).is_greater(16)
+
+
+func test_staff_ice_lance_preserves_hold_form_and_stacks_slow_by_max() -> void:
+	_equip("staff")
+	_staff_contracts(["staff_ice_lance", "staff_sweeping_ray"], false)
+	_room.parameters.edit("enemy.max_health", 60)
+	_staff_targets([Enemy.KIND_CHASER], [225])
+	await _staff_damage(_enemy, 20, "tap")
+	var kinds: Array[String] = []
+	var damage: Array[int] = []
+	_combat.damage_receipt.connect(func(receipt: Dictionary) -> void:
+		kinds.append(receipt.source_kind)
+		damage.append(receipt.raw_damage))
+	var frames := _hold(1)
+	frames.append(_release())
+	frames.append_array(_hold(14))
+	frames.append(_release())
+	frames.append_array(_hold(1))
+	frames.append(_release())
+	_source.set_frames(frames)
+	await _advance(22)
+	assert_array(kinds).is_equal(["tap", "beam", "tap"])
+	assert_array(damage).is_equal([5, 4, 5])
+	assert_float(_enemy.get_slow_ratio()).is_equal(0.25)
+	_enemy.set_physics_process(true)
+	_enemy.apply_status(&"electrodynamics", &"slow", 0.5, 5)
+	assert_float(_enemy.get_slow_ratio()).is_equal(0.5)
+	await _advance(5)
+	assert_float(_enemy.get_slow_ratio()).is_equal(0.25)
+
+
+func test_staff_ice_lance_tap_path_and_cold_current_use_actual_hp_loss() -> void:
+	_equip("staff")
+	_staff_contracts(["staff_ice_lance", "staff_cold_current"], true)
+	var targets := _staff_targets([Enemy.KIND_CHASER, Enemy.KIND_CHASER], [225, 260])
+	var second: Enemy = targets[1]
+	await _staff_damage(_enemy, 20, "tap")
+	assert_int(_player.get_barrier()).is_equal(10)
+	var frames := _hold(1)
+	frames.append(_release())
+	frames.append_array(_hold(12))
+	frames.append(_release())
+	_source.set_frames(frames)
+	var receipts: Array[Dictionary] = []
+	_combat.damage_receipt.connect(func(hit: Dictionary) -> void: receipts.append(hit))
+	await _advance(33)
+	assert_array(_raw_damage(receipts)).is_equal([6, 6, 3])
+	assert_float(second.get_slow_ratio()).is_equal(0.25)
+	assert_int(_player.get_barrier()).is_equal(16)
+	await _staff_damage(_enemy, 20, "tap")
+	assert_int(_player.get_barrier()).is_equal(17)
+
+
+func test_staff_ice_lance_window_reports_countdown_ratio_and_hud_fill() -> void:
+	_equip("staff")
+	_staff_contracts(["staff_ice_lance"], false)
+	var hud := _room.get_node("HealthHud") as HealthHud
+	var charge_row := hud.get_node("Lives/Mechanisms/charge") as Control
+	var fill := charge_row.get_child(1).get_child(0) as ColorRect
+	await _staff_damage(_enemy, 20, "tap")
+	var frames := _hold(1)
+	frames.append(_release())
+	_source.set_frames(frames)
+	await _advance(2)
+	var bar: Dictionary = _player.weapon_actions.staff_mechanism_bars().charge
+	assert_bool(bar.highlight).is_true()
+	assert_float(bar.ratio).is_greater(0.95)
+	assert_bool(charge_row.visible).is_true()
+	assert_float(fill.size.x).is_greater(0.0)
+	await _advance(30)
+	var later: Dictionary = _player.weapon_actions.staff_mechanism_bars().charge
+	assert_bool(later.highlight).is_true()
+	assert_float(later.ratio).is_greater(0.0)
+	assert_float(later.ratio).is_less(bar.ratio)
+
+
+func test_staff_electrodynamics_rolls_crit_once_for_all_chain_targets() -> void:
+	_equip("staff")
+	var marks := _contract_marks("staff_electrodynamics", false)
+	marks.append_array(_contract_marks("staff_crit_chance_epic", false))
+	_player.apply_run_marks(marks)
+	for level in ["light", "medium", "heavy"]:
+		_room.parameters.edit("stop.%s_ticks" % level, 0)
+	var targets := _staff_targets([Enemy.KIND_CHASER, Enemy.KIND_CHASER, Enemy.KIND_CHASER],
+		[225, 270, 315])
+	var hits: Array[Dictionary] = []
+	_combat.damage_receipt.connect(func(hit: Dictionary) -> void: hits.append(hit))
+	var frames := _hold(1)
+	frames.append(_release())
+	_source.set_frames(frames)
+	await _advance(2)
+	assert_array(_raw_damage(hits)).is_equal([3, 3, 3])
+	assert_bool(hits.all(func(hit: Dictionary) -> bool: return not hit.is_crit)).is_true()
+
+	hits.clear()
+	marks.append({"id": "crit_extra", "effect": "player.crit_chance", "amount": 0.5})
+	_player.apply_run_marks(marks)
+	await _advance(20)
+	_source.set_frames(frames)
+	await _advance(2)
+	assert_array(_raw_damage(hits)).is_equal([5, 5, 5])
+	assert_bool(hits.all(func(hit: Dictionary) -> bool: return hit.is_crit)).is_true()
+	assert_int(targets[2].get_health()).is_equal(22)
+
+
+func test_staff_hailstorm_respects_prelethal_shield_and_last_stand(charges: int, hp: int,
+		test_parameters := [[0, 0], [1, 1]]) -> void:
+	_equip("staff")
+	_staff_contracts(["staff_hailstorm", "staff_cold_current"], true)
+	_player.set_health(1)
+	_player.set_last_stand_charges(charges)
+	await _staff_damage(_enemy, 28)
+	await _staff_damage(_enemy, 30, "tap")
+	assert_int(_player.get_health()).is_equal(hp)
+	assert_int(_player.get_last_stand_charges()).is_zero()
+
+
+func test_staff_hud_displays_both_mechanism_rows_and_independent_barrier() -> void:
+	_equip("staff")
+	_staff_contracts(["staff_accelerando", "staff_super_beam", "staff_hailstorm"], true)
+	_player.add_barrier(5)
+	var hud := _room.get_node("HealthHud") as HealthHud
+	var stack := hud.get_node("Lives/Mechanisms")
+	var overheat := stack.get_node("overheat") as Control
+	var charge := stack.get_node("charge") as Control
+	var barrier := stack.get_node("Barrier") as Label
+	await _staff_damage(_enemy, 10, "hold")
+	assert_bool(overheat.visible).is_true()
+	assert_bool(charge.visible).is_true()
+	assert_bool(barrier.visible).is_true()
+	assert_str(barrier.text).is_equal("屏障 5")
+	assert_int(_enemy.get_health()).is_equal(16)
+	_player.clear_barrier()
+	assert_bool(barrier.visible).is_false()
+	assert_bool(charge.visible).is_true()
+	_player.apply_run_marks([])
+	await _advance(1)
+	assert_bool(overheat.visible).is_false()
+	assert_bool(charge.visible).is_false()
+
+
 func test_same_tick_overflow_and_full_pool_bonus() -> void:
 	var missiles: Array = []
 	for index in 9:

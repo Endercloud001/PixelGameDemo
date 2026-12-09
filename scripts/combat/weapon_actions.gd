@@ -38,6 +38,14 @@ var _bow_light_cooldown := 0
 var _staff_started := false
 var _staff_elapsed := 0
 var _staff_next_shot := 0
+var _staff_hold_kind := ""
+var _staff_heat := 0
+var _staff_lockout := 0
+var _staff_interval := 0
+var _staff_tap_cooldown := 0
+var _staff_charge_hp := 0
+var _snowball_ticks := 0
+var _distortion_ticks := 0
 
 var weapon_id := LONGSWORD
 var melee_attack_id := 0
@@ -79,11 +87,70 @@ func reset() -> void:
 	_combo_actual_hp_loss = 0
 	_next_combo_haste = 0.0
 	_bow_light_cooldown = 0
+	reset_staff_resources()
 	cancel_input()
 
 
 func configure_mechanics(marks: Array) -> void:
+	var previous := _mechanics
 	_mechanics = RunBuild.mechanic_parameters(marks, weapon_id)
+	for id in ["super_beam", "petrification", "ice_lance", "time_distortion"]:
+		if previous.has(id) != _mechanics.has(id):
+			_staff_charge_hp = 0
+			_snowball_ticks = 0
+			_distortion_ticks = 0
+			_cancel_ranged()
+	if previous.has("-accelerando") and not _mechanics.has("-accelerando"):
+		_staff_heat = 0
+		_staff_lockout = 0
+
+
+func reset_staff_resources() -> void:
+	_staff_heat = 0
+	_staff_lockout = 0
+	_staff_tap_cooldown = 0
+	_staff_charge_hp = 0
+	_snowball_ticks = 0
+	_distortion_ticks = 0
+
+
+func staff_mechanism_bars() -> Dictionary:
+	var bars := {}
+	var overheat := _staff_overheat_params()
+	if not overheat.is_empty():
+		bars["overheat"] = {"ratio": float(_staff_heat) / float(overheat.heat_limit_ticks),
+			"highlight": _staff_lockout > 0}
+	for id in ["super_beam", "petrification", "ice_lance"]:
+		var charge := mechanic(id)
+		if not charge.is_empty():
+			var ratio := float(_staff_charge_hp) / float(charge.charge_hp)
+			if id == "ice_lance" and _snowball_ticks > 0:
+				ratio = clampf(float(_snowball_ticks) / float(maxi(1, int(charge.window_ticks))), 0.0, 1.0)
+			bars["charge"] = {"ratio": ratio, "highlight": ratio >= 1.0 or _snowball_ticks > 0}
+	var distortion := mechanic("time_distortion")
+	if not distortion.is_empty():
+		bars["charge"] = {"ratio": _distortion_progress(), "highlight": _distortion_perfect()}
+	return bars
+
+
+func record_staff_damage(intent: String, actual_hp_loss: int) -> void:
+	if intent == "tap":
+		var ice := mechanic("ice_lance")
+		if not ice.is_empty() and _snowball_ticks == 0:
+			_staff_charge_hp = mini(int(ice.charge_hp), _staff_charge_hp + actual_hp_loss)
+	elif intent == "hold":
+		for id in ["super_beam", "petrification"]:
+			var charge := mechanic(id)
+			if not charge.is_empty():
+				_staff_charge_hp = mini(int(charge.charge_hp), _staff_charge_hp + actual_hp_loss)
+
+
+func _staff_overheat_params() -> Dictionary:
+	var overheat := mechanic("-accelerando")
+	if overheat.is_empty():
+		return {}
+	var positive := mechanic("accelerando")
+	return positive if not positive.is_empty() else overheat
 
 
 func mechanic(id: String) -> Dictionary:
@@ -99,12 +166,22 @@ func allows_bow_charge() -> bool:
 
 
 func move_scale(held: bool, pressed: bool) -> float:
+	if weapon_id == STAFF:
+		var scale := penalty("cold_current", "move_scale", 1.0)
+		if staff_holding(held):
+			scale *= penalty("super_beam", "held_move_scale", 1.0)
+		return scale
 	if weapon_id != BOW:
 		return 1.0
 	var scale := penalty("bloom_shot", "move_scale", 1.0)
 	if held and allows_bow_charge() and (bow_phase == BowPhase.CHARGING or pressed):
 		scale *= penalty("heavy_shot", "held_move_scale", 1.0)
 	return scale
+
+
+## 角色移动早于房间武器结算，需要包含本 tick 跨过长按门槛的输入。
+func staff_holding(held: bool) -> bool:
+	return weapon_id == STAFF and held and _staff_started and _staff_elapsed + 1 >= staff_hold_ticks
 
 
 func cancel_input() -> void:
@@ -210,6 +287,8 @@ func _cancel_ranged() -> void:
 	_staff_started = false
 	_staff_elapsed = 0
 	_staff_next_shot = 0
+	_staff_hold_kind = ""
+	_distortion_ticks = 0
 
 
 func advance_ranged(input: ActionState, can_start: bool) -> RangedAttack:
@@ -298,25 +377,110 @@ func _light_arrow() -> RangedAttack:
 
 
 func _advance_staff(input: ActionState, can_start: bool) -> RangedAttack:
+	_staff_tap_cooldown = maxi(0, _staff_tap_cooldown - 1)
+	_snowball_ticks = maxi(0, _snowball_ticks - 1)
+	var heat := mechanic("accelerando")
+	var overheat := _staff_overheat_params()
+	var locked := _staff_lockout > 0
+	if locked:
+		_staff_lockout -= 1
+		if _staff_lockout == 0:
+			_staff_heat = 0
+	if not input.attack_held and not overheat.is_empty():
+		_staff_heat = maxi(0, _staff_heat - int(overheat.heat_decay_per_tick))
 	if not _staff_started and input.attack_pressed and can_start:
 		_start_staff()
 	if not _staff_started:
 		return null
 	if input.attack_released:
 		var tapped := _staff_elapsed < maxi(1, staff_hold_ticks)
+		var clear_bullets := _staff_hold_kind == "time_distortion" and _distortion_perfect()
 		_staff_started = false
+		_staff_hold_kind = ""
+		_distortion_ticks = 0
 		if input.attack_pressed and input.attack_held and can_start:
 			_start_staff()
-		return RangedAttack.new("tap", 350.0, 0.3) if tapped else null
-	if input.attack_held:
-		_staff_elapsed += 1
-		if _staff_elapsed >= _staff_next_shot:
-			_staff_next_shot += maxi(1, staff_repeat_ticks)
-			return RangedAttack.new("hold", 350.0, 0.3)
+		if clear_bullets:
+			return RangedAttack.new("clear_bullets", 0.0, 0.0)
+		return _staff_tap(locked) if tapped and can_start else null
+	if not input.attack_held or not can_start:
+		return null
+
+	_staff_elapsed += 1
+	if _staff_elapsed < staff_hold_ticks:
+		return null
+	if _staff_elapsed == staff_hold_ticks:
+		for id in ["super_beam", "petrification"]:
+			var charge := mechanic(id)
+			if not charge.is_empty() and _staff_charge_hp >= int(charge.charge_hp):
+				_staff_charge_hp = 0
+				_staff_hold_kind = "spent"
+				return RangedAttack.new(id, 0.0, float(charge.get("beam_damage_scale", 0.0)))
+		_staff_hold_kind = "hold"
+		for id in ["time_distortion", "sweeping_ray"]:
+			if not mechanic(id).is_empty():
+				_staff_hold_kind = id
+				break
+
+	match _staff_hold_kind:
+		"time_distortion":
+			_distortion_ticks += 1
+			return RangedAttack.new("time_distortion", 0.0, 0.0)
+		"sweeping_ray":
+			var ray := mechanic("sweeping_ray")
+			var pulse := (_staff_elapsed - staff_hold_ticks) % int(ray.pulse_interval_ticks) == 0
+			return RangedAttack.new("sweeping_ray", 0.0, float(ray.pulse_damage_scale) if pulse else 0.0)
+		"hold":
+			if locked:
+				return null
+			if not overheat.is_empty():
+				_staff_heat += 1
+				if _staff_heat >= int(overheat.heat_limit_ticks):
+					_staff_lockout = int(overheat.lockout_ticks)
+					_staff_interval = staff_repeat_ticks
+					return null
+			if _staff_elapsed >= _staff_next_shot and _staff_tap_cooldown == 0:
+				if not heat.is_empty():
+					_staff_interval = maxi(int(heat.min_interval_ticks), _staff_interval - int(heat.speed_step_ticks))
+				var interval := ceili(_staff_interval * penalty("electrodynamics", "interval_scale", 1.0))
+				_staff_next_shot = _staff_elapsed + interval
+				_staff_tap_cooldown = interval
+				return RangedAttack.new("hold", 350.0, 0.3)
 	return null
+
+
+func _staff_tap(locked: bool) -> RangedAttack:
+	var interval := penalty("electrodynamics", "interval_scale", 1.0)
+	if interval > 1.0 and _staff_tap_cooldown > 0:
+		return null
+	var ice := mechanic("ice_lance")
+	if _snowball_ticks == 0 and not ice.is_empty() and _staff_charge_hp >= int(ice.charge_hp):
+		_staff_charge_hp = 0
+		_snowball_ticks = int(ice.window_ticks)
+	if _snowball_ticks > 0:
+		if interval > 1.0:
+			_staff_tap_cooldown = ceili(staff_repeat_ticks * interval)
+		return RangedAttack.new("snowball", 350.0, 0.3 * float(ice.snowball_damage_scale), 8)
+	if locked:
+		return null
+	if interval > 1.0:
+		_staff_tap_cooldown = ceili(staff_repeat_ticks * interval)
+	return RangedAttack.new("tap", 350.0, 0.3)
+
+
+func _distortion_progress() -> float:
+	return clampf(float(_distortion_ticks) / float(mechanic("time_distortion").get("charge_ticks", 1)), 0.0, 1.0)
+
+
+func _distortion_perfect() -> bool:
+	var distortion := mechanic("time_distortion")
+	var ratio := _distortion_progress()
+	return not distortion.is_empty() and ratio >= float(distortion.perfect_start_ratio) \
+		and ratio < float(distortion.perfect_end_ratio)
 
 
 func _start_staff() -> void:
 	_staff_started = true
 	_staff_elapsed = 0
 	_staff_next_shot = maxi(1, staff_hold_ticks)
+	_staff_interval = staff_repeat_ticks

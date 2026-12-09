@@ -220,6 +220,8 @@ var _floor_contact_valid: bool = true
 var _health: int = DEFAULT_MAX_HEALTH
 var _invulnerable_ticks: int = 0
 var _barrier := 0
+var _received_slows: Dictionary = {}
+var _status_tick := 0
 var _hitstun_ticks: int = 0
 var _knockback_velocity_x: float = 0.0
 
@@ -307,6 +309,8 @@ func get_input_source() -> InputSource:
 
 func reset_for_room(spawn_position: Vector2) -> void:
 	clear_barrier()
+	_received_slows.clear()
+	_status_tick = 0
 	global_position = spawn_position
 	velocity = Vector2.ZERO
 	facing = 1
@@ -683,6 +687,7 @@ func take_damage(amount: int, source_position: Vector2) -> bool:
 		)
 		_first_damage_guard = false
 
+	effective_amount += int(weapon_actions.penalty("bloodfire", "extra_damage", 0.0))
 	var absorbed := mini(_barrier, effective_amount)
 	_set_barrier(_barrier - absorbed)
 	_invulnerable_ticks = _effective_invulnerability_ticks
@@ -772,6 +777,14 @@ func _physics_process(delta: float) -> void:
 	if _combat_simulation != null and _combat_simulation.is_combat_tick_frozen():
 		return
 
+	_status_tick += 1
+	for source in _received_slows.keys():
+		if _received_slows[source].expires <= _status_tick:
+			_received_slows.erase(source)
+	if weapon_actions.staff_holding(_ranged_input.attack_held) \
+			and not weapon_actions.mechanic("-sweeping_ray").is_empty():
+		_input_buffer.clear(InputBuffer.JUMP)
+
 	_update_invulnerability_visual()
 	var can_start_attack := _hitstun_ticks <= 0
 	weapon_actions.advance_melee(_input_buffer, tick, facing, can_start_attack)
@@ -799,6 +812,20 @@ func _physics_process(delta: float) -> void:
 func _tick_status_timers() -> void:
 	if _invulnerable_ticks > 0:
 		_invulnerable_ticks -= 1
+
+
+func apply_slow(source: StringName, ratio: float, duration_ticks: int) -> void:
+	var scale := weapon_actions.penalty("petrification", "received_slow_duration_scale", 1.0)
+	var duration := roundi(duration_ticks * scale)
+	if duration > 0:
+		_received_slows[source] = {"ratio": clampf(ratio, 0.0, 1.0), "expires": _status_tick + duration}
+
+
+func get_slow_ratio() -> float:
+	var strongest := 0.0
+	for slow: Dictionary in _received_slows.values():
+		strongest = maxf(strongest, slow.ratio)
+	return strongest
 
 
 ## 无敌期间按固定间隔闪烁；无敌结束后一定恢复可见。
@@ -845,6 +872,7 @@ func _update_facing(axis: float) -> void:
 func _update_horizontal(axis: float, delta: float) -> void:
 	var speed_cap := _effective_max_speed if weapon_actions.melee().is_idle() else _effective_attack_move_speed
 	var mechanic_scale := weapon_actions.move_scale(_ranged_input.attack_held, _ranged_input.attack_pressed)
+	mechanic_scale *= 1.0 - get_slow_ratio()
 	speed_cap *= mechanic_scale
 	var grounded := is_grounded()
 	var accel := acceleration if grounded else air_acceleration
@@ -897,7 +925,10 @@ func _start_jump(tick: int) -> void:
 	_jump_elapsed_ticks = 0
 	_jump_started_this_tick = true
 	# 起跳 tick 记为 0，本 tick 不叠加重力，初速保持为配置值。
-	velocity.y = -_effective_jump_speed
+	var height_scale := 1.0
+	if weapon_actions.staff_holding(_ranged_input.attack_held):
+		height_scale = weapon_actions.penalty("super_beam", "held_jump_height_scale", 1.0)
+	velocity.y = -_effective_jump_speed * sqrt(height_scale)
 
 
 func _apply_gravity(delta: float) -> void:

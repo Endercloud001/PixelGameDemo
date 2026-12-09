@@ -14,6 +14,11 @@ const LAST_STAND_FLASH_TICKS := 12
 const LAST_STAND_FLASH_COLOR := Color(1.0, 0.88, 0.35, 1.0)
 const TEXT_NORMAL_COLOR := Color(1.0, 1.0, 1.0, 1.0)
 const LAST_STAND_STATUS_PREFIX := "锁血"
+const MECHANISM_WIDTH := 72
+const MECHANISM_ROWS := {
+	"overheat": {"text": "过热", "color": Color(0.94, 0.46, 0.28)},
+	"charge": {"text": "充能", "color": Color(0.52, 0.76, 1.0)},
+}
 
 @export var player_path: NodePath
 
@@ -23,6 +28,9 @@ var _max_health: int = SLOT_COUNT
 var _health_text := Label.new()
 var _last_stand_charges: int = 0
 var _flash_remaining_ticks: int = 0
+var _mechanism_rows: Dictionary = {}
+var _mechanism_state: Dictionary = {}
+var _barrier_text := Label.new()
 
 @onready var _slots: Array[ColorRect] = [
 	$Lives/Block1 as ColorRect,
@@ -36,24 +44,83 @@ func _ready() -> void:
 	UiFont.apply_emphasis(_health_text, TEXT_NORMAL_COLOR)
 	_health_text.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	$Lives.add_child(_health_text)
+	_setup_mechanism_rows()
 	_player = get_node_or_null(player_path) as Player
 	if _player != null:
 		_player.health_changed.connect(_on_health_changed)
 		_player.last_stand_charges_changed.connect(_on_last_stand_charges_changed)
 		_player.last_stand_triggered.connect(_on_last_stand_triggered)
+		_player.barrier_changed.connect(_on_barrier_changed)
 		_last_stand_charges = _player.get_last_stand_charges()
 		_render(_player.get_health(), _player.get_max_health())
+		_on_barrier_changed(_player.get_barrier())
 	else:
 		_render(0, SLOT_COUNT)
 
 
 ## 锁血高亮按物理 tick 衰减，不受渲染暂停影响，也便于测试逐帧断言。
 func _physics_process(_delta: float) -> void:
+	_render_mechanisms()
 	if _flash_remaining_ticks <= 0:
 		return
 	_flash_remaining_ticks -= 1
 	if _flash_remaining_ticks == 0:
 		_health_text.modulate = TEXT_NORMAL_COLOR
+
+
+func _setup_mechanism_rows() -> void:
+	var stack := VBoxContainer.new()
+	stack.name = "Mechanisms"
+	stack.position = Vector2(0, 22)
+	stack.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	stack.add_theme_constant_override("separation", 1)
+	$Lives.add_child(stack)
+	for kind: String in MECHANISM_ROWS:
+		var row := HBoxContainer.new()
+		row.name = kind
+		row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var label := Label.new()
+		label.text = MECHANISM_ROWS[kind].text
+		label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		UiFont.apply_emphasis(label)
+		row.add_child(label)
+		var track := ColorRect.new()
+		track.color = EMPTY_COLOR
+		track.custom_minimum_size = Vector2(MECHANISM_WIDTH, 5)
+		track.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		track.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		row.add_child(track)
+		var fill := ColorRect.new()
+		fill.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		track.add_child(fill)
+		_mechanism_rows[kind] = {"row": row, "fill": fill}
+		row.hide()
+		stack.add_child(row)
+	_barrier_text.name = "Barrier"
+	_barrier_text.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	UiFont.apply_emphasis(_barrier_text, Color(0.63, 0.9, 1.0))
+	_barrier_text.hide()
+	stack.add_child(_barrier_text)
+
+
+func _render_mechanisms() -> void:
+	if not is_instance_valid(_player):
+		return
+	var state := _player.weapon_actions.staff_mechanism_bars() if _player.get_health() > 0 else {}
+	if _mechanism_state == state:
+		return
+	_mechanism_state = state
+	for kind: String in _mechanism_rows:
+		var controls: Dictionary = _mechanism_rows[kind]
+		controls.row.visible = state.has(kind)
+		if state.has(kind):
+			controls.fill.size = Vector2(roundf(MECHANISM_WIDTH * clampf(state[kind].ratio, 0.0, 1.0)), 5)
+			controls.fill.color = LAST_STAND_FLASH_COLOR if state[kind].highlight else MECHANISM_ROWS[kind].color
+
+
+func _on_barrier_changed(amount: int) -> void:
+	_barrier_text.visible = amount > 0
+	_barrier_text.text = "屏障 %d" % amount
 
 
 func get_filled_count() -> int:

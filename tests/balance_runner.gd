@@ -1923,7 +1923,11 @@ static func _bot_event(state: RunState, strategy: String, floor_idx: int, node_i
 		var choices := state.event_choices()
 		var safe: Array[int] = []
 		for i in choices.size():
-			if state.event_choice_block_reason(choices[i]).is_empty() and not state.event_choice_is_lethal(choices[i]):
+			# 小游戏选项只能经进程内原子会话提交，普通 `submit_event_choice` 一律拒绝；
+			# 代理不会玩小游戏，把它排除在可选集合外，避免事件节点永远不结算。
+			if state.event_choice_block_reason(choices[i]).is_empty() \
+					and not state.event_choice_is_lethal(choices[i]) \
+					and state.event_choice_minigame(choices[i]).is_empty():
 				safe.append(i)
 		if not safe.is_empty():
 			state.submit_event_choice(safe[rng.randi_range(0, safe.size() - 1)])

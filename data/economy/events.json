@@ -250,6 +250,45 @@
         ]}, "lethal_warning": false, "is_free": false},
         {"id": "leave", "label": "免费离开", "cost": {}, "outcomes": [{"weight": 1, "result": {}}], "lethal_warning": false, "is_free": true}
       ]
+    },
+    {
+      "id": "card_rack",
+      "title": "牌架",
+      "desc": "牌架最下层压着一副没人认领的旧牌。",
+      "floor_min": 2,
+      "floor_max": 3,
+      "weight": 2,
+      "once_per_run": true,
+      "choices": [
+        {"id": "play", "label": "玩一局记忆翻牌，按成绩领奖", "cost": {}, "minigame": {"id": "memory_flip", "tiers": [{"min_score": 0, "result": {"heal": 6}}, {"min_score": 10, "result": {"currency": 16}}, {"min_score": 20, "result": {"currency": 26}}, {"min_score": 28, "top": {"cash": 40, "contract": 36}}]}, "lethal_warning": false, "is_free": false},
+        {"id": "leave", "label": "免费离开", "cost": {}, "outcomes": [{"weight": 1, "result": {}}], "lethal_warning": false, "is_free": true}
+      ]
+    },
+    {
+      "id": "dealer_corner",
+      "title": "牌桌角落",
+      "desc": "角落里的庄家只发一手牌，输赢都记账。",
+      "floor_min": 2,
+      "floor_max": 3,
+      "weight": 2,
+      "once_per_run": true,
+      "choices": [
+        {"id": "deal", "label": "坐一手 21 点，按成绩领奖", "cost": {}, "minigame": {"id": "blackjack", "tiers": [{"min_score": 0, "result": {"heal": 4}}, {"min_score": 1, "result": {"currency": 6}}, {"min_score": 2, "result": {"currency": 12}}, {"min_score": 3, "result": {"currency": 22}}, {"min_score": 4, "top": {"cash": 40, "contract": 36}}]}, "lethal_warning": false, "is_free": false},
+        {"id": "leave", "label": "免费离开", "cost": {}, "outcomes": [{"weight": 1, "result": {}}], "lethal_warning": false, "is_free": true}
+      ]
+    },
+    {
+      "id": "buried_wire",
+      "title": "埋线",
+      "desc": "地面下的线还通着电，脚边有三处鼓包。",
+      "floor_min": 3,
+      "floor_max": 3,
+      "weight": 2,
+      "once_per_run": true,
+      "choices": [
+        {"id": "dig", "label": "玩一局扫雷，按成绩领奖", "cost": {}, "minigame": {"id": "minesweeper", "tiers": [{"min_score": 0, "result": {"heal": 5}}, {"min_score": 22, "top": {"cash": 40, "contract": 36}}]}, "lethal_warning": false, "is_free": false},
+        {"id": "leave", "label": "免费离开", "cost": {}, "outcomes": [{"weight": 1, "result": {}}], "lethal_warning": false, "is_free": true}
+      ]
     }
   ]
 }

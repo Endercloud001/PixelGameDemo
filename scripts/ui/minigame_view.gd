@@ -72,7 +72,7 @@ func show_minigame(session: MinigameSession, panel: MinigamePanel) -> void:
 	UiFont.apply_tree(self)
 	_title.text = session.event_title
 	_subtitle.text = session.choice_label
-	_body.text = "完成小游戏后按成绩分档领取奖励；顶档出现二选一时现金按事件收入上限实际到账。"
+	_body.text = "完成小游戏后按成绩分档领奖；顶档二选一先看现金实际到账。"
 	_board.show()
 	_reward.hide()
 	_top.hide()

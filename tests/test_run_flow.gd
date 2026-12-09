@@ -1189,13 +1189,10 @@ func test_full_three_floor_24_node_run_verifies_hp_currency_boss_reselect_and_va
 				var expected_profiles := RunController.battle_wave_profiles(
 					state.seed_value, f, n, node_type, node_variant
 				)
-				if f == RouteGenerator.FLOOR_2_INDEX and node_type == RouteGenerator.TYPE_BOSS \
-						and node_variant == RouteGenerator.VARIANT_ROBOT:
+				var is_robot_boss := f == RouteGenerator.FLOOR_2_INDEX \
+					and node_type == RouteGenerator.TYPE_BOSS and node_variant == RouteGenerator.VARIANT_ROBOT
+				if is_robot_boss:
 					expected_kinds.assign([Enemy.KIND_CHASER, Enemy.KIND_PLANT])
-					expected_profiles.assign([
-						EnemyWaveCatalog.profile(EnemyWaveCatalog.FAMILY_ROBOT, EnemyWaveCatalog.ROLE_CHASE),
-						EnemyWaveCatalog.profile(EnemyWaveCatalog.FAMILY_ROBOT, EnemyWaveCatalog.ROLE_RANGED),
-					])
 				assert_array(room.get_enemy_kinds()).is_equal(expected_kinds)
 				var enemies := room.get_enemies()
 				for index in enemies.size():
@@ -1204,7 +1201,9 @@ func test_full_three_floor_24_node_run_verifies_hp_currency_boss_reselect_and_va
 						expected_hp = 50
 					elif node_type == RouteGenerator.TYPE_BOSS:
 						expected_hp = 90
-					if index < expected_profiles.size() \
+					if is_robot_boss:
+						expected_hp = 16 if index == 0 else 14
+					elif index < expected_profiles.size() \
 							and expected_profiles[index].has("max_health"):
 						expected_hp = int(expected_profiles[index]["max_health"])
 					assert_int(enemies[index].get_max_health()).is_equal(expected_hp)

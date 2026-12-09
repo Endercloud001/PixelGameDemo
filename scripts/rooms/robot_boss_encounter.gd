@@ -4,7 +4,7 @@ extends Node2D
 const BATCH_ROLES := [
 	[EnemyWaveCatalog.ROLE_CHASE, EnemyWaveCatalog.ROLE_RANGED],
 	[EnemyWaveCatalog.ROLE_RANGED, EnemyWaveCatalog.ROLE_CHASE],
-	[EnemyWaveCatalog.ROLE_ELITE, EnemyWaveCatalog.ROLE_CHASE],
+	[EnemyWaveCatalog.ROLE_ELITE, EnemyWaveCatalog.ROLE_RANGED],
 ]
 const POSITION := Vector2(584, 164)
 const SIEGE_CHARGE_TICKS := 42
@@ -17,19 +17,32 @@ func get_segments() -> int:
 
 
 func get_batch_roles() -> Array:
+	if _segments <= 0:
+		return []
 	return BATCH_ROLES[BATCH_ROLES.size() - _segments]
 
 
 static func summon_profile(role: String) -> Dictionary:
 	var profile := EnemyWaveCatalog.profile(EnemyWaveCatalog.FAMILY_ROBOT, role)
-	if role == EnemyWaveCatalog.ROLE_ELITE:
-		# 218 像素／秒跑 42 tick 约 153 像素，给玩家留下同屏追击和蓄弓窗口。
-		profile["attack"]["charge_max_ticks"] = SIEGE_CHARGE_TICKS
+	match role:
+		EnemyWaveCatalog.ROLE_CHASE:
+			profile["max_health"] = 16
+			profile["contact_damage"] = 8
+		EnemyWaveCatalog.ROLE_RANGED:
+			profile["max_health"] = 14
+			profile["attack"]["projectile_damage"] = 5
+		EnemyWaveCatalog.ROLE_ELITE:
+			profile["max_health"] = 36
+			profile["contact_damage"] = 10
+			var attack: Dictionary = profile["attack"]
+			attack["charge_max_ticks"] = SIEGE_CHARGE_TICKS
+			attack["charge_cooldown_ticks"] = 96
+			attack["stun_ticks"] = 48
 	return profile
 
 
 func lose_segment() -> void:
-	_segments -= 1
+	_segments = maxi(_segments - 1, 0)
 	queue_redraw()
 
 

@@ -155,7 +155,7 @@ func test_normal_waves_are_deterministic_and_cover_chase_and_ranged() -> void:
 	]))).is_true()
 
 
-func test_elite_waves_use_the_family_elite_and_boss_nodes_stay_out() -> void:
+func test_elite_waves_use_the_family_elite_and_boss_nodes_use_their_own_role() -> void:
 	for floor_index in [1, 2]:
 		for seed_value in range(1, 6):
 			var variant: String = RouteGenerator.VARIANT_ROBOT if seed_value % 2 == 0 \
@@ -171,10 +171,14 @@ func test_elite_waves_use_the_family_elite_and_boss_nodes_stay_out() -> void:
 				EnemyWaveCatalog.profile(family, EnemyWaveCatalog.ROLE_ELITE)
 			)
 			assert_bool(bool(plan["profiles"][0].get("charge_telegraph", true))).is_true()
-			# 第 2、3 层 Boss 在 T2a/T2b 之前不进入家族目录。
-			assert_bool(EnemyWaveCatalog.wave_for(
+			var boss := EnemyWaveCatalog.wave_for(
 				seed_value, floor_index, 5, TYPE_BOSS, variant
-			).is_empty()).is_true()
+			)
+			if family == EnemyWaveCatalog.FAMILY_ROBOT:
+				assert_dict(boss).is_empty()
+			else:
+				assert_array(boss.get("kinds", [])).is_equal([Enemy.KIND_CHIMERA_BOSS])
+				assert_array(boss.get("roles", [])).is_equal([EnemyWaveCatalog.ROLE_BOSS])
 	# 首层与越界层完全不由本目录接管。
 	assert_bool(EnemyWaveCatalog.wave_for(11, 0, 0, TYPE_COMBAT, "").is_empty()).is_true()
 	assert_bool(EnemyWaveCatalog.wave_for(

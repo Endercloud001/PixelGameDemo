@@ -474,7 +474,12 @@ func get_facing() -> int:
 
 ## 渲染与判定共用的整像素视觉锚点（与玩家同一套规则）。
 func get_visual_anchor() -> Vector2:
-	return global_position.round()
+	var anchor := global_position.round()
+	if _kind == KIND_CHIMERA_BOSS and _profile.has("body_size"):
+		# 大体型 Boss 的脚跟随共享 20×20 地形碰撞体，绘制和战斗判定框一起上移。
+		var body_size: Vector2 = _profile["body_size"]
+		anchor.y -= roundf((body_size.y - BODY_SIZE.y) * 0.5)
+	return anchor
 
 
 ## 未偏移、朝右的接触基准框。配置了实例外形时与外形同步（不再是固定 20×20），
@@ -974,8 +979,14 @@ func _update_boss_phase() -> void:
 		return
 	_phase_two = now_phase_two
 	if _phase_two:
-		_action_cooldown = mini(_action_cooldown, BOSS_PHASE2_COOLDOWN_FLOOR)
-		_volley_cooldown = mini(_volley_cooldown, BOSS_PHASE2_COOLDOWN_FLOOR + 8)
+		_action_cooldown = mini(_action_cooldown, _attack_int(
+			"phase2_charge_cooldown_ticks", BOSS_PHASE2_COOLDOWN_FLOOR
+		))
+		_volley_cooldown = mini(_volley_cooldown, _attack_int(
+			"phase2_volley_cooldown_ticks", BOSS_PHASE2_COOLDOWN_FLOOR + 8
+		))
+	if _profile.has("phase2_outline_color"):
+		_apply_profile_visual()
 	phase_changed.emit(_phase_two)
 
 
@@ -990,6 +1001,13 @@ func _fire_volley() -> void:
 	if _phase_two:
 		count = 2 + (_volley_serial % 2)
 	_volley_serial += 1
+	var projectile_speed := _attack_float("projectile_speed", BOSS_PROJECTILE_SPEED)
+	if _phase_two:
+		projectile_speed = _attack_float("phase2_projectile_speed", projectile_speed)
+	var muzzle_x := 18.0
+	if _profile.has("body_size"):
+		var body_size: Vector2 = _profile["body_size"]
+		muzzle_x = maxf(muzzle_x, body_size.x * 0.5)
 	var offsets: Array[float] = []
 	match count:
 		1:
@@ -999,10 +1017,11 @@ func _fire_volley() -> void:
 		_:
 			offsets = [-10.0, 0.0, 10.0]
 	for offset: float in offsets:
-		var origin := get_visual_anchor() + Vector2(direction * 18.0, offset)
+		# 齐射保持在地面玩家的起跳范围内，高个 Boss 仍从身体下部水平发弹。
+		var origin := global_position.round() + Vector2(direction * muzzle_x, offset)
 		projectile_requested.emit(
 			origin,
-			Vector2(direction * _attack_float("projectile_speed", BOSS_PROJECTILE_SPEED), 0.0),
+			Vector2(direction * projectile_speed, 0.0),
 			_attack_int("projectile_damage", BOSS_PROJECTILE_DAMAGE),
 			_attack_size("projectile_size", BOSS_PROJECTILE_SIZE)
 		)
@@ -1129,6 +1148,8 @@ func _apply_profile_visual() -> void:
 		var outline_color: Color = outline.color
 		if _profile.has("outline_color") and _profile["outline_color"] is Color:
 			outline_color = _profile["outline_color"]
+		if _phase_two:
+			outline_color = _profile.get("phase2_outline_color", outline_color)
 		if outline_shown:
 			_set_outline(
 				outline,
@@ -1178,9 +1199,9 @@ func _ensure_telegraph() -> void:
 
 
 func _telegraph_enabled() -> bool:
-	if _kind != KIND_ELITE:
-		return false
-	return bool(_profile.get("charge_telegraph", true))
+	if _kind == KIND_ELITE:
+		return bool(_profile.get("charge_telegraph", true))
+	return _kind == KIND_CHIMERA_BOSS and bool(_profile.get("charge_telegraph", false))
 
 
 ## 进入预警：打开 A（地面带）与 B（本体形变）的同一时间窗口。
@@ -1215,7 +1236,7 @@ func _sync_telegraph() -> void:
 	if not _telegraph_active:
 		_telegraph.hide_telegraph()
 		return
-	_telegraph.show_telegraph(get_visual_anchor(), _telegraph_direction, field_min_x, field_max_x)
+	_telegraph.show_telegraph(global_position.round(), _telegraph_direction, field_min_x, field_max_x)
 	_telegraph.set_progress(_telegraph_progress)
 
 

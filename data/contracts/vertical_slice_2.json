@@ -359,6 +359,42 @@
 			"enhanced": {"shielded_damage_scale": 1.4},
 			"mark": {"id": "staff_hailstorm_up", "kind": "staff", "effect": "mechanic.hailstorm", "amount": 0.5, "description": "冰雹风暴： 有屏障时长按增伤"},
 			"negative_mark": {"id": "staff_hailstorm_down", "kind": "staff", "effect": "mechanic.hailstorm", "amount": -0.5, "description": "无屏障时击倒敌人会损失生命"}
+		},
+		{
+			"id": "bow_blast_shot",
+			"rarity": "rare",
+			"mechanic_id": "blast_shot",
+			"params": {"splash_scale": 0.4, "splash_radius_pixels": 44, "splash_max_targets": 2, "charge_damage_scale": 0.85},
+			"enhanced": {"splash_scale": 0.6},
+			"mark": {"id": "bow_blast_shot_up", "kind": "bow", "effect": "mechanic.blast_shot", "amount": 0.5, "description": "爆裂箭： 蓄力箭命中后冲击周围两名敌人"},
+			"negative_mark": {"id": "bow_blast_shot_down", "kind": "bow", "effect": "mechanic.blast_shot", "amount": -0.5, "description": "蓄力箭直接伤害降低"}
+		},
+		{
+			"id": "bow_hunter_mark",
+			"rarity": "epic",
+			"mechanic_id": "hunter_mark",
+			"params": {"marked_damage_scale": 1.3, "mark_ticks": 120, "unmarked_damage_scale": 0.8},
+			"enhanced": {"marked_damage_scale": 1.45},
+			"mark": {"id": "bow_hunter_mark_up", "kind": "bow", "effect": "mechanic.hunter_mark", "amount": 0.5, "description": "猎印追命： 完美箭标记目标并提高后续箭伤"},
+			"negative_mark": {"id": "bow_hunter_mark_down", "kind": "bow", "effect": "mechanic.hunter_mark", "amount": -0.5, "description": "对未标记目标的箭伤降低"}
+		},
+		{
+			"id": "staff_frost_nova",
+			"rarity": "rare",
+			"mechanic_id": "frost_nova",
+			"params": {"splash_scale": 0.5, "splash_radius_pixels": 56, "splash_max_targets": 3, "slow_ratio": 0.35, "slow_ticks": 45, "direct_damage_scale": 0.8},
+			"enhanced": {"splash_scale": 0.7},
+			"mark": {"id": "staff_frost_nova_up", "kind": "staff", "effect": "mechanic.frost_nova", "amount": 0.5, "description": "霜环爆裂： 法球命中后冲击并减速周围敌人"},
+			"negative_mark": {"id": "staff_frost_nova_down", "kind": "staff", "effect": "mechanic.frost_nova", "amount": -0.5, "description": "法球直接伤害降低"}
+		},
+		{
+			"id": "staff_siphon_orb",
+			"rarity": "epic",
+			"mechanic_id": "siphon_orb",
+			"params": {"heal_ratio": 0.6, "barrier_ratio": 0.5, "direct_damage_scale": 0.75},
+			"enhanced": {"heal_ratio": 0.8},
+			"mark": {"id": "staff_siphon_orb_up", "kind": "staff", "effect": "mechanic.siphon_orb", "amount": 0.5, "description": "噬血法球： 法球按敌人实际失血回血并叠屏障"},
+			"negative_mark": {"id": "staff_siphon_orb_down", "kind": "staff", "effect": "mechanic.siphon_orb", "amount": -0.5, "description": "法球直接伤害降低"}
 		}
 	]
 }

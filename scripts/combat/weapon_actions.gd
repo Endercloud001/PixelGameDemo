@@ -59,6 +59,9 @@ var _staff_tap_cooldown := 0
 var _staff_charge_hp := 0
 var _snowball_ticks := 0
 var _distortion_ticks := 0
+## 猎印追命：被完美箭标记的出生实例与其剩余窗口。房间用出生序号查询，避免对象池复用串味。
+var _hunt_target_id := 0
+var _hunt_ticks := 0
 
 var weapon_id := LONGSWORD
 var melee_attack_id := 0
@@ -101,6 +104,7 @@ func reset() -> void:
 	_next_combo_haste = 0.0
 	_bow_light_cooldown = 0
 	reset_staff_resources()
+	reset_hunt()
 	cancel_input()
 
 
@@ -116,6 +120,8 @@ func configure_mechanics(marks: Array) -> void:
 	if previous.has("-accelerando") and not _mechanics.has("-accelerando"):
 		_staff_heat = 0
 		_staff_lockout = 0
+	if previous.has("hunter_mark") != _mechanics.has("hunter_mark"):
+		reset_hunt()
 
 
 func reset_staff_resources() -> void:
@@ -125,6 +131,33 @@ func reset_staff_resources() -> void:
 	_staff_charge_hp = 0
 	_snowball_ticks = 0
 	_distortion_ticks = 0
+
+
+func reset_hunt() -> void:
+	_hunt_target_id = 0
+	_hunt_ticks = 0
+
+
+## 每个战斗 tick 推进标记窗口；窗口归零后自动解除，换目标不会继承旧标记。
+func advance_hunt() -> void:
+	if _hunt_ticks <= 0:
+		return
+	_hunt_ticks -= 1
+	if _hunt_ticks == 0:
+		_hunt_target_id = 0
+
+
+## 完美箭命中后把目标登记为「追命」对象；同一时刻只有一个目标带标记。
+func mark_hunted(spawn_id: int, ticks: int) -> void:
+	_hunt_target_id = spawn_id
+	_hunt_ticks = ticks
+
+
+## 穿透及散射按各自实际命中的出生实例结算，净化后未标记目标恢复全额。
+func hunt_damage_scale(spawn_id: int) -> float:
+	if _hunt_ticks > 0 and spawn_id == _hunt_target_id:
+		return float(mechanic("hunter_mark").get("marked_damage_scale", 1.0))
+	return penalty("hunter_mark", "unmarked_damage_scale", 1.0)
 
 
 func staff_mechanism_bars() -> Dictionary:

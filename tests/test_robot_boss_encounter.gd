@@ -72,9 +72,19 @@ func test_each_batch_spends_one_segment_before_fade_and_third_batch_wins_once() 
 	room.battle_won.connect(func() -> void: results.append("won"))
 	room.battle_lost.connect(func() -> void: results.append("lost"))
 	var last_serial := 0
-	for expected in [3, 2, 1]:
+	var kinds := [
+		[Enemy.KIND_CHASER, Enemy.KIND_PLANT],
+		[Enemy.KIND_PLANT, Enemy.KIND_CHASER],
+		[Enemy.KIND_ELITE, Enemy.KIND_PLANT],
+	]
+	var health := [[16, 14], [14, 16], [36, 14]]
+	for batch in kinds.size():
+		var expected := kinds.size() - batch
 		var summons := room.get_enemies()
 		assert_array(summons).has_size(2)
+		assert_array(room.get_enemy_kinds()).is_equal(kinds[batch])
+		assert_array(summons.map(func(enemy: Enemy) -> int: return enemy.get_max_health())) \
+			.is_equal(health[batch])
 		var first := summons[0]
 		var second := summons[1]
 		assert_int(first.spawn_serial).is_greater(last_serial)
@@ -91,6 +101,8 @@ func test_each_batch_spends_one_segment_before_fade_and_third_batch_wins_once() 
 		assert_array(room.get_enemies()).is_equal([second])
 		_kill(second)
 		assert_int(_segments(room)).is_equal(expected - 1)
+		if expected == 1:
+			assert_array(room.get_node("RobotBossEncounter").get_batch_roles()).is_empty()
 		assert_int(room.get_active_projectile_count()).is_equal(0)
 		assert_array(room.get_enemies()).is_equal([second])
 		await _tick(2)
@@ -146,6 +158,8 @@ func test_player_death_in_final_fade_tick_takes_priority_over_victory() -> void:
 	await _tick(20)
 	assert_bool(probe.struck).is_true()
 	assert_array(results).is_equal(["lost"])
+	assert_bool(room.has_node("RobotBossEncounter")).is_true()
+	assert_array(room.get_enemies()).is_empty()
 
 
 func test_room_reset_cancels_fade_and_starts_fresh_encounter() -> void:

@@ -2,8 +2,9 @@ class_name ContractSelection
 extends RefCounted
 
 const RAPID := "mechanic.rapid_shot"
-const PERFECT: Array[String] = [
+const CHARGE_DEPENDENT: Array[String] = [
 	"mechanic.scatter_shot", "mechanic.heavy_shot", "mechanic.bloom_shot",
+	"mechanic.blast_shot", "mechanic.hunter_mark",
 ]
 
 
@@ -35,11 +36,11 @@ static func bow_conflicts(contract: Dictionary, positive: Array, negative: Array
 	var lost: Array[String] = []
 	if effect == RAPID:
 		for held: Dictionary in positive:
-			if held.get("effect") in PERFECT:
+			if held.get("effect") in CHARGE_DEPENDENT:
 				var title := _mechanic_name(held)
 				if title not in lost:
 					lost.append(title)
-	elif effect in PERFECT:
+	elif effect in CHARGE_DEPENDENT:
 		if negative.any(func(held: Dictionary) -> bool: return held.get("effect") == RAPID):
 			lost.append(_mechanic_name(mark))
 	return lost

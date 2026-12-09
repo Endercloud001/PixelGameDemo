@@ -1,11 +1,11 @@
 extends GdUnitTestSuite
 
 ## 种子 14 首层有双怪，前两间商店依次售卖休息处全选和商店折扣。
-## 阶段 5 为第 2、3 层追加专属事件后，六次事件抽取的确定性顺序随之更新。
+## 阶段 5 为第 2、3 层追加专属事件与小游戏事件后，六次事件抽取的确定性顺序随之更新。
 const SEED := 14
 const RunSceneFixture = preload("res://tests/support/run_scene_fixture.gd")
 const BattleSettlement := preload("res://scripts/demo/battle_settlement.gd")
-const EVENT_IDS := ["pawn_step", "lost_knife", "back_alley", "rust_nest", "empty_drawer", "hollow_crown"]
+const EVENT_IDS := ["pawn_step", "lost_knife", "odd_cup", "gear_choir", "last_light", "stack_sort_stall"]
 
 var _run: RunController
 

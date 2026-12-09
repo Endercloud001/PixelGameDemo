@@ -149,7 +149,8 @@ func _physics_process(delta: float) -> void:
 	super._physics_process(delta)
 	if _player_defeated and get_hit_stop_remaining_ticks() == 0:
 		_finish_player_defeat()
-	if _robot_boss != null and not _battle_resolved and not _reset_queued \
+	if _robot_boss != null and _robot_boss.get_segments() > 0 \
+			and not _battle_resolved and not _reset_queued \
 			and not is_combat_tick_frozen() and _active_enemies.is_empty():
 		# 空批次代表池暂时拒绝了全部槽位，保留该段并在下一战斗 tick 重试。
 		_spawn_robot_batch()
@@ -390,7 +391,7 @@ func _finish_robot_summon_fade(enemy: Enemy, encounter: RobotBossEncounter) -> v
 			or encounter != _robot_boss or not _active_enemies.has(enemy):
 		return
 	_release_enemy(enemy)
-	if _active_enemies.is_empty() and encounter.get_segments() == 0:
+	if _active_enemies.is_empty() and encounter.get_segments() == 0 and not _battle_resolved:
 		_remove_robot_boss()
 		_resolve_battle_win()
 

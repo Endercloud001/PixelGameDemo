@@ -424,16 +424,14 @@ static func _start_slot_revision(previous: SaveStore.ReadResult) -> int:
 ## 精英/Boss 使用专属原型，行为与参数保持阶段 2 基线 100% 不变。
 ##
 ## 第 2、3 层按 `EnemyWaveCatalog` 的三大家族目录生成：普通战 1–2 只覆盖
-## 追击与远程组合，精英战一只冲撞精英，配置随波次一并下发。第 2、3 层 Boss
-## 的直接战斗默认单只追击虫，机器人 Boss 由房间管理召唤批次。
+## 追击与远程组合，精英战一只冲撞精英。幻想与类人 Boss 也由目录下发。
+## 机器人 Boss 的召唤批次由房间管理。
 static func battle_wave_kinds(
 	seed_value: int, floor_index: int, node_index: int, node_type: String,
 	route_variant: String = "",
 ) -> Array[String]:
 	if floor_index <= 0:
 		return _floor_one_wave_kinds(seed_value, floor_index, node_index, node_type)
-	if node_type == RouteGenerator.TYPE_BOSS:
-		return _kind_list([Enemy.KIND_CHASER])
 	var plan := EnemyWaveCatalog.wave_for(
 		seed_value, floor_index, node_index, node_type, route_variant
 	)
@@ -460,7 +458,7 @@ static func _floor_one_wave_kinds(
 			return _kind_list([Enemy.KIND_PLANT, Enemy.KIND_CHASER])
 
 
-## 与 `battle_wave_kinds()` 槽位对齐的实例配置；首层、Boss 与未知节点返回空数组。
+## 与 `battle_wave_kinds()` 槽位对齐的实例配置；无目录计划时返回空数组。
 ##
 ## 第 2、3 层普通/精英战从这里拿到家族外观与参数，随 `configure_wave()` 一次
 ## 下发给房间；同一次进战的 kinds / profiles 由同一份确定性计划推出。

@@ -158,6 +158,62 @@
         {"id": "open", "label": "付 6 货币，赌 0 或 40 货币", "cost": {"currency": 6}, "outcomes": [{"weight": 1, "result": {}}, {"weight": 1, "result": {"currency": 40}}], "lethal_warning": false, "is_free": false},
         {"id": "leave", "label": "免费离开", "cost": {}, "outcomes": [{"weight": 1, "result": {}}], "lethal_warning": false, "is_free": true}
       ]
+    },
+    {
+      "id": "rust_nest",
+      "title": "锈巢",
+      "desc": "铁皮堆里还有余温，拆开时听见里面在呼吸。",
+      "floor_min": 2,
+      "floor_max": 2,
+      "weight": 2,
+      "once_per_run": true,
+      "choices": [
+        {"id": "strip", "label": "交 8 生命，拆下 10 货币", "cost": {"hp": 8}, "outcomes": [{"weight": 1, "result": {"currency": 10}}], "lethal_warning": true, "is_free": false},
+        {"id": "swap", "label": "付 14 货币，换 30 货币", "cost": {"currency": 14}, "outcomes": [{"weight": 1, "result": {"currency": 30}}], "lethal_warning": false, "is_free": false},
+        {"id": "leave", "label": "免费离开", "cost": {}, "outcomes": [{"weight": 1, "result": {}}], "lethal_warning": false, "is_free": true}
+      ]
+    },
+    {
+      "id": "gear_choir",
+      "title": "齿轮合唱",
+      "desc": "齿轮咬合出同一段调子，谁停下谁就少一拍。",
+      "floor_min": 2,
+      "floor_max": 2,
+      "weight": 2,
+      "once_per_run": true,
+      "choices": [
+        {"id": "hum", "label": "交最大生命的两成，听 6 点恢复", "cost": {"hp_ratio": 0.2}, "outcomes": [{"weight": 1, "result": {"heal": 6}}], "lethal_warning": true, "is_free": false},
+        {"id": "grease", "label": "接下移速负面印记，得 18 货币", "cost": {"add_negative": "jump_velocity_common"}, "outcomes": [{"weight": 1, "result": {"currency": 18}}], "lethal_warning": false, "is_free": false},
+        {"id": "leave", "label": "免费离开", "cost": {}, "outcomes": [{"weight": 1, "result": {}}], "lethal_warning": false, "is_free": true}
+      ]
+    },
+    {
+      "id": "hollow_crown",
+      "title": "空心王冠",
+      "desc": "王冠里没有头，只有一圈还没散掉的温度。",
+      "floor_min": 3,
+      "floor_max": 3,
+      "weight": 2,
+      "once_per_run": true,
+      "choices": [
+        {"id": "melt", "label": "交出移速正面印记，得 20 货币", "cost": {"remove_positive": "move_speed_up"}, "outcomes": [{"weight": 1, "result": {"currency": 20}}], "lethal_warning": false, "is_free": false},
+        {"id": "kneel", "label": "交 6 生命，拾 7 货币", "cost": {"hp": 6}, "outcomes": [{"weight": 1, "result": {"currency": 7}}], "lethal_warning": true, "is_free": false},
+        {"id": "leave", "label": "免费离开", "cost": {}, "outcomes": [{"weight": 1, "result": {}}], "lethal_warning": false, "is_free": true}
+      ]
+    },
+    {
+      "id": "last_light",
+      "title": "最后的灯",
+      "desc": "灯芯只剩半寸，守灯人把手掌摊在光下，像在等谁签名。",
+      "floor_min": 3,
+      "floor_max": 3,
+      "weight": 2,
+      "once_per_run": true,
+      "choices": [
+        {"id": "burn", "label": "交 10 生命，拾 12 货币", "cost": {"hp": 10}, "outcomes": [{"weight": 1, "result": {"currency": 12}}], "lethal_warning": true, "is_free": false},
+        {"id": "shield", "label": "付 10 货币，恢复 15 生命", "cost": {"currency": 10}, "outcomes": [{"weight": 1, "result": {"heal": 15}}], "lethal_warning": false, "is_free": false},
+        {"id": "leave", "label": "免费离开", "cost": {}, "outcomes": [{"weight": 1, "result": {}}], "lethal_warning": false, "is_free": true}
+      ]
     }
   ]
 }

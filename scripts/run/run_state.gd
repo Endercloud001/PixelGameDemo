@@ -594,6 +594,22 @@ func event_choice_is_lethal(choice: Dictionary) -> bool:
 	return hp_cost > 0 and health <= hp_cost
 
 
+## 事件 choice 级小游戏配置；普通 choice 返回空对象。
+func event_choice_minigame(choice: Dictionary) -> Dictionary:
+	return EventCatalog.minigame_config(choice)
+
+
+## 顶档现金在选择前展示的实际到账数：标称受本层 70 G / 本局 150 G 双限截断，最低为 0。
+func event_cash_preview(nominal: int) -> int:
+	return mini(
+		maxi(0, nominal),
+		maxi(0, mini(
+			EVENT_FLOOR_INCOME_CAP - event_income_this_floor,
+			EVENT_RUN_INCOME_CAP - event_income_total,
+		)),
+	)
+
+
 ## 生命不足走致死确认，只有其他资源缺口会禁用选项。
 func event_choice_block_reason(choice: Dictionary) -> String:
 	var cost: Dictionary = choice["cost"]
@@ -608,6 +624,11 @@ func event_choice_block_reason(choice: Dictionary) -> String:
 		var mark: Dictionary = contract["negative_mark"]
 		if _event_mark_index(negative_marks, mark["id"]) >= 0:
 			return "已有对应负面印记"
+	var minigame := event_choice_minigame(choice)
+	if not minigame.is_empty():
+		if not MinigameRegistry.has(str(minigame.get("id", ""))):
+			return "小游戏不可用"
+		return ""
 	# 先检查全部分支的资源门槛，按钮状态不会泄露这次的概率结果。
 	for outcome: Dictionary in choice["outcomes"]:
 		var result: Dictionary = outcome["result"]
@@ -639,6 +660,9 @@ func submit_event_choice(index: int) -> EventChoiceStatus:
 	if index < 0 or index >= choices.size():
 		return EventChoiceStatus.REJECTED
 	var choice: Dictionary = choices[index]
+	if not event_choice_minigame(choice).is_empty():
+		# 小游戏 choice 只能经会话最终确认提交，不能走普通按权重抽样的结算入口。
+		return EventChoiceStatus.REJECTED
 	if not event_choice_block_reason(choice).is_empty():
 		return EventChoiceStatus.REJECTED
 	if event_choice_is_lethal(choice):
@@ -703,8 +727,70 @@ func _event_outcome(choice: Dictionary) -> Dictionary:
 
 
 func _settle_event_choice(index: int, choice: Dictionary) -> void:
+	_apply_event_choice(index, choice, _event_outcome(choice)["result"], {})
+
+
+## 小游戏 choice 的最终确认：成绩定档 → 顶档二选一（现金截断 / 契约三选一）→
+## 一次应用代价、奖励与回执。确认前不写任何状态，冷启回到 `event_choice`。
+##
+## `top_choice` 只在顶档使用：`cash` 发标称现金（运行时按 70/150 双限截断），
+## `contract` 应用玩家已选中的一份完整契约；普通档必须传空。
+func commit_event_minigame(
+	index: int, score: int, top_choice: String, contract: Dictionary, conflict_confirmed := false
+) -> bool:
+	if not _event_action_allowed() or event_lethal_choice_index() >= 0:
+		return false
+	var choices := event_choices()
+	if index < 0 or index >= choices.size() or score < 0:
+		return false
+	var choice: Dictionary = choices[index]
+	var minigame := event_choice_minigame(choice)
+	if minigame.is_empty() or not event_choice_block_reason(choice).is_empty():
+		return false
+	var tier_index := EventCatalog.minigame_tier_index(choice, score)
+	if tier_index < 0:
+		return false
+	var tiers: Array = minigame.get("tiers", [])
+	var tier: Dictionary = tiers[tier_index]
+	var result: Dictionary = {}
+	var applied_contract: Dictionary = {}
+	if tier.has("top"):
+		var top: Dictionary = tier["top"]
+		if top_choice == "cash":
+			result = {"currency": int(top.get("cash", 0))}
+		elif top_choice == "contract":
+			var mark: Variant = contract.get("mark")
+			if not mark is Dictionary or not ContractDraft.is_available(contract, weapon_id):
+				return false
+			if not conflict_confirmed and not contract_conflicts(contract).is_empty():
+				return false
+			applied_contract = contract.duplicate(true)
+		else:
+			return false
+	else:
+		if not top_choice.is_empty() or not contract.is_empty():
+			return false
+		var tier_result: Variant = tier.get("result", {})
+		if tier_result is Dictionary:
+			result = (tier_result as Dictionary).duplicate(true)
+	var receipt_extra := {
+		"minigame": {
+			"id": str(minigame.get("id", "")), "score": score,
+			"tier": tier_index, "top_choice": top_choice,
+		},
+	}
+	if not applied_contract.is_empty():
+		receipt_extra["contract"] = applied_contract
+	_apply_event_choice(index, choice, result, applied_contract, receipt_extra)
+	return true
+
+
+## 普通 choice 与小游戏共用的原子应用：先代价、再契约印记、再分档奖励与回执。
+func _apply_event_choice(
+	index: int, choice: Dictionary, result: Dictionary, contract: Dictionary,
+	extra_receipt: Dictionary = {},
+) -> void:
 	var cost: Dictionary = choice["cost"]
-	var result: Dictionary = _event_outcome(choice)["result"]
 	var before_hp := health
 	var old_max := effective_max_health()
 	health -= event_choice_hp_cost(choice)
@@ -713,22 +799,30 @@ func _settle_event_choice(index: int, choice: Dictionary) -> void:
 		_remove_event_positive(cost["remove_positive"])
 	if cost.has("add_negative"):
 		_append_contract_mark(EventCatalog.contract(cost["add_negative"], weapon_id), "negative_mark", negative_marks)
+	if not contract.is_empty():
+		_apply_contract_marks(contract)
 	if result.has("remove_negative"):
 		var negative_index := _event_mark_index(negative_marks, result["remove_negative"])
-		_remove_negative_mark(negative_index)
+		# 小游戏分档可能包含玩家当前没有的负面印记，安全降级为无变化而不是用 -1 越界删除。
+		if negative_index >= 0:
+			_remove_negative_mark(negative_index)
 	if result.has("add_positive"):
 		_append_contract_mark(EventCatalog.contract(result["add_positive"], weapon_id), "mark", positive_marks)
 	if result.has("upgrade_positive"):
-		var contract := EventCatalog.contract(result["upgrade_positive"], weapon_id)
-		_remove_event_positive(contract["mark"]["id"])
-		_append_contract_mark(contract, "mark", positive_marks)
+		var upgrade := EventCatalog.contract(result["upgrade_positive"], weapon_id)
+		var upgrade_mark: Variant = upgrade.get("mark")
+		if upgrade_mark is Dictionary:
+			var held := _event_mark_index(positive_marks, upgrade_mark["id"])
+			# 契约解析失败或玩家没有可强化的正面印记时安全降级：不强化、不发新印记。
+			# 与普通 choice 的准入一致，已持有同级或更高幅度时也不做降级替换。
+			if held >= 0 and absf(positive_marks[held]["amount"]) < absf(upgrade_mark["amount"]):
+				_remove_event_positive(upgrade_mark["id"])
+				_append_contract_mark(upgrade, "mark", positive_marks)
 	_apply_max_health_delta(old_max)
 	health = mini(effective_max_health(), health + int(result.get("heal", 0)))
 
 	var raw_gain := int(result.get("currency", 0))
-	var grant := mini(raw_gain, maxi(0, mini(
-		EVENT_FLOOR_INCOME_CAP - event_income_this_floor, EVENT_RUN_INCOME_CAP - event_income_total
-	)))
+	var grant := event_cash_preview(raw_gain)
 	if grant < raw_gain:
 		push_warning("Event %s choice %s income capped: %d -> %d G" % [
 			current_event_state["event_id"], choice["id"], raw_gain, grant,
@@ -737,11 +831,13 @@ func _settle_event_choice(index: int, choice: Dictionary) -> void:
 	event_income_this_floor += grant
 	event_income_total += grant
 	current_event_state["choice_index"] = index
-	current_event_state["result"] = {
+	var receipt := {
 		"currency_granted": grant, "currency_spent": int(cost.get("currency", 0)),
 		"health_delta": health - before_hp, "income_capped": grant < raw_gain,
 		"result": result.duplicate(true), "cost": cost.duplicate(true),
 	}
+	receipt.merge(extra_receipt, true)
+	current_event_state["result"] = receipt
 	_node_option_pending = false
 	_node_settled = true
 	changed.emit()

@@ -232,12 +232,15 @@ func _advance_until(type: String) -> int:
 
 
 func _event_seed(event_id: String) -> int:
+	var pool := EventCatalog.events().filter(func(entry: Dictionary) -> bool:
+		return int(entry["floor_min"]) <= 1 and 1 <= int(entry["floor_max"])
+	)
 	for seed_value in range(1, 600):
 		for node: Dictionary in RouteGenerator.generate(seed_value):
 			if node["type"] != RouteGenerator.TYPE_EVENT:
 				continue
 			var draw_seed := hash("%d:event:0:%d" % [seed_value, node["node_index"]])
-			if EventCatalog.pick_weighted(EventCatalog.events(), draw_seed)["id"] == event_id:
+			if EventCatalog.pick_weighted(pool, draw_seed)["id"] == event_id:
 				return seed_value
 			break
 	return -1

@@ -50,6 +50,10 @@ var _awaiting_node_option := false
 var _awaiting_shop := false
 var _awaiting_rest := false
 var _awaiting_event := false
+var _awaiting_minigame := false
+var _awaiting_event_contract := false
+var _minigame_session: MinigameSession
+var _minigame_contracts: Array = []
 var _awaiting_weapon_reselect := false
 var _awaiting_restart := false
 var _restart_grace_ticks := 0
@@ -81,6 +85,7 @@ var _settlement_text := ""
 @onready var _shop_view: ShopView = $ShopView
 @onready var _rest_view: RestView = $RestView
 @onready var _event_view: EventView = $EventView
+@onready var _minigame_view: MinigameView = $MinigameView
 @onready var _weapon_reselect_view: WeaponReselectView = $WeaponReselectView
 @onready var _room_slot: Node2D = $RoomSlot
 @onready var _message: CanvasLayer = $Message
@@ -130,6 +135,10 @@ func _ready() -> void:
 	_event_view.lethal_confirmed.connect(confirm_event_lethal)
 	_event_view.lethal_cancelled.connect(cancel_event_lethal)
 	_event_view.result_closed.connect(leave_event_result)
+	_minigame_view.score_finished.connect(finish_event_minigame)
+	_minigame_view.reward_confirmed.connect(confirm_event_minigame_reward)
+	_minigame_view.top_reward_chosen.connect(choose_event_top_reward)
+	_minigame_view.abandoned.connect(abandon_event_minigame)
 	_weapon_reselect_view.submitted.connect(_on_weapon_reselect_submitted)
 	_restart_same_seed_button.gui_input.connect(_on_restart_same_seed_input)
 	_return_title_button.gui_input.connect(_on_return_title_input)
@@ -238,6 +247,10 @@ func _reset_run_views() -> void:
 	_awaiting_shop = false
 	_awaiting_rest = false
 	_awaiting_event = false
+	_awaiting_minigame = false
+	_awaiting_event_contract = false
+	_minigame_session = null
+	_minigame_contracts = []
 	_awaiting_weapon_reselect = false
 	_awaiting_restart = false
 	_restart_grace_ticks = 0
@@ -264,6 +277,7 @@ func _hide_run_views() -> void:
 	_shop_view.visible = false
 	_rest_view.visible = false
 	_event_view.visible = false
+	_minigame_view.hide_all()
 	_weapon_reselect_view.visible = false
 
 
@@ -504,15 +518,48 @@ func get_event_view() -> EventView:
 	return _event_view
 
 
+func is_awaiting_minigame() -> bool:
+	return _awaiting_minigame
+
+
+func is_awaiting_event_contract() -> bool:
+	return _awaiting_event_contract
+
+
+func get_event_minigame_view() -> MinigameView:
+	return _minigame_view
+
+
+## 本次事件内小游戏顶档抽到的三张契约（仅进程内，不写存档）。
+func get_event_contracts() -> Array:
+	return _minigame_contracts.duplicate()
+
+
+func get_event_minigame_session() -> MinigameSession:
+	return _minigame_session
+
+
+## 事件选项入口：小游戏 choice 在扣费与结算前被分流为进程内原子子步骤。
+##
+## 普通 choice 仍走 `RunState.submit_event_choice`；小游戏 choice 只打开会话，
+## 存档相位保持 `event_choice`，直到玩家最终确认奖励才一次写 `event_result`。
 func submit_event_choice(index: int) -> bool:
-	if _checkpoint_error != OK or not _awaiting_event:
+	if _checkpoint_error != OK or not _awaiting_event or _awaiting_minigame \
+			or _awaiting_event_contract:
 		return false
+	var choices := _run_state.event_choices()
+	if index < 0 or index >= choices.size():
+		return false
+	var choice: Dictionary = choices[index]
+	if not _run_state.event_choice_block_reason(choice).is_empty():
+		return false
+	if not _run_state.event_choice_minigame(choice).is_empty():
+		return _start_event_minigame(index)
 	match _run_state.submit_event_choice(index):
 		RunState.EventChoiceStatus.CONFIRM_LETHAL:
 			_event_view.show_lethal_confirmation(index)
 			_checkpoint(RunSaveCodec.EVENT_LETHAL_CONFIRM)
 		RunState.EventChoiceStatus.SETTLED:
-			var choice: Dictionary = _run_state.event_choices()[index]
 			if choice["is_free"] and not _run_state.event_result_has_effects():
 				_finish_event()
 			else:
@@ -521,6 +568,150 @@ func submit_event_choice(index: int) -> bool:
 		_:
 			return false
 	return true
+
+
+## 打开小游戏会话；不写档、不推进相位，冷启仍是同一 `event_choice`。
+func _start_event_minigame(index: int) -> bool:
+	var choice: Dictionary = _run_state.event_choices()[index]
+	var minigame := _run_state.event_choice_minigame(choice)
+	var panel := MinigameRegistry.create(str(minigame.get("id", "")))
+	if panel == null:
+		return false
+	_minigame_session = MinigameSession.create(
+		_run_state.current_event(), choice, index, _run_state.seed_value,
+		_run_state.floor_index, _run_state.node_index, _run_state.weapon_id,
+	)
+	_minigame_contracts = []
+	_awaiting_event_contract = false
+	_awaiting_minigame = true
+	_event_view.visible = false
+	_minigame_view.show_minigame(_minigame_session, panel)
+	return true
+
+
+## 小游戏面板上报成绩：定档后展示保底/中档奖励或顶档二选一。
+func finish_event_minigame(score: int) -> bool:
+	if _checkpoint_error != OK or not _awaiting_event or not _awaiting_minigame \
+			or _minigame_session == null or _minigame_session.resolved() or score < 0:
+		return false
+	var choice := _current_minigame_choice()
+	if choice.is_empty():
+		return false
+	var tier_index := EventCatalog.minigame_tier_index(choice, score)
+	if tier_index < 0:
+		return false
+	var minigame := _run_state.event_choice_minigame(choice)
+	var tier: Dictionary = minigame["tiers"][tier_index]
+	_minigame_session.score = score
+	_minigame_session.tier_index = tier_index
+	if tier.has("top"):
+		var nominal := EventCatalog.minigame_top_cash(choice)
+		_minigame_view.show_top_choice(nominal, _run_state.event_cash_preview(nominal))
+	else:
+		_minigame_view.show_reward(_reward_lines(tier))
+	return true
+
+
+## 保底/中档的最终确认；`core` 提交唯一一次写 `event_result`。
+func confirm_event_minigame_reward() -> bool:
+	if _checkpoint_error != OK or not _awaiting_minigame or _minigame_session == null \
+			or not _minigame_session.resolved():
+		return false
+	if not _minigame_session.top_branch.is_empty():
+		return false
+	return _commit_event_minigame("", {})
+
+
+## 顶档二选一：现金立即结算；契约分支选定后才抽三张并交给 `ContractView`。
+func choose_event_top_reward(branch: String) -> bool:
+	if _checkpoint_error != OK or not _awaiting_minigame or _minigame_session == null \
+			or not _minigame_session.resolved() or not _minigame_session.top_branch.is_empty():
+		return false
+	var choice := _current_minigame_choice()
+	if choice.is_empty():
+		return false
+	var tier := EventCatalog.minigame_tier(choice, _minigame_session.score)
+	if not tier.has("top"):
+		return false
+	if branch == "cash":
+		_minigame_session.top_branch = "cash"
+		return _commit_event_minigame("cash", {})
+	if branch != "contract":
+		return false
+	# 复用战后三选一的抽牌与 UI，但不写 `contract_draft` 相位、不读写战斗怜悯。
+	_minigame_contracts = MinigameSession.draw_contracts(_minigame_session)
+	if _minigame_contracts.size() != ContractDraft.DRAW_SIZE:
+		_minigame_contracts = []
+		return false
+	_minigame_session.contract_candidates = _minigame_contracts.duplicate()
+	_minigame_session.top_branch = "contract"
+	_minigame_view.visible = false
+	_awaiting_event_contract = true
+	_contract_view.show_contracts(_minigame_contracts, _run_state)
+	return true
+
+
+## 放弃小游戏：回到同一事件选项，不消耗选项、不写档。
+func abandon_event_minigame() -> bool:
+	if not _awaiting_minigame or _awaiting_event_contract:
+		return false
+	_awaiting_minigame = false
+	_awaiting_event_contract = false
+	_minigame_session = null
+	_minigame_contracts = []
+	_minigame_view.hide_all()
+	_contract_view.visible = false
+	_event_view.visible = true
+	_event_view.show_choices()
+	return true
+
+
+func _current_minigame_choice() -> Dictionary:
+	if _minigame_session == null:
+		return {}
+	var choices := _run_state.event_choices()
+	var index := _minigame_session.choice_index
+	return choices[index] if index >= 0 and index < choices.size() else {}
+
+
+func _commit_event_minigame(top_branch: String, contract: Dictionary) -> bool:
+	var session := _minigame_session
+	if session == null:
+		return false
+	var conflict_confirmed := _contract_view.is_conflict_confirmed()
+	if not _run_state.commit_event_minigame(
+		session.choice_index, session.score, top_branch, contract, conflict_confirmed
+	):
+		return false
+	_awaiting_minigame = false
+	_awaiting_event_contract = false
+	_minigame_session = null
+	_minigame_contracts = []
+	_minigame_view.hide_all()
+	_contract_view.visible = false
+	_event_view.visible = true
+	_event_view.show_result()
+	_checkpoint(RunSaveCodec.EVENT_RESULT)
+	return true
+
+
+static func _reward_lines(tier: Dictionary) -> PackedStringArray:
+	var result: Variant = tier.get("result", {})
+	var lines := PackedStringArray()
+	if not result is Dictionary or result.is_empty():
+		return lines
+	var effects: Dictionary = result
+	if effects.has("currency"):
+		lines.append("货币 +%d" % int(effects["currency"]))
+	if effects.has("heal"):
+		lines.append("生命 +%d" % int(effects["heal"]))
+	for field: String in ["add_positive", "upgrade_positive", "remove_negative"]:
+		if effects.has(field):
+			lines.append({
+				"add_positive": "获得正面印记", "upgrade_positive": "强化正面印记",
+				"remove_negative": "净化负面印记",
+			}[field])
+	return lines
 
 
 func cancel_event_lethal() -> bool:
@@ -548,6 +739,11 @@ func leave_event_result() -> bool:
 func _finish_event() -> void:
 	_awaiting_event = false
 	_awaiting_node_option = false
+	_awaiting_minigame = false
+	_awaiting_event_contract = false
+	_minigame_session = null
+	_minigame_contracts = []
+	_minigame_view.hide_all()
 	_event_view.visible = false
 	if _run_state.is_run_defeated():
 		_route_view.arm_input_grace()
@@ -582,6 +778,11 @@ func submit_node_option_leave() -> bool:
 	if _awaiting_rest:
 		return submit_rest_leave()
 	if _awaiting_event:
+		if _awaiting_event_contract:
+			# 已进入顶档契约三选一：必须先选一张才能结算。
+			return false
+		if _awaiting_minigame:
+			return abandon_event_minigame()
 		if leave_event_result():
 			return true
 		return submit_event_choice(_run_state.event_free_choice_index())
@@ -976,7 +1177,15 @@ func _on_battle_won() -> void:
 
 
 func _on_contract_chosen(contract_id: String) -> void:
-	if _checkpoint_error != OK or not _awaiting_contract:
+	if _checkpoint_error != OK:
+		return
+	if _awaiting_event_contract:
+		var event_contract := _minigame_session.contract_by_id(contract_id) if _minigame_session != null else {}
+		if event_contract.is_empty():
+			return
+		_commit_event_minigame("contract", event_contract)
+		return
+	if not _awaiting_contract:
 		return
 	for contract: Dictionary in _offered:
 		if contract.get("id") != contract_id:

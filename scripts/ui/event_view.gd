@@ -97,6 +97,14 @@ func show_result() -> void:
 	var gains: Dictionary = receipt["result"]
 	var costs: Dictionary = receipt["cost"]
 	var lines := PackedStringArray()
+	var minigame: Variant = receipt.get("minigame")
+	if minigame is Dictionary:
+		var top_choice := str(minigame.get("top_choice", ""))
+		lines.append("小游戏成绩 %d" % int(minigame.get("score", 0)))
+		if top_choice == "cash":
+			lines.append("顶档选择现金，实际到账 %d G" % int(receipt.get("currency_granted", 0)))
+		elif top_choice == "contract":
+			lines.append("顶档选择契约三选一")
 	if receipt["currency_spent"] > 0 or gains.has("currency"):
 		lines.append("货币支出 %d，获得 %d" % [receipt["currency_spent"], receipt["currency_granted"]])
 	if receipt["income_capped"]:
@@ -113,6 +121,9 @@ func show_result() -> void:
 		lines.append("交出正面印记")
 	if costs.has("add_negative"):
 		lines.append("获得负面印记")
+	var contract: Variant = receipt.get("contract")
+	if contract is Dictionary and contract.get("mark") is Dictionary:
+		lines.append("获得契约：" + ContractView.describe_mark(contract["mark"]))
 	_result_text.text = "无变化" if lines.is_empty() else "\n".join(lines)
 	_refresh_status()
 	_choice_list.hide()

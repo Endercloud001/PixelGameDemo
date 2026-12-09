@@ -491,3 +491,127 @@ func test_stack_sort_keyboard_solution_reaches_top_tier_once() -> void:
 	# 完成只上报一次：重复按键不能再次结算。
 	assert_bool(panel.handle_key(KEY_ENTER)).is_false()
 	assert_int(panel.get_moves()).is_equal(panel.get_par())
+
+
+func _touch(index: int, position: Vector2, pressed: bool, canceled: bool = false) -> InputEventScreenTouch:
+	var event := InputEventScreenTouch.new()
+	event.index = index
+	event.position = position
+	event.pressed = pressed
+	event.canceled = canceled
+	return event
+
+
+## project.godot 关闭了触摸模拟鼠标，Android 上 `Button.pressed` 不响应 ScreenTouch；
+## 放弃按钮必须直接吃 `gui_input` 的触屏按下，并在同一帧结算保底档。
+func test_touch_tap_on_give_up_button_settles_stack_sort_fallback() -> void:
+	_start_at_event(41, STACK_EVENT)
+	var panel := _stage(STACK_EVENT) as StackSortMinigame
+	var give_up := panel.get_node("GiveUp") as Button
+	assert_object(give_up).is_not_null()
+	var expected := panel.get_score()
+
+	give_up.gui_input.emit(_touch(0, give_up.size * 0.5, true))
+	assert_bool(panel.is_finished()).is_true()
+	assert_bool(_run.is_awaiting_minigame()).is_true()
+	var view := _run.get_event_minigame_view()
+	assert_bool(view.is_showing_reward()).is_true()
+	assert_bool(_run.confirm_event_minigame_reward()).is_true()
+	var receipt: Dictionary = _read()["payload"]["run_state"]["current_event_state"]["result"]
+	assert_int(int(receipt["minigame"]["score"])).is_equal(expected)
+	assert_str(_read()["payload"]["resume_phase"]).is_equal(RunSaveCodec.EVENT_RESULT)
+
+
+func test_touch_tap_on_give_up_button_settles_klotski_fallback() -> void:
+	var seed_value := _klotski_seed_for_preset(0)
+	assert_int(seed_value).is_greater(0)
+	_start_at_event(seed_value, KLOTSKI_EVENT)
+	var panel := _stage(KLOTSKI_EVENT) as KlotskiMinigame
+	var give_up := panel.get_node("GiveUp") as Button
+	assert_object(give_up).is_not_null()
+
+	give_up.gui_input.emit(_touch(0, give_up.size * 0.5, true))
+	assert_bool(panel.is_finished()).is_true()
+	assert_int(panel.get_score()).is_zero()
+	assert_bool(_run.is_awaiting_minigame()).is_true()
+	assert_bool(_run.get_event_minigame_view().is_showing_reward()).is_true()
+	give_up.gui_input.emit(_touch(0, give_up.size * 0.5, true))
+	assert_bool(_run.confirm_event_minigame_reward()).is_true()
+	var receipt: Dictionary = _read()["payload"]["run_state"]["current_event_state"]["result"]
+	assert_int(int(receipt["minigame"]["score"])).is_zero()
+	assert_int(int(receipt["minigame"]["tier"])).is_zero()
+	assert_int(int(receipt["currency_granted"])).is_zero()
+
+
+## 系统回收/手势被打断的 `canceled` 触控必须回弹清理，不能当作正常抬手落子。
+func test_touch_cancel_reverts_in_progress_drag_without_placing() -> void:
+	_start_at_event(41, STACK_EVENT)
+	var stack := _stage(STACK_EVENT) as StackSortMinigame
+	var stack_before := stack.get_board_snapshot()
+	var start := stack._column_rect(0).get_center()
+	stack.pointer_down(start, 0)
+	stack.pointer_move(start + Vector2(0, -DRAG_STEP))
+	assert_bool(stack.is_dragging()).is_true()
+	stack._gui_input(_touch(0, stack._column_rect(1).get_center(), false, true))
+	assert_bool(stack.is_dragging()).is_false()
+	assert_int(stack.get_pointer_id()).is_equal(-1)
+	assert_int(stack.get_moves()).is_zero()
+	assert_array(stack.get_board_snapshot()).is_equal(stack_before)
+	assert_str(stack.get_flash_text()).contains("手势已清理")
+	# 取消后迟到的正常抬手不能补一次落点。
+	stack._gui_input(_touch(0, stack._column_rect(1).get_center(), false))
+	assert_int(stack.get_moves()).is_zero()
+	assert_array(stack.get_board_snapshot()).is_equal(stack_before)
+
+	var seed_value := _klotski_seed_for_preset(0)
+	assert_int(seed_value).is_greater(0)
+	_start_at_event(seed_value, KLOTSKI_EVENT)
+	var klotski := _stage(KLOTSKI_EVENT) as KlotskiMinigame
+	var klotski_before := klotski.get_pieces_snapshot()
+	var main_center := klotski._rect_of(0).get_center() * KlotskiMinigame.CELL
+	klotski.pointer_down(main_center, 1)
+	klotski.pointer_move(main_center + Vector2(0, 3 * KlotskiMinigame.CELL))
+	assert_bool(klotski.is_dragging()).is_true()
+	klotski._gui_input(_touch(1, main_center + Vector2(0, 3 * KlotskiMinigame.CELL), false, true))
+	assert_bool(klotski.is_dragging()).is_false()
+	assert_int(klotski.get_pointer_id()).is_equal(-1)
+	assert_int(klotski.get_moves()).is_zero()
+	assert_array(klotski.get_pieces_snapshot()).is_equal(klotski_before)
+	assert_str(klotski.get_flash_text()).contains("手势已清理")
+	klotski._gui_input(_touch(1, main_center + Vector2(0, 3 * KlotskiMinigame.CELL), false))
+	assert_int(klotski.get_moves()).is_zero()
+	assert_array(klotski.get_pieces_snapshot()).is_equal(klotski_before)
+
+
+## 末帧拖动可能合并进抬手事件：按最终位移复算格数，不能沿用上一帧的 `_drag_cells`。
+func test_klotski_release_recomputes_final_grid_cells_from_release_position() -> void:
+	var seed_value := _klotski_seed_for_preset(0)
+	assert_int(seed_value).is_greater(0)
+	_start_at_event(seed_value, KLOTSKI_EVENT)
+	var panel := _stage(KLOTSKI_EVENT) as KlotskiMinigame
+	var vertical_center := panel._rect_of(1).get_center() * KlotskiMinigame.CELL
+
+	panel.pointer_down(vertical_center, 0)
+	# 移动帧只走 1 格（40px），抬手位置实际是 2 格（96px）。
+	panel.pointer_move(vertical_center + Vector2(0, 40))
+	panel.pointer_up(vertical_center + Vector2(0, 2 * KlotskiMinigame.CELL))
+	assert_int(panel.get_moves()).is_equal(1)
+	assert_int(int(panel.get_pieces_snapshot()[1]["y"])).is_equal(2)
+
+
+## 点空列时要同步刷新 HUD，避免提示只留在内存、界面仍显示旧文案。
+func test_stack_sort_tap_on_empty_column_updates_flash_label() -> void:
+	_start_at_event(41, STACK_EVENT)
+	var panel := _stage(STACK_EVENT) as StackSortMinigame
+	# 把第 1 列两块都搬走：先搬到第 2 列（满 3），再搬到第 3 列（满 3）。
+	_stack_drag(panel, 0, panel._column_rect(1).get_center())
+	_stack_drag(panel, 0, panel._column_rect(2).get_center())
+	assert_int((panel.get_board_snapshot()[0] as Array).size()).is_zero()
+	var moves_before := panel.get_moves()
+
+	panel._tap_column(0)
+	assert_str(panel.get_flash_text()).is_equal("该列没有色块")
+	assert_str((panel.get_node("Flash") as Label).text).is_equal("该列没有色块")
+	assert_int(panel.get_moves()).is_equal(moves_before)
+	assert_int(panel.get_selected_column()).is_equal(-1)
+

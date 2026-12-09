@@ -159,9 +159,18 @@ func _build_hud() -> void:
 	_give_up.size = Vector2(120, 40)
 	_give_up.text = "放弃本局"
 	_give_up.pressed.connect(_on_give_up)
+	_give_up.gui_input.connect(_accept_give_up_touch)
 	UiFont.apply(_give_up)
 	add_child(_give_up)
 	_update_hud()
+
+
+## Android 关闭了「触摸模拟鼠标」（project.godot），`Button.pressed` 收不到 ScreenTouch；
+## 参照 `save_menu_view._accept_touch` 直接在按下时结算，鼠标/键盘仍走 `pressed`。
+func _accept_give_up_touch(event: InputEvent) -> void:
+	if event is InputEventScreenTouch and event.pressed and not _give_up.disabled:
+		_give_up.accept_event()
+		_on_give_up()
 
 
 func _on_give_up() -> void:
@@ -279,6 +288,9 @@ func pointer_move(pos: Vector2) -> void:
 
 
 ## 松手只解析一次目标：拖过则按格吸附（非法回弹），未拖过则选中该块。
+##
+## 末帧拖动可能与抬手合并进同一个事件，因此按最终 `pos - _press_pos` 复算一次格数，
+## 避免沿用上一帧的 `_drag_cells` 漏算最后一格。
 func pointer_up(pos: Vector2) -> void:
 	if _finished or _pointer_id == -1:
 		return
@@ -287,6 +299,10 @@ func pointer_up(pos: Vector2) -> void:
 	var piece := _press_piece
 	var axis := _axis
 	var cells := _drag_cells
+	if was_dragging and not axis.is_empty():
+		var delta := pos - _press_pos
+		cells = roundi(delta.x / CELL) if axis == "x" else roundi(delta.y / CELL)
+		cells = clampi(cells, -ROWS, ROWS)
 	_pointer_id = -1
 	_dragging = false
 	_axis = ""
@@ -311,7 +327,7 @@ func cancel_gesture(reason: String = "") -> void:
 	_drag_cells = 0
 	_press_piece = -1
 	if interrupted:
-		_flash = "手势已清理，请重新按住色块" if reason.is_empty() else reason
+		_flash = "手势已清理，请重新按住滑块" if reason.is_empty() else reason
 		_update_hud()
 	queue_redraw()
 
@@ -329,7 +345,11 @@ func _gui_input(event: InputEvent) -> void:
 	if _finished:
 		return
 	if event is InputEventScreenTouch:
-		if event.pressed and _pointer_id == -1:
+		# 触控取消（系统回收/手势被打断）必须回弹清理，不能当成正常抬手提交。
+		if event.canceled and event.index == _pointer_id:
+			cancel_gesture()
+			accept_event()
+		elif event.pressed and _pointer_id == -1:
 			pointer_down(event.position, event.index)
 			accept_event()
 		elif not event.pressed and event.index == _pointer_id:

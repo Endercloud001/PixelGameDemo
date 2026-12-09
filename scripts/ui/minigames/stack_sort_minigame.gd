@@ -126,9 +126,18 @@ func _build_hud() -> void:
 	_give_up.size = Vector2(176, 40)
 	_give_up.text = "放弃结算"
 	_give_up.pressed.connect(_on_give_up)
+	_give_up.gui_input.connect(_accept_give_up_touch)
 	UiFont.apply(_give_up)
 	add_child(_give_up)
 	_update_hud()
+
+
+## Android 关闭了「触摸模拟鼠标」（project.godot），`Button.pressed` 收不到 ScreenTouch；
+## 参照 `save_menu_view._accept_touch` 直接在按下时结算，鼠标/键盘仍走 `pressed`。
+func _accept_give_up_touch(event: InputEvent) -> void:
+	if event is InputEventScreenTouch and event.pressed and not _give_up.disabled:
+		_give_up.accept_event()
+		_on_give_up()
 
 
 func _on_give_up() -> void:
@@ -341,7 +350,11 @@ func _gui_input(event: InputEvent) -> void:
 	if _finished:
 		return
 	if event is InputEventScreenTouch:
-		if event.pressed and _pointer_id == -1:
+		# 触控取消（系统回收/手势被打断）必须回弹清理，不能当成正常抬手提交。
+		if event.canceled and event.index == _pointer_id:
+			cancel_gesture()
+			accept_event()
+		elif event.pressed and _pointer_id == -1:
 			pointer_down(event.position, event.index)
 			accept_event()
 		elif not event.pressed and event.index == _pointer_id:
@@ -378,6 +391,7 @@ func _tap_column(column: int) -> void:
 	if _selected < 0:
 		if (columns[column] as Array).is_empty():
 			_flash = "该列没有色块"
+			_update_hud()
 			return
 		_selected = column
 		_flash = "已选第 %d 列，再点目标列放下" % (column + 1)

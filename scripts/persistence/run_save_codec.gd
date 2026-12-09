@@ -1,6 +1,7 @@
 class_name RunSaveCodec
 extends RefCounted
 
+const RUN_SLOT_SCHEMA_VERSION := 2
 const ROUTE_VERSION := 1
 const MAP := "map"
 const CONTRACT_DRAFT := "contract_draft"
@@ -20,12 +21,101 @@ const LOCK_FIELDS := [
 
 
 static func store(save_root: String, slot: int) -> SaveStore:
-	var schema := SaveSchema.new(SaveSchema.CURRENT_SCHEMA_VERSION, {}, _accept_payload.bind(slot))
-	return SaveStore.new(save_root, SaveSchema.RUN_SLOT, slot, schema)
+	return SaveStore.new(save_root, SaveSchema.RUN_SLOT, slot, schema(slot))
 
 
-static func _accept_payload(payload: Dictionary, _version: int, slot: int) -> bool:
-	return validation_error(payload, slot).is_empty()
+static func schema(slot: int, validator: Callable = Callable()) -> SaveSchema:
+	var accept := validator if validator.is_valid() else _accept_payload.bind(slot)
+	return SaveSchema.new(RUN_SLOT_SCHEMA_VERSION, {1: _migrate_v1}, accept)
+
+
+static func _accept_payload(payload: Dictionary, version: int, slot: int) -> bool:
+	return validation_error(payload, slot, version).is_empty()
+
+
+static func _migrate_v1(payload: Dictionary) -> Dictionary:
+	var normalized := _normalize_v1(payload)
+	if not normalized.is_empty():
+		var state: Dictionary = normalized["run_state"]
+		if state.get("selected_marks") is Array and state.get("positive_marks") is Array and state.get("negative_marks") is Array:
+			_migrate_claims(state)
+	return normalized
+
+
+static func _normalize_v1(payload: Dictionary) -> Dictionary:
+	var state: Variant = payload.get("run_state", {})
+	if not state is Dictionary:
+		return {}
+	payload["run_state"] = state
+	state["weapon_id"] = ContractDraft.DEFAULT_WEAPON
+	for field in ["selected_marks", "positive_marks", "negative_marks"]:
+		var marks: Variant = state.get(field)
+		if marks is Array:
+			for mark: Variant in marks:
+				ContractDraft.normalize_mark(mark)
+	var offers: Variant = payload.get("offered_contracts")
+	if offers is Array:
+		for contract: Variant in offers:
+			ContractDraft.normalize_contract(contract)
+	var shop: Variant = state.get("shop_state")
+	if shop is Dictionary and shop.get("slots") is Array:
+		for entry: Variant in shop["slots"]:
+			if entry is Dictionary:
+				ContractDraft.normalize_contract(entry.get("contract"))
+	return payload
+
+
+## The raw selection order is the only surviving link once v1 changes a positive tier.
+## Where v1 has no link left, preserve the existing marks without creating a new penalty.
+static func _migrate_claims(state: Dictionary) -> void:
+	var ordered: Array = state["selected_marks"]
+	var positive: Array = state["positive_marks"]
+	var negative: Array = state["negative_marks"]
+	var negative_by_position := {}
+	var negative_positions := _mark_positions(ordered, negative)
+	for index in negative_positions.size():
+		var position: int = negative_positions[index]
+		if position >= 0:
+			negative_by_position[position] = index
+	var positive_positions := _mark_positions(ordered, positive)
+	var next_id := 1
+	for index in positive.size():
+		var mark: Dictionary = positive[index]
+		if not DataValidator.is_non_empty_string(mark.get("source_contract_id")):
+			continue
+		mark["claim_id"] = next_id
+		# In v1 a missing penalty may mean purification or a positive-only grant.
+		mark["negative_purified"] = true
+		var position: int = positive_positions[index]
+		if position >= 0 and negative_by_position.has(position + 1):
+			var penalty: Dictionary = negative[negative_by_position[position + 1]]
+			var source := str(penalty.get("source_contract_id", ""))
+			if not source.is_empty() and penalty["kind"] == mark["kind"] \
+					and ContractDraft.tier_family(source) == ContractDraft.tier_family(mark["source_contract_id"]):
+				mark["negative_purified"] = false
+				penalty["claim_id"] = next_id
+		next_id += 1
+	for mark: Dictionary in negative:
+		if not mark.has("claim_id") and DataValidator.is_non_empty_string(mark.get("source_contract_id")):
+			mark["claim_id"] = next_id
+			next_id += 1
+	state["next_claim_id"] = next_id
+
+
+static func _mark_positions(ordered: Array, marks: Array) -> Array[int]:
+	var positions: Array[int] = []
+	var cursor := 0
+	for index in marks.size():
+		var mark: Dictionary = marks[index]
+		positions.append(-1)
+		for position in range(cursor, ordered.size()):
+			var raw: Dictionary = ordered[position]
+			if raw["id"] == mark["id"] and raw["kind"] == mark["kind"] \
+					and raw["effect"] == mark["effect"] and is_equal_approx(raw["amount"], mark["amount"]):
+				positions[index] = position
+				cursor = position + 1
+				break
+	return positions
 
 
 static func encode(
@@ -52,7 +142,7 @@ static func encode(
 		payload["summary_snapshot"] = {"text": summary}
 	return {
 		"archive_kind": SaveSchema.RUN_SLOT,
-		"schema_version": SaveSchema.CURRENT_SCHEMA_VERSION,
+		"schema_version": RUN_SLOT_SCHEMA_VERSION,
 		"revision": revision,
 		"saved_at_unix": int(Time.get_unix_time_from_system()),
 		"payload": payload,
@@ -60,7 +150,13 @@ static func encode(
 
 
 ## Returns the first incompatible field. No state is constructed until all checks pass.
-static func validation_error(payload: Dictionary, slot: int) -> String:
+static func validation_error(
+	payload: Dictionary, slot: int, version: int = RUN_SLOT_SCHEMA_VERSION,
+) -> String:
+	if version == 1:
+		payload = _normalize_v1(payload.duplicate(true))
+	elif version != RUN_SLOT_SCHEMA_VERSION:
+		return "schema_version"
 	if not _integer(slot, 0, 2) or not _integer(payload.get("slot_index"), slot, slot):
 		return "slot_index"
 	if not DataValidator.is_non_empty_string(payload.get("run_id")):
@@ -70,7 +166,7 @@ static func validation_error(payload: Dictionary, slot: int) -> String:
 	var state: Variant = payload.get("run_state")
 	if not state is Dictionary:
 		return "run_state"
-	var invalid_state := _state_error(state)
+	var invalid_state := _state_error(state, version)
 	if not invalid_state.is_empty():
 		return "run_state." + invalid_state
 	var route: Variant = payload.get("route")
@@ -91,7 +187,7 @@ static func validation_error(payload: Dictionary, slot: int) -> String:
 		return "resume_phase"
 	if not _valid_timing(payload.get("timing")):
 		return "timing"
-	if not _valid_offered(payload.get("offered_contracts"), phase):
+	if not _valid_offered(payload.get("offered_contracts"), phase, state["weapon_id"]):
 		return "offered_contracts"
 	if not _valid_shop(state, phase):
 		return "run_state.shop_state"
@@ -103,7 +199,9 @@ static func validation_error(payload: Dictionary, slot: int) -> String:
 	return ""
 
 
-static func _state_error(state: Dictionary) -> String:
+static func _state_error(state: Dictionary, version: int) -> String:
+	if not ContractDraft.is_weapon(state.get("weapon_id")):
+		return "weapon_id"
 	var ranges := {
 		"seed_value": [0, RouteView.MAX_SEED],
 		"floor_index": [-1, RouteGenerator.FLOOR_COUNT - 1],
@@ -137,8 +235,10 @@ static func _state_error(state: Dictionary) -> String:
 		if not marks is Array:
 			return field
 		for mark: Variant in marks:
-			if not _valid_mark(mark):
+			if not _valid_mark(mark) or mark["kind"] not in ["general", state["weapon_id"]]:
 				return field
+	if version == RUN_SLOT_SCHEMA_VERSION and not _valid_claims(state):
+		return "claim_id"
 	if state["health"] > RunState.max_health_for_marks(state["positive_marks"], state["negative_marks"]):
 		return "health"
 	var supplements: Variant = state.get("active_supplements")
@@ -151,6 +251,41 @@ static func _state_error(state: Dictionary) -> String:
 				or not _number(item.get("amount")) or item["amount"] < 0:
 			return "active_supplements"
 	return ""
+
+
+static func _valid_claims(state: Dictionary) -> bool:
+	var next: Variant = state.get("next_claim_id")
+	if not _integer(next, 1, SaveSchema.MAX_ENVELOPE_INTEGER):
+		return false
+	var positives := {}
+	var negatives := {}
+	for mark: Dictionary in state["positive_marks"]:
+		if not mark.has("claim_id"):
+			if mark.has("negative_purified") or mark.has("enhanced"):
+				return false
+			continue
+		var id: Variant = mark["claim_id"]
+		if not _valid_claim_id(mark, next) or positives.has(id) or not mark.get("negative_purified") is bool:
+			return false
+		if mark.has("enhanced") and (mark["enhanced"] != true or not mark["effect"].begins_with("mechanic.") \
+				or mark["amount"] != 1.0):
+			return false
+		positives[id] = mark
+	for mark: Dictionary in state["negative_marks"]:
+		if not mark.has("claim_id"):
+			continue
+		var id: Variant = mark["claim_id"]
+		if not _valid_claim_id(mark, next) or negatives.has(id):
+			return false
+		if positives.has(id) and (positives[id]["negative_purified"] or positives[id]["kind"] != mark["kind"]):
+			return false
+		negatives[id] = true
+	return true
+
+
+static func _valid_claim_id(mark: Dictionary, next: int) -> bool:
+	return _integer(mark.get("claim_id"), 1, next - 1) \
+		and DataValidator.is_non_empty_string(mark.get("source_contract_id"))
 
 
 static func _valid_route(route: Variant, seed_value: int) -> bool:
@@ -172,15 +307,21 @@ static func _valid_route(route: Variant, seed_value: int) -> bool:
 
 ## The returned state shares the persisted route once compatibility is verified.
 static func decode(record: Dictionary, slot: int) -> Dictionary:
-	var envelope := SaveSchema.new().validate_envelope(record, SaveSchema.RUN_SLOT)
+	var envelope := SaveSchema.new(RUN_SLOT_SCHEMA_VERSION).validate_envelope(record, SaveSchema.RUN_SLOT)
 	if envelope.is_empty():
 		return {"error": ERR_INVALID_DATA, "field": "envelope"}
-	if envelope["schema_version"] != SaveSchema.CURRENT_SCHEMA_VERSION:
+	if envelope["schema_version"] > RUN_SLOT_SCHEMA_VERSION:
 		return {"error": ERR_UNAVAILABLE, "field": "schema_version"}
 	var payload: Dictionary = envelope["payload"]
-	var field := validation_error(payload, slot)
+	var version: int = envelope["schema_version"]
+	var field := validation_error(payload, slot, version)
 	if not field.is_empty():
 		return {"error": ERR_INVALID_DATA, "field": field}
+	if version == 1:
+		payload = _migrate_v1(payload)
+		field = validation_error(payload, slot)
+		if not field.is_empty():
+			return {"error": ERR_INVALID_DATA, "field": field}
 	if payload["resume_phase"] == TERMINAL_RECEIPT:
 		return {"error": ERR_BUSY, "field": TERMINAL_RECEIPT}
 	return {
@@ -270,7 +411,7 @@ static func _valid_timing(timing: Variant) -> bool:
 	return is_equal_approx(timing["total_seconds"], timing["battle_seconds"] + timing["non_battle_seconds"])
 
 
-static func _valid_offered(offered: Variant, phase: String) -> bool:
+static func _valid_offered(offered: Variant, phase: String, weapon_id: String) -> bool:
 	if not offered is Array:
 		return false
 	if phase != CONTRACT_DRAFT:
@@ -279,24 +420,31 @@ static func _valid_offered(offered: Variant, phase: String) -> bool:
 	if offered.size() != ContractDraft.DRAW_SIZE:
 		return false
 	for contract: Variant in offered:
-		if not _valid_contract(contract) or ids.has(contract["id"]):
+		if not _valid_contract(contract) or not ContractDraft.is_available(contract, weapon_id) or ids.has(contract["id"]):
 			return false
 		ids[contract["id"]] = true
 	return true
 
 
 static func _valid_contract(contract: Variant) -> bool:
-	return contract is Dictionary and DataValidator.is_non_empty_string(contract.get("id")) \
-		and contract.get("rarity") in ContractDraft.RARITIES and contract.has("negative_mark") \
-		and _valid_mark(contract.get("mark")) \
-		and (contract["negative_mark"] == null or _valid_mark(contract["negative_mark"]) \
-			and contract["mark"]["kind"] == contract["negative_mark"]["kind"])
+	return contract is Dictionary and ContractDraft.validate_contract(contract, "contract").is_empty()
 
 
 static func _valid_mark(mark: Variant) -> bool:
-	return mark is Dictionary and mark.get("kind") in ContractDraft.KINDS \
-		and _number(mark.get("amount")) \
-		and DataValidator.validate_mark(mark, "mark", ContractDraft.EFFECTS).is_empty()
+	if not mark is Dictionary or not _number(mark.get("amount")):
+		return false
+	var kind: Variant = mark.get("kind")
+	if not kind is String or kind not in ContractDraft.KINDS:
+		return false
+	var effects := ContractDraft.EFFECTS
+	var effect: Variant = mark.get("effect")
+	if effect is String and effect.begins_with("mechanic."):
+		var mechanic: String = effect.trim_prefix("mechanic.")
+		var definition: Dictionary = ContractDraft.MECHANICS.get(mechanic, {})
+		if definition.get("weapon") != mark["kind"]:
+			return false
+		effects = [effect]
+	return DataValidator.validate_mark(mark, "mark", effects).is_empty()
 
 
 static func _valid_shop(state: Dictionary, phase: String) -> bool:
@@ -317,13 +465,13 @@ static func _valid_shop(state: Dictionary, phase: String) -> bool:
 		var entry: Variant = slots[index]
 		if index == ShopInventory.BENEDICTION_SLOT and entry == null:
 			continue
-		if not entry is Dictionary or not _valid_shop_slot(entry, index) or ids.has(entry["item_id"]):
+		if not entry is Dictionary or not _valid_shop_slot(entry, index, state["weapon_id"]) or ids.has(entry["item_id"]):
 			return false
 		ids[entry["item_id"]] = true
 	return true
 
 
-static func _valid_shop_slot(entry: Dictionary, index: int) -> bool:
+static func _valid_shop_slot(entry: Dictionary, index: int, weapon_id: String) -> bool:
 	if not DataValidator.is_non_empty_string(entry.get("item_id")) or not entry.get("sold") is bool \
 			or not _integer(entry.get("base_price"), 1, SaveSchema.MAX_ENVELOPE_INTEGER) \
 			or not _integer(entry.get("price"), 1, int(entry["base_price"])):
@@ -331,7 +479,8 @@ static func _valid_shop_slot(entry: Dictionary, index: int) -> bool:
 	if index < ShopInventory.CONTRACT_SLOTS:
 		var contract: Variant = entry.get("contract")
 		return entry.get("category") == ShopInventory.CATEGORY_CONTRACT \
-			and _valid_contract(contract) and contract["id"] == entry["item_id"]
+			and _valid_contract(contract) and contract["id"] == entry["item_id"] \
+			and ContractDraft.is_available(contract, weapon_id)
 	var is_supplement := index < ShopInventory.BENEDICTION_SLOT
 	var category := ShopInventory.CATEGORY_SUPPLEMENT if is_supplement else ShopInventory.CATEGORY_BENEDICTION
 	var item: Variant = entry.get("item")

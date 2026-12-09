@@ -133,7 +133,7 @@ func test_slots_sort_by_time_then_physical_index_and_abandon_requires_confirmati
 
 func test_locked_and_corrupt_slots_allow_only_safe_actions() -> void:
 	var future := RunSaveCodec.encode(2, "future", "map", 1, RunState.new(4), [], _run.get_timing_stats())
-	future["schema_version"] = SaveSchema.CURRENT_SCHEMA_VERSION + 1
+	future["schema_version"] = RunSaveCodec.RUN_SLOT_SCHEMA_VERSION + 1
 	var locked_json := JSON.stringify(future)
 	_save_text("run_slot_2.json", locked_json)
 	# A syntactically valid envelope can still have an unusable snapshot.
@@ -213,8 +213,8 @@ func _event_seed(event_id: String) -> int:
 	return -1
 
 
-func _enter_event(event_id: String, health: int) -> void:
-	assert_int(_run.start_run(_event_seed(event_id), SLOT)).is_equal(OK)
+func _enter_event(event_id: String, health: int, weapon_id: String = "longsword") -> void:
+	assert_int(_run.start_run(_event_seed(event_id), SLOT, weapon_id)).is_equal(OK)
 	var index := await _advance_until(RouteGenerator.TYPE_EVENT)
 	_run.get_run_state().health = health
 	assert_bool(_run.select_node(0, index)).is_true()
@@ -583,3 +583,177 @@ func test_incompatible_route_and_phase_locks_are_explicitly_rejected() -> void:
 	invalid = _read()
 	invalid["payload"]["run_state"]["battle_in_progress"] = true
 	_assert_rejected(invalid, "resume_phase")
+
+
+func test_v1_run_migrates_without_rewriting_main_or_backup() -> void:
+	var old := _v1_record(RunState.new(42), RunSaveCodec.MAP)
+	var bytes := JSON.stringify(old)
+	var store := RunSaveCodec.store(_root, SLOT)
+	for use_backup in [false, true]:
+		_save_text(SLOT_FILE, "{" if use_backup else bytes)
+		if use_backup:
+			_save_text(SLOT_FILE + ".bak", bytes)
+		var read := store.read()
+		assert_int(read.status).is_equal(SaveStore.Status.OK)
+		assert_bool(read.recovered_from_backup).is_equal(use_backup)
+		assert_int(read.envelope["schema_version"]).is_equal(2)
+		assert_str(read.envelope["payload"]["run_state"].get("weapon_id", "")).is_equal("longsword")
+		assert_int(read.envelope["revision"]).is_equal(7)
+		var path := _root.path_join(SLOT_FILE + (".bak" if use_backup else ""))
+		assert_str(FileAccess.get_file_as_string(path)).is_equal(bytes)
+
+
+
+func test_v1_pending_reward_canonicalizes_offers_and_claims_once() -> void:
+	var state := RunState.new(11)
+	assert_bool(state.advance_to(0, 0)).is_true()
+	state.begin_battle()
+	assert_bool(state.report_battle_result(true)).is_true()
+	var catalog := ContractDraft.load_catalog(ContractDraft.CATALOG_PATH)
+	var offers := catalog.filter(func(contract: Dictionary) -> bool:
+		return contract["id"] in ["attack_damage_common", "attack_range_rare", "sword_gait_epic"]
+	)
+	var legacy := _v1_record(state, RunSaveCodec.CONTRACT_DRAFT, offers)
+	var old_offers: Array = legacy["payload"]["offered_contracts"]
+	old_offers[0]["mark"]["kind"] = "sword"
+	old_offers[1]["mark"]["kind"] = "sword"
+	old_offers[1]["negative_mark"]["kind"] = "sword"
+	_save_text(SLOT_FILE, JSON.stringify(legacy))
+	assert_int(_run.resume_run(SLOT, _read())).is_equal(OK)
+	assert_array(_run.get_offered_contracts().map(func(row: Dictionary) -> String: return row["id"])) 		.is_equal(["sword_gait_epic", "attack_damage_common", "attack_range_rare"])
+	assert_str(_run.get_offered_contracts()[0]["mark"]["kind"]).is_equal("longsword")
+	assert_bool(_run.choose_contract(0)).is_true()
+	assert_bool(_run.choose_contract(0)).is_false()
+	assert_int(int(_read()["payload"]["run_state"]["reward_index"])).is_equal(1)
+
+
+func test_v1_shop_preserves_sold_prices_and_purified_holdings() -> void:
+	var state := RunState.new(11)
+	assert_bool(state.advance_to(0, 0)).is_true()
+	state.begin_battle()
+	assert_bool(state.report_battle_result(true)).is_true()
+	var catalog := ContractDraft.load_catalog(ContractDraft.CATALOG_PATH)
+	var contract: Dictionary = catalog.filter(func(row: Dictionary) -> bool:
+		return row["id"] == "attack_damage_common"
+	)[0]
+	assert_bool(state.claim_contract_reward(state.pending_reward_id(), contract)).is_true()
+	for node in range(1, RouteGenerator.NODES_PER_FLOOR):
+		assert_bool(state.advance_to(0, node)).is_true()
+		var kind := state.current_node_type()
+		if kind == RouteGenerator.TYPE_COMBAT:
+			state.begin_battle()
+			assert_bool(state.report_battle_result(true)).is_true()
+			assert_bool(state.claim_reward(state.pending_reward_id(), [])).is_true()
+			continue
+		assert_bool(state.begin_node_option()).is_true()
+		if kind == RouteGenerator.TYPE_SHOP:
+			break
+		assert_bool(state.commit_node_leave()).is_true()
+	state.currency = 999
+	assert_bool(state.commit_shop_purify()).is_true()
+	var legacy := _v1_record(state, RunSaveCodec.SHOP)
+	var snapshot: Dictionary = legacy["payload"]["run_state"]
+	snapshot["positive_marks"][0]["kind"] = "sword"
+	snapshot["selected_marks"][0]["kind"] = "sword"
+	var slots: Array = snapshot["shop_state"]["slots"]
+	slots[0]["item_id"] = contract["id"]
+	slots[0]["contract"] = contract.duplicate(true)
+	slots[0]["contract"]["mark"]["kind"] = "sword"
+	slots[0]["contract"]["negative_mark"]["kind"] = "sword"
+	slots[0]["sold"] = true
+	var price: int = slots[0]["price"]
+	_save_text(SLOT_FILE, JSON.stringify(legacy))
+	assert_int(_run.resume_run(SLOT, _read())).is_equal(OK)
+	var restored := _run.get_run_state()
+	assert_bool(restored.shop_purified_here()).is_true()
+	assert_int(restored.shop_slots()[0]["price"]).is_equal(price)
+	assert_bool(restored.shop_slots()[0]["sold"]).is_true()
+	assert_str(restored.shop_slots()[0]["contract"]["mark"]["kind"]).is_equal("longsword")
+	assert_array(restored.negative_marks).is_empty()
+	var held: Dictionary = restored.positive_marks[0]
+	assert_bool(held.get("negative_purified", false)).is_true()
+	assert_bool(held.has("claim_id")).is_true()
+	assert_bool(_run.submit_shop_leave()).is_true()
+	_reload()
+	assert_array(_run.get_run_state().negative_marks).is_empty()
+	assert_int(int(_run.get_run_state().positive_marks[0]["claim_id"])).is_equal(int(held["claim_id"]))
+
+
+func test_v1_terminal_receipt_credits_meta_v1_once_and_cleans_slot() -> void:
+	var state := RunState.new(11)
+	assert_bool(state.advance_to(0, 0)).is_true()
+	state.begin_battle()
+	assert_bool(state.report_battle_result(false, 0)).is_true()
+	state.elite_wins = 1
+	var old := _v1_record(state, RunSaveCodec.TERMINAL_RECEIPT, [], "legacy receipt")
+	var meta := MetaSaveStore.new(_root)
+	assert_int(meta.credit(0, "previous", 8)).is_equal(OK)
+	_save_text(SLOT_FILE, JSON.stringify(old))
+	_run.free()
+	_spawn()
+	assert_int(RunSaveCodec.store(_root, SLOT).read().status).is_equal(SaveStore.Status.EMPTY)
+	var paid := meta.read().envelope
+	assert_int(paid["schema_version"]).is_equal(1)
+	assert_int(paid["payload"]["meta_currency"]).is_equal(9)
+	assert_str(paid["payload"]["settled_run_ids_by_slot"][SLOT]).is_equal("legacy-run")
+	_run.free()
+	_spawn()
+	assert_int(meta.read().envelope["payload"]["meta_currency"]).is_equal(9)
+
+
+func test_v2_rejects_sword_alias_and_future_backup_locks_v1_main() -> void:
+	var state := RunState.new(11)
+	var new := RunSaveCodec.encode(SLOT, "new-run", RunSaveCodec.MAP, 7, state, [], _run.get_timing_stats())
+	new["payload"]["run_state"]["weapon_id"] = "sword"
+	_assert_rejected(new, "run_state.weapon_id")
+	var store := RunSaveCodec.store(_root, SLOT)
+	assert_int(store.write(new)).is_equal(ERR_INVALID_DATA)
+	_save_text(SLOT_FILE, JSON.stringify(_v1_record(state, RunSaveCodec.MAP)))
+	new["schema_version"] = 3
+	var future := JSON.stringify(new)
+	_save_text(SLOT_FILE + ".bak", future)
+	assert_int(store.read().status).is_equal(SaveStore.Status.FUTURE_VERSION)
+	assert_int(store.delete_archive()).is_equal(ERR_UNAVAILABLE)
+	assert_str(FileAccess.get_file_as_string(_root.path_join(SLOT_FILE + ".bak"))).is_equal(future)
+
+
+func _v1_record(state: RunState, phase: String, offered: Array = [], summary: String = "") -> Dictionary:
+	var record := RunSaveCodec.encode(SLOT, "legacy-run", phase, 7, state, offered, _run.get_timing_stats(), summary)
+	record["schema_version"] = 1
+	var snapshot: Dictionary = record["payload"]["run_state"]
+	snapshot.erase("weapon_id")
+	snapshot.erase("next_claim_id")
+	for field in ["positive_marks", "negative_marks"]:
+		for mark: Dictionary in snapshot[field]:
+			for key in ["claim_id", "negative_purified", "enhanced"]:
+				mark.erase(key)
+	return record
+
+
+func test_v2_round_trips_each_weapon_through_normal_run_entry() -> void:
+	for weapon: String in ["longsword", "dual_blades", "bow", "staff"]:
+		assert_int(_run.start_run(11, SLOT, weapon)).is_equal(OK)
+		var record := _read()
+		assert_int(record["schema_version"]).is_equal(2)
+		assert_str(record["payload"]["run_state"]["weapon_id"]).is_equal(weapon)
+		_reload()
+		assert_str(_run.get_run_state().weapon_id).is_equal(weapon)
+
+
+func test_bow_lost_knife_awards_and_saves_the_matching_attack_tier() -> void:
+	await _enter_event("lost_knife", 30, "bow")
+	assert_bool(_run.submit_event_choice(0)).is_true()
+	assert_int(_run.get_checkpoint_error()).is_equal(OK)
+	if _run.get_checkpoint_error() != OK:
+		return
+	_expect_phase(RunSaveCodec.EVENT_RESULT)
+	_reload()
+	assert_str(_run.get_run_state().weapon_id).is_equal("bow")
+	var held := _run.get_run_state().positive_marks.filter(func(mark: Dictionary) -> bool:
+		return mark.get("source_contract_id") == "bow_attack_damage_common"
+	)
+	assert_int(held.size()).is_equal(1)
+	if not held.is_empty():
+		assert_str(held[0]["kind"]).is_equal("bow")
+		assert_str(held[0]["rarity"]).is_equal("common")
+		assert_float(held[0]["amount"]).is_equal_approx(0.10, 0.0001)

@@ -26,15 +26,17 @@ static func build_slots(
 	refresh_count: int,
 	owned_benedictions: Array,
 	positive_marks: Array,
-	excluded_ids: Array = []
+	excluded_ids: Array = [],
+	weapon_id: String = ContractDraft.DEFAULT_WEAPON,
 ) -> Array:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash("%d:shop:%d:%d:%d" % [seed_value, floor_index, node_index, refresh_count])
 	var discount := discount_multiplier(owned_benedictions)
 	var slots: Array = []
-	for contract: Variant in _pick_contracts(
-		_contracts(), positive_marks, excluded_ids, rng, CONTRACT_SLOTS
-	):
+	var catalog := _contracts().filter(func(contract: Dictionary) -> bool:
+		return ContractDraft.is_available(contract, weapon_id)
+	)
+	for contract: Variant in _pick_contracts(catalog, positive_marks, excluded_ids, rng, CONTRACT_SLOTS):
 		slots.append(_contract_slot(contract, rng, discount))
 	for supplement: Variant in _pick_weighted_unique(
 		ShopItems.supplement_pool(), excluded_ids, rng, SUPPLEMENT_SLOTS

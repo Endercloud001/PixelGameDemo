@@ -195,10 +195,12 @@ func _on_abandon_slot_requested(slot_index: int, run_id: String) -> void:
 
 
 ## An unbound run is available for gameplay fixtures.
-func start_run(seed_value: int, slot_index: int = -1) -> Error:
+func start_run(
+	seed_value: int, slot_index: int = -1, weapon_id: String = ContractDraft.DEFAULT_WEAPON,
+) -> Error:
 	if _checkpoint_error != OK:
 		return _checkpoint_error
-	if slot_index < -1 or slot_index > 2:
+	if slot_index < -1 or slot_index > 2 or not ContractDraft.is_weapon(weapon_id):
 		return ERR_INVALID_PARAMETER
 	if slot_index >= 0 and (seed_value < 0 or seed_value > RouteView.MAX_SEED):
 		return ERR_INVALID_PARAMETER
@@ -212,7 +214,7 @@ func start_run(seed_value: int, slot_index: int = -1) -> Error:
 	_save_store = store
 	_revision = _start_slot_revision(previous) if error == OK else -1
 	_run_id = Crypto.new().generate_random_bytes(16).hex_encode()
-	_run_state = RunState.new(seed_value)
+	_run_state = RunState.new(seed_value, [], weapon_id)
 	_route = _run_state.get_route()
 	_route_view.set_seed_text(str(seed_value))
 	_resume_phase = RunSaveCodec.MAP
@@ -678,7 +680,7 @@ func restart_same_seed() -> bool:
 		if slot.status != SettlementCoordinator.SlotStatus.EMPTY:
 			_message_label.text += "\n该栏位暂不可用"
 			return false
-	var error := start_run(_run_state.seed_value, _slot_index)
+	var error := start_run(_run_state.seed_value, _slot_index, _run_state.weapon_id)
 	if error != OK and _awaiting_restart:
 		_message_label.text = get_summary_text() + "\n该栏位暂不可用"
 	return error == OK
@@ -953,7 +955,7 @@ func _on_battle_won() -> void:
 		return
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash("%d:%d" % [_run_state.seed_value, _run_state.reward_index])
-	_offered = ContractDraft.draw(_catalog, _run_state.pity_offset_permille, rng)
+	_offered = ContractDraft.draw(_catalog, _run_state.pity_offset_permille, rng, _run_state.weapon_id)
 	# 怜悯在玩家选择前结算，重开界面不会重掷或再次累加。
 	_run_state.apply_pity_update(ContractDraft.next_offset(_run_state.pity_offset_permille, _offered))
 	_awaiting_contract = true

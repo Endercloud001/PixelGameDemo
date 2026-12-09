@@ -64,6 +64,7 @@
 	],
 	"required_data_json": [
 		"res://data/contracts/vertical_slice_2.json",
+		"res://data/contracts/weapon_counterparts.json",
 		"res://data/economy/economy_rules.json",
 		"res://data/economy/events.json",
 		"res://data/economy/shop_items.json",

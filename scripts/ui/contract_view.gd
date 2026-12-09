@@ -97,6 +97,8 @@ static func rarity_name(rarity: String) -> String:
 static func describe_mark(mark: Variant) -> String:
 	if not mark is Dictionary:
 		return NO_NEGATIVE_TEXT
+	if mark.has("description"):
+		return str(mark["description"])
 	var effect: String = str(mark.get("effect", ""))
 	var amount := float(mark.get("amount", 0.0))
 	var prefix := "+" if amount >= 0.0 else MINUS_SIGN

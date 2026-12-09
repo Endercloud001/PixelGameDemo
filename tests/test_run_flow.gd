@@ -497,18 +497,19 @@ func test_defeat_waits_for_explicit_button_then_restarts_with_the_same_seed() ->
 
 
 func test_second_battle_ends_with_summary_merging_same_mark_id_and_restarts() -> void:
-	# 种子 1 第 1 层为 [combat, combat, shop, elite, ...]，走完商店后在精英前进入结算。
-	_run.start_run(1)
+	# 种子 799 的前两场可领取同组的普通、罕见生命印记，随后进入商店。
+	const SEED := 799
+	_run.start_run(SEED)
 	assert_str(RouteGenerator.node_at(_run.get_route(), 0, 2)["type"]).is_equal(RouteGenerator.TYPE_SHOP)
 	await _enter_and_win(0, 0)
-	# 种子 1 首场提供 max_health_common (+10% / -3%)，次场提供 max_health_rare (+20% / -4%)。
+	# 首场提供 max_health_common (+10% / -3%)，次场提供 max_health_rare (+20% / -4%)。
 	assert_str(_run.get_offered_contracts()[0]["id"]).is_equal("max_health_common")
 	assert_bool(_run.choose_contract(0)).is_true()
 	assert_bool(_run.is_awaiting_restart()).is_false()
 
 	await _enter_and_win(0, 1)
-	assert_str(_run.get_offered_contracts()[1]["id"]).is_equal("max_health_rare")
-	assert_bool(_run.choose_contract(1)).is_true()
+	assert_str(_run.get_offered_contracts()[2]["id"]).is_equal("max_health_rare")
+	assert_bool(_run.choose_contract(2)).is_true()
 	assert_bool(_run.is_awaiting_restart()).is_false()
 
 	# 同一印记 id 取绝对值更大者：+10% 被 +20% 覆盖，-3% 被 -4% 覆盖，不叠加。
@@ -581,7 +582,7 @@ func test_second_battle_ends_with_summary_merging_same_mark_id_and_restarts() ->
 	assert_str(_run.get_message_text()).is_empty()
 	assert_bool(_route_view().visible).is_true()
 	var reset_state := _run.get_run_state()
-	assert_int(reset_state.seed_value).is_equal(1)
+	assert_int(reset_state.seed_value).is_equal(SEED)
 	assert_int(reset_state.floor_index).is_equal(-1)
 	assert_int(reset_state.node_index).is_equal(-1)
 	assert_int(reset_state.health).is_equal(RunState.INITIAL_HEALTH)

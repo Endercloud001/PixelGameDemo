@@ -202,3 +202,16 @@ static func validate_number(
 static func _is_forbidden_floor_field(field: String) -> bool:
 	var pattern := RegEx.create_from_string(FLOOR_PRICE_OR_REWARD_PATTERN)
 	return pattern.search(field) != null
+
+
+## 机制参数以名称约束单位。帧数、次数、范围和整数伤害均为正整数。
+static func is_mechanic_parameter(key: String, value: Variant) -> bool:
+	if not (value is int or value is float) or not is_finite(float(value)) or value <= 0:
+		return false
+	if key.ends_with("_ratio"):
+		return value <= (2.0 if key == "heal_ratio" else 1.0)
+	if key.ends_with("_scale"):
+		return value <= 3.0
+	if key.ends_with("_degrees"):
+		return value <= 180.0
+	return floorf(value) == value and value <= 3600

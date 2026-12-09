@@ -180,7 +180,7 @@ func test_future_and_io_error_slots_are_protected_from_both_cleanup_paths() -> v
 	assert_int(coordinator.settle(_receipt(0, "A", 4))).is_equal(OK)
 	assert_int(coordinator.settle(_receipt(1, "B", 5))).is_equal(OK)
 	assert_int(_put_run(0, "A")).is_equal(OK)
-	assert_int(_put_run(0, "A", ".bak", 2)).is_equal(OK)
+	assert_int(_put_run(0, "A", ".bak", RunSaveCodec.RUN_SLOT_SCHEMA_VERSION + 1)).is_equal(OK)
 	assert_int(_put_run(1, "B")).is_equal(OK)
 	var fault := func(path: String) -> Variant:
 		return {"error": ERR_FILE_NO_PERMISSION} if path.get_file() == SLOT_1 else null
@@ -244,7 +244,7 @@ func _balance(coordinator: SettlementCoordinator) -> int:
 
 
 func _slot_payload(slot: int) -> Dictionary:
-	return SaveStore.new(_root, SaveSchema.RUN_SLOT, slot).read().envelope.get("payload", {})
+	return JSON.parse_string(FileAccess.get_file_as_string(_root.path_join("run_slot_%d.json" % slot)))["payload"]
 
 
 func _assert_mirrored() -> void:
@@ -277,3 +277,32 @@ func _put(file_name: String, content: String) -> Error:
 func _assert_slot_empty(slot: int) -> void:
 	for suffix in [".tmp", ".bak.tmp", ".bak", ""]:
 		assert_bool(FileAccess.file_exists(_root.path_join("run_slot_%d.json%s" % [slot, suffix]))).is_false()
+
+
+func test_minimal_terminal_receipts_skip_the_resumable_validator() -> void:
+	for version in [1, 2]:
+		var slot: int = version - 1
+		var receipt := _receipt(slot, "minimal-%d" % version, version + 3)
+		receipt["resume_phase"] = SettlementCoordinator.TERMINAL_RECEIPT
+		var record := {
+			"archive_kind": SaveSchema.RUN_SLOT, "schema_version": version,
+			"revision": 1, "saved_at_unix": 1, "payload": receipt,
+		}
+		assert_int(_put("run_slot_%d.json" % slot, JSON.stringify(record))).is_equal(OK)
+	var coordinator := SettlementCoordinator.new(_root, {}, RunSaveCodec.validation_error)
+	var reconciled := coordinator.reconcile()
+	for slot in [0, 1]:
+		assert_int(reconciled[slot].status).is_equal(SettlementCoordinator.SlotStatus.EMPTY)
+		_assert_slot_empty(slot)
+	assert_int(_balance(coordinator)).is_equal(9)
+
+	assert_int(coordinator.settle(_receipt(2, "minimal-written", 6))).is_equal(OK)
+	_assert_slot_empty(2)
+	assert_int(_balance(coordinator)).is_equal(15)
+
+
+	var invalid := _receipt(2, "invalid-weapon", 6)
+	invalid["run_state"] = {"weapon_id": "sword"}
+	assert_int(coordinator.settle(invalid)).is_equal(ERR_INVALID_DATA)
+	_assert_slot_empty(2)
+	assert_int(_balance(coordinator)).is_equal(15)

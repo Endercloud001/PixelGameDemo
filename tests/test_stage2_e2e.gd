@@ -1,9 +1,10 @@
 extends GdUnitTestSuite
 
 ## 种子 14 首层有双怪，前两间商店依次售卖休息处全选和商店折扣。
+## 阶段 5 为第 2、3 层追加专属事件后，六次事件抽取的确定性顺序随之更新。
 const SEED := 14
 const RunSceneFixture = preload("res://tests/support/run_scene_fixture.gd")
-const EVENT_IDS := ["pawn_step", "lost_knife", "second_stamp", "night_watch", "paper_bird", "odd_cup"]
+const EVENT_IDS := ["pawn_step", "lost_knife", "second_stamp", "warm_stone", "night_watch", "empty_drawer"]
 
 var _run: RunController
 
@@ -257,7 +258,7 @@ func _play_route() -> Array:
 
 
 func test_two_complete_runs_reproduce_route_shelves_events_and_settlements() -> void:
-	assert_int(EventCatalog.events().size()).is_equal(12)
+	assert_int(EventCatalog.events().size()).is_greater_equal(EventCatalog.MIN_EVENTS)
 	_run.start_run(SEED)
 	var first := await _play_route()
 	await _ticks(RunController.RESTART_GRACE_TICKS + 1)

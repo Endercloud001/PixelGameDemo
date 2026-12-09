@@ -1,4 +1,4 @@
-[gd_scene load_steps=11 format=3]
+[gd_scene load_steps=12 format=3]
 
 [ext_resource type="Script" path="res://scripts/run/run_controller.gd" id="1_run_controller"]
 [ext_resource type="PackedScene" path="res://scenes/ui/route_view.tscn" id="2_route_view"]
@@ -10,6 +10,7 @@
 [ext_resource type="PackedScene" path="res://scenes/ui/event_view.tscn" id="8_event_view"]
 [ext_resource type="Script" path="res://scripts/ui/title_view.gd" id="9_title_view"]
 [ext_resource type="Script" path="res://scripts/ui/save_slot_view.gd" id="10_save_slot_view"]
+[ext_resource type="Script" path="res://scripts/ui/minigame_view.gd" id="11_minigame_view"]
 
 [node name="Run" type="Control"]
 layout_mode = 3
@@ -41,6 +42,148 @@ visible = false
 visible = false
 
 [node name="RoomSlot" type="Node2D" parent="."]
+
+[node name="MinigameView" type="CanvasLayer" parent="."]
+layer = 9
+visible = false
+script = ExtResource("11_minigame_view")
+
+[node name="Background" type="ColorRect" parent="MinigameView"]
+offset_right = 640.0
+offset_bottom = 360.0
+color = Color(0.07, 0.06, 0.1, 0.96)
+
+[node name="Board" type="Control" parent="MinigameView"]
+offset_right = 640.0
+offset_bottom = 360.0
+
+[node name="Title" type="Label" parent="MinigameView/Board"]
+offset_left = 20.0
+offset_top = 12.0
+offset_right = 620.0
+offset_bottom = 36.0
+mouse_filter = 2
+
+[node name="Subtitle" type="Label" parent="MinigameView/Board"]
+offset_left = 20.0
+offset_top = 40.0
+offset_right = 620.0
+offset_bottom = 64.0
+mouse_filter = 2
+
+[node name="Body" type="Label" parent="MinigameView/Board"]
+offset_left = 20.0
+offset_top = 68.0
+offset_right = 620.0
+offset_bottom = 108.0
+mouse_filter = 2
+autowrap_mode = 3
+
+[node name="PanelHost" type="Control" parent="MinigameView/Board"]
+offset_left = 80.0
+offset_top = 116.0
+offset_right = 560.0
+offset_bottom = 266.0
+mouse_filter = 2
+
+[node name="Abandon" type="ColorRect" parent="MinigameView/Board"]
+offset_left = 20.0
+offset_top = 312.0
+offset_right = 180.0
+offset_bottom = 348.0
+color = Color(0.19, 0.25, 0.3, 1)
+
+[node name="Label" type="Label" parent="MinigameView/Board/Abandon"]
+offset_left = 10.0
+offset_right = 150.0
+offset_bottom = 36.0
+mouse_filter = 2
+vertical_alignment = 1
+text = "放弃小游戏"
+
+[node name="Reward" type="Control" parent="MinigameView"]
+visible = false
+offset_right = 640.0
+offset_bottom = 360.0
+
+[node name="Text" type="Label" parent="MinigameView/Reward"]
+offset_left = 60.0
+offset_top = 100.0
+offset_right = 580.0
+offset_bottom = 220.0
+mouse_filter = 2
+horizontal_alignment = 1
+vertical_alignment = 1
+autowrap_mode = 3
+
+[node name="Confirm" type="ColorRect" parent="MinigameView/Reward"]
+offset_left = 220.0
+offset_top = 250.0
+offset_right = 420.0
+offset_bottom = 290.0
+color = Color(0.19, 0.25, 0.3, 1)
+
+[node name="Label" type="Label" parent="MinigameView/Reward/Confirm"]
+offset_left = 10.0
+offset_right = 190.0
+offset_bottom = 40.0
+mouse_filter = 2
+horizontal_alignment = 1
+vertical_alignment = 1
+text = "确认领取"
+
+[node name="Top" type="Control" parent="MinigameView"]
+visible = false
+offset_right = 640.0
+offset_bottom = 360.0
+
+[node name="Title" type="Label" parent="MinigameView/Top"]
+offset_left = 20.0
+offset_top = 80.0
+offset_right = 620.0
+offset_bottom = 108.0
+mouse_filter = 2
+text = "顶档二选一"
+
+[node name="Cash" type="ColorRect" parent="MinigameView/Top"]
+offset_left = 60.0
+offset_top = 130.0
+offset_right = 300.0
+offset_bottom = 194.0
+color = Color(0.19, 0.25, 0.3, 1)
+
+[node name="Label" type="Label" parent="MinigameView/Top/Cash"]
+offset_left = 8.0
+offset_right = 232.0
+offset_bottom = 64.0
+mouse_filter = 2
+horizontal_alignment = 1
+vertical_alignment = 1
+autowrap_mode = 3
+
+[node name="Contract" type="ColorRect" parent="MinigameView/Top"]
+offset_left = 340.0
+offset_top = 130.0
+offset_right = 580.0
+offset_bottom = 194.0
+color = Color(0.19, 0.25, 0.3, 1)
+
+[node name="Label" type="Label" parent="MinigameView/Top/Contract"]
+offset_left = 8.0
+offset_right = 232.0
+offset_bottom = 64.0
+mouse_filter = 2
+horizontal_alignment = 1
+vertical_alignment = 1
+autowrap_mode = 3
+
+[node name="Note" type="Label" parent="MinigameView/Top"]
+offset_left = 20.0
+offset_top = 212.0
+offset_right = 620.0
+offset_bottom = 280.0
+mouse_filter = 2
+autowrap_mode = 3
 
 [node name="TitleView" type="CanvasLayer" parent="."]
 layer = 10

@@ -2,11 +2,34 @@ extends GdUnitTestSuite
 
 const SHOP_ITEMS_WITHOUT_HEAL := "user://test_event_shop_items_without_heal.json"
 
+## 阶段 4 的 12 条跨层共享事件必须按原顺序、原适用楼层与原选项顺序保留。
+const SHARED_IDS: Array[String] = [
+	"blood_scale", "rain_well", "closed_counter", "lost_knife", "second_stamp",
+	"back_alley", "pawn_step", "odd_cup", "paper_bird", "night_watch",
+	"warm_stone", "empty_drawer",
+]
+const SHARED_CHOICES := {
+	"blood_scale": ["sell", "buy", "leave"],
+	"rain_well": ["drink", "draw", "leave"],
+	"closed_counter": ["take", "leave"],
+	"lost_knife": ["claim", "leave"],
+	"second_stamp": ["etch", "leave"],
+	"back_alley": ["clean", "leave"],
+	"pawn_step": ["pawn", "leave"],
+	"odd_cup": ["bet", "leave"],
+	"paper_bird": ["redeem", "leave"],
+	"night_watch": ["watch", "leave"],
+	"warm_stone": ["hold", "leave"],
+	"empty_drawer": ["open", "leave"],
+}
+
 
 func after_test() -> void:
 	if FileAccess.file_exists(SHOP_ITEMS_WITHOUT_HEAL):
 		ShopItems.reload_items()
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(SHOP_ITEMS_WITHOUT_HEAL))
+	EventCatalog.reload_catalog()
+	MinigameRegistry.reset()
 
 
 func _data() -> Dictionary:
@@ -24,13 +47,67 @@ func _choice(data: Dictionary, event_id: String, choice_index: int = 0) -> Dicti
 	return {}
 
 
-func test_catalog_loads_twelve_distinct_events_spanning_three_floors() -> void:
+func _event(data: Dictionary, event_id: String) -> Dictionary:
+	for event: Dictionary in data["events"]:
+		if event["id"] == event_id:
+			return event
+	return {}
+
+
+func _shared_only(count: int = 12) -> Array:
+	var entries: Array = _data()["events"]
+	return entries.slice(0, count)
+
+
+func _minigame_choice() -> Dictionary:
+	return {
+		"id": "flip",
+		"label": "翻牌小游戏，按成绩领奖",
+		"cost": {},
+		"minigame": {
+			"id": "stub",
+			"tiers": [
+				{"min_score": 0, "result": {}},
+				{"min_score": 3, "result": {"currency": 18}},
+				{"min_score": 5, "top": {"cash": 40, "contract": 36}},
+			],
+		},
+		"lethal_warning": false,
+		"is_free": false,
+	}
+
+
+## 把测试用小游戏选项挂在共享事件 `lost_knife` 的「离开」之前。
+func _with_minigame() -> Dictionary:
+	var data := _data()
+	_event(data, "lost_knife")["choices"].insert(1, _minigame_choice())
+	return data
+
+
+func _minigame(data: Dictionary) -> Dictionary:
+	return _event(data, "lost_knife")["choices"][1]["minigame"]
+
+
+func test_catalog_keeps_twelve_shared_events_and_adds_floor_specific_content() -> void:
 	var catalog := EventCatalog.load_catalog()
-	assert_int(catalog.size()).is_equal(12)
+	assert_int(catalog.size()).is_greater_equal(EventCatalog.MIN_EVENTS)
+	var ids: Array = catalog.map(func(entry: Dictionary) -> String: return entry["id"])
+	assert_array(ids.slice(0, SHARED_IDS.size())).is_equal(SHARED_IDS)
 	for event: Dictionary in catalog:
-		assert_int(int(event["floor_min"])).is_equal(1)
-		assert_int(int(event["floor_max"])).is_equal(3)
 		assert_bool(event["once_per_run"]).is_true()
+		if SHARED_IDS.has(event["id"]):
+			assert_int(int(event["floor_min"])).is_equal(1)
+			assert_int(int(event["floor_max"])).is_equal(3)
+			var order: Array = event["choices"].map(func(choice: Dictionary) -> String: return choice["id"])
+			assert_array(order).is_equal(SHARED_CHOICES[event["id"]])
+	var floor_two := catalog.filter(func(entry: Dictionary) -> bool:
+		return int(entry["floor_min"]) == 2 and int(entry["floor_max"]) == 2
+	)
+	var floor_three := catalog.filter(func(entry: Dictionary) -> bool:
+		return int(entry["floor_min"]) == 3 and int(entry["floor_max"]) == 3
+	)
+	assert_int(floor_two.size()).is_greater_equal(1)
+	assert_int(floor_three.size()).is_greater_equal(1)
 	assert_str(_errors(_data())).is_empty()
 
 
@@ -52,7 +129,8 @@ func test_rejects_event_catalog_when_shop_has_no_healing_supplement() -> void:
 
 func test_rejects_short_pool_duplicate_id_blank_text_and_invalid_floor_metadata() -> void:
 	var data := _data()
-	data["events"].pop_back()
+	for _removal in 5:
+		data["events"].pop_back()
 	assert_str(_errors(data)).contains("at least 12")
 	data = _data()
 	var event: Dictionary = data["events"][1]
@@ -168,3 +246,125 @@ func test_rejects_unknown_fields_and_recursive_floor_multipliers() -> void:
 	assert_str(errors).contains("unknown field minigame_ref")
 	assert_str(errors).contains("unknown field reward_by_floor_multiplier")
 	assert_str(errors).contains("含楼层相关价格/奖励乘数字段")
+
+
+func test_reachable_history_rejects_total_count_passing_but_exhausted_floor() -> void:
+	# 总量 12、每层都 ≥2，却存在「前层先抽走 a、b 后第二层只剩 1 条」的可达历史。
+	var data := _data()
+	var events: Array = _shared_only(12)
+	data["events"] = events
+	for index in 8:
+		events[index]["floor_min"] = 1
+		events[index]["floor_max"] = 1
+	for index in [0, 1]:
+		events[index]["floor_max"] = 2
+	events[8]["floor_min"] = 2
+	events[8]["floor_max"] = 2
+	for index in [9, 10, 11]:
+		events[index]["floor_min"] = 3
+		events[index]["floor_max"] = 3
+	var errors := _errors(data)
+	assert_int(events.size()).is_equal(12)
+	assert_str(errors).contains("floor 2 can be exhausted")
+	assert_str(errors).contains("requires at least 2")
+
+
+func test_reachable_history_accepts_three_floor_exclusive_and_current_mixed_catalog() -> void:
+	# 三层各自专属 4/4/4 恰好可走完：每层抽完两层，下一层仍有整层可用。
+	var data := _data()
+	var events: Array = _shared_only(12)
+	data["events"] = events
+	for index in 12:
+		if index < 4:
+			events[index]["floor_min"] = 1
+			events[index]["floor_max"] = 1
+		elif index < 8:
+			events[index]["floor_min"] = 2
+			events[index]["floor_max"] = 2
+		else:
+			events[index]["floor_min"] = 3
+			events[index]["floor_max"] = 3
+	assert_str(_errors(data)).is_empty()
+	# 正式目录：12 条共享 + 每层 2 条专属，精确守护仍通过。
+	assert_str(_errors(_data())).is_empty()
+
+
+func test_accepts_registered_minigame_choice_with_fallback_and_top_tier() -> void:
+	var data := _with_minigame()
+	assert_str(_errors(data)).is_empty()
+	var choice: Dictionary = _event(data, "lost_knife")["choices"][1]
+	assert_int(EventCatalog.minigame_tier_index(choice, 0)).is_equal(0)
+	assert_int(EventCatalog.minigame_tier_index(choice, 3)).is_equal(1)
+	assert_int(EventCatalog.minigame_tier_index(choice, 99)).is_equal(2)
+	assert_int(EventCatalog.minigame_top_cash(choice)).is_equal(40)
+
+
+func test_rejects_unregistered_minigame_and_bad_tier_configuration() -> void:
+	var data := _with_minigame()
+	_minigame(data)["id"] = "ghost_game"
+	assert_str(_errors(data)).contains("is not a registered minigame")
+
+	data = _with_minigame()
+	(_minigame(data)["tiers"] as Array)[0]["min_score"] = 1
+	assert_str(_errors(data)).contains("must be 0 for the fallback tier")
+
+	data = _with_minigame()
+	(_minigame(data)["tiers"] as Array)[1]["min_score"] = 0
+	assert_str(_errors(data)).contains("must strictly increase")
+
+	data = _with_minigame()
+	(_minigame(data)["tiers"] as Array)[2]["min_score"] = 2
+	assert_str(_errors(data)).contains("must strictly increase")
+
+
+func test_rejects_top_tier_over_40_gold_or_wrong_contract_value() -> void:
+	var data := _with_minigame()
+	_minigame(data)["tiers"][2]["top"]["cash"] = 41
+	assert_str(_errors(data)).contains("cash must be an integer in 1 through 40")
+
+	data = _with_minigame()
+	_minigame(data)["tiers"][2]["top"]["contract"] = 40
+	assert_str(_errors(data)).contains("must equal the 36 G nominal value")
+
+	data = _with_minigame()
+	_minigame(data)["tiers"][2]["top"]["extra"] = 10
+	assert_str(_errors(data)).contains("unknown field extra")
+
+
+func test_rejects_misplaced_duplicate_or_missing_top_tier_and_tier_rewards_over_40() -> void:
+	var data := _with_minigame()
+	_minigame(data)["tiers"][1]["result"]["currency"] = 41
+	assert_str(_errors(data)).contains("reward exceeds 40 G")
+
+	data = _with_minigame()
+	var tiers: Array = _minigame(data)["tiers"]
+	var top: Dictionary = tiers[2]
+	tiers[2] = tiers[1]
+	tiers[1] = top
+	assert_str(_errors(data)).contains("top tier must be the last tier")
+
+	data = _with_minigame()
+	_minigame(data)["tiers"].append({"min_score": 9, "top": {"cash": 40, "contract": 36}})
+	assert_str(_errors(data)).contains("allows only one top tier")
+
+	data = _with_minigame()
+	_minigame(data)["tiers"].pop_back()
+	assert_str(_errors(data)).contains("requires a top tier")
+
+
+func test_rejects_minigame_with_cost_outcomes_multiplier_or_as_free_exit() -> void:
+	var data := _with_minigame()
+	_event(data, "lost_knife")["choices"][1]["cost"] = {"currency": 5}
+	assert_str(_errors(data)).contains("minigame choice cannot consume resources")
+
+	data = _with_minigame()
+	_event(data, "lost_knife")["choices"][1]["outcomes"] = [{"weight": 1, "result": {}}]
+	assert_str(_errors(data)).contains("cannot combine outcomes with minigame")
+
+	data = _with_minigame()
+	_minigame(data)["tiers"][1]["score_multiplier"] = 2
+	assert_str(_errors(data)).contains("unknown field score_multiplier")
+
+	data = _with_minigame()
+	_event(data, "lost_knife")["choices"][1]["is_free"] = true
+	assert_str(_errors(data)).contains("minigame choice cannot be the free exit")

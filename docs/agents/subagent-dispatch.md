@@ -49,6 +49,7 @@ Orca 返回 `ready` 后，由 worker 开工时报告任务 ID、实际模型及�
 - 派发只读评审前先核验评审员能读取工作树与 `gh`；失败时明确转入带 base/head SHA 的 diff、文件快照与 Issue 快照审查，并在回报注明来源 SHA。
 - 释放工作树前由主控核验 `reports/<run-id>/` 关键证据可读，并保留必要报告到主工作区可追溯位置。
 - PR 的 `review-snapshot-attempt-*` 产物包含实测合并候选的 diff、源码快照、base/head 和测试证据。需要补 Issue 快照或转移 worker 报告时，在主工作区运行 `python -B scripts/tools/evidence_guard.py --review-base <完整 SHA> --review-head <完整 SHA> --review-output reports/<交接目录> --attachment <Issue 快照或报告路径>`。逐个用 `--attachment` 添加验收文件。路径缺失、不可读或重名会阻止发布交接目录。评审记录引用 `review.json` 的 base/head，冲突解决后重新生成。
+- 测试证据绑定被测提交：`scripts/run_tests.ps1` 结束时写 `reports/<runName>/test_manifest.json`（UTF-8 无 BOM），字段含 `schema_version`、`commit_sha`、`tree_sha`、`worktree_clean`、`scope`、`godot_version`、`junit_path`、`junit_sha256`、`junit_suites/tests/failures/errors/skipped`、`import_exit`、`test_exit`、`entry_exit`。组包时加 `--test-manifest <清单路径>`：`evidence_guard.py` 会复算 JUnit SHA-256 与计数，并要求清单属于候选 head、`worktree_clean=true`、`scope="full"`、三项退出码为零且 JUnit 有正用例、0 失败/错误。旧报告、脏工作树或 `-Suite` 局部套件的结果只能作诊断附件（`--allow-dirty` / `--allow-partial` 仅用于诊断），不得作为合并证据。
 - 不同 `installed_apk_sha256` 的设备成绩不得混算；设备、采样源、完整秒数量、警告列表与门禁结论必须随汇总保留。
 - 采样源分列：`Godot RenderingServer.frame_post_draw` 与 `surfaceflinger_fps` 不得合并；空 `surfaceflinger_fps` 或只有 `refresh_ns` 的记录保持空值，不换算成实测 FPS。
 - 测试门禁分栏记录资源导入/进程退出诊断（`native_exit`）与 JUnit 失败数：非零诊断不隐去，退出码 0 的 JUnit 报告不因诊断失败被改写。

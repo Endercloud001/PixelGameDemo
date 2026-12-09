@@ -69,7 +69,9 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $junit = Get-ChildItem -Path reports -Filter results.xml -File -Recurse
           $diagnostic = Join-Path $junit.Directory.Parent.FullName 'diagnostics.log'
-          python -B scripts/tools/evidence_guard.py --review-base $base --review-head $env:GITHUB_SHA --review-output reports/review --attachment $diagnostic --attachment $junit.FullName
+          $manifest = @(Get-ChildItem -Path reports -Filter test_manifest.json -File -Recurse)
+          if ($manifest.Count -ne 1) { throw "应恰有 1 份 test_manifest.json，实际 $($manifest.Count)" }
+          python -B scripts/tools/evidence_guard.py --review-base $base --review-head $env:GITHUB_SHA --review-output reports/review --test-manifest $manifest[0].FullName --attachment $diagnostic --attachment $junit.FullName
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Upload tested candidate review snapshot
@@ -89,6 +91,7 @@ jobs:
           path: |
             reports/test-*/diagnostics.log
             reports/test-*/report_1/results.xml
+            reports/test-*/test_manifest.json
           if-no-files-found: warn
           retention-days: 7
 

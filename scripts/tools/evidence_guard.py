@@ -13,12 +13,17 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
+import xml.etree.ElementTree as ET
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Sequence
 
 FULL_SHA_RE = re.compile(r"^[0-9a-f]{40}$")
+JUNIT_SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
+
+TEST_MANIFEST_SCHEMA_VERSION = 1
 
 # 父进程可能带着 linked worktree 的 Git 环境；临时仓库校验必须隔离这些变量。
 _STRIPPED_GIT_ENV = frozenset(
@@ -178,12 +183,23 @@ def check_prototype_pointer(
     }
 
 
-def write_review_bundle(repo, base_sha, head_sha, output, attachments=()) -> Path:
-    """保存提交对象的快照和能实际读取的取证附件，输出目录应由主控持有。"""
+def write_review_bundle(repo, base_sha, head_sha, output, attachments=(), test_manifest=None) -> Path:
+    """保存提交对象的快照和能实际读取的取证附件，输出目录应由主控持有。
+
+    提供 ``test_manifest`` 时先严格校验它属于 ``head_sha``、工作树干净且全量通过，
+    再把清单副本和校验摘要写入 ``review.json``；未提供时保持原有手工附件行为。
+    """
     base = resolve_expected_base(repo, _require_full_sha(base_sha, "base_sha"))
     head = resolve_expected_base(repo, _require_full_sha(head_sha, "head_sha"))
     if not _is_ancestor(repo, base, head):
         raise EvidenceGuardError(f"评审 base {base} 不是候选 head {head} 的祖先")
+    manifest_record = None
+    manifest_bytes = None
+    if test_manifest is not None:
+        manifest_record = verify_test_manifest(
+            repo, test_manifest, head, require_clean=True, require_full_scope=True
+        )
+        manifest_bytes = Path(manifest_record["manifest_path"]).read_bytes()
     output = Path(output).resolve()
     if output.exists():
         raise EvidenceGuardError(f"评审交接目录已存在：{output}")
@@ -203,6 +219,8 @@ def write_review_bundle(repo, base_sha, head_sha, output, attachments=()) -> Pat
                 raise EvidenceGuardError(f"证据不是文件或文件名重复：{source}")
             shutil.copyfile(source, target)
             copied[target.relative_to(bundle).as_posix()] = hashlib.sha256(target.read_bytes()).hexdigest()
+        if manifest_bytes is not None:
+            (bundle / "test_manifest.json").write_bytes(manifest_bytes)
         record = {
             "base_sha": base,
             "head_sha": head,
@@ -210,6 +228,31 @@ def write_review_bundle(repo, base_sha, head_sha, output, attachments=()) -> Pat
             "snapshot": "head.zip",
             "evidence_sha256": copied,
         }
+        if manifest_record is not None:
+            junit = manifest_record["junit"]
+            diagnostics = manifest_record["diagnostics"]
+            record["test_manifest"] = {
+                "path": "test_manifest.json",
+                "sha256": manifest_record["manifest_sha256"],
+                "verified": {
+                    "commit_sha": manifest_record["commit_sha"],
+                    "tree_sha": manifest_record["tree_sha"],
+                    "scope": manifest_record["scope"],
+                    "worktree_clean": manifest_record["worktree_clean"],
+                    "godot_version": manifest_record["godot_version"],
+                    "junit_path": junit["path"],
+                    "junit_sha256": junit["sha256"],
+                    "junit_suites": junit["suites"],
+                    "junit_tests": junit["tests"],
+                    "junit_failures": junit["failures"],
+                    "junit_errors": junit["errors"],
+                    "junit_skipped": junit["skipped"],
+                    "import_exit": diagnostics["import_exit"],
+                    "test_exit": diagnostics["test_exit"],
+                    "entry_exit": diagnostics["entry_exit"],
+                    "gate_passed": manifest_record["gate"]["passed"],
+                },
+            }
         (bundle / "review.json").write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
         bundle.rename(output)
     return output
@@ -225,6 +268,7 @@ def _require_non_negative_int(value, label: str) -> int:
 class TestGateMetrics:
     """测试门禁两栏原始计数：资源导入/进程退出诊断 vs JUnit 结果。"""
 
+    import_exit: int = 0
     native_exit: int = 0
     entry_exit: int = 0
     junit_tests: int = 0
@@ -234,6 +278,7 @@ class TestGateMetrics:
 
     def __post_init__(self) -> None:
         for field in (
+            "import_exit",
             "native_exit",
             "entry_exit",
             "junit_tests",
@@ -320,11 +365,14 @@ def evaluate_test_gate(
 ) -> dict:
     """把进程退出诊断与 JUnit 失败数作为两栏分别求值。"""
     counts = metrics if metrics is not None else TestGateMetrics(**kwargs)
-    diagnostics_failed = counts.native_exit != 0 or counts.entry_exit != 0
+    diagnostics_failed = (
+        counts.import_exit != 0 or counts.native_exit != 0 or counts.entry_exit != 0
+    )
     junit_failed = counts.junit_failures > 0 or counts.junit_errors > 0
     return {
         "passed": not diagnostics_failed and not junit_failed,
         "diagnostics": {
+            "import_exit": counts.import_exit,
             "native_exit": counts.native_exit,
             "entry_exit": counts.entry_exit,
             "failed": diagnostics_failed,
@@ -351,6 +399,7 @@ def format_test_gate_summary(
         (
             f"测试门禁：{'PASS' if record['passed'] else 'FAIL'}",
             "  诊断（资源导入/进程退出）："
+            f"import_exit={diagnostics['import_exit']} "
             f"native_exit={diagnostics['native_exit']} "
             f"entry_exit={diagnostics['entry_exit']} "
             f"diagnostics_failed={'true' if diagnostics['failed'] else 'false'}",
@@ -360,6 +409,230 @@ def format_test_gate_summary(
             f"junit_failed={'true' if junit['failed'] else 'false'}",
         )
     )
+
+
+TEST_MANIFEST_FIELDS = (
+    "schema_version",
+    "commit_sha",
+    "tree_sha",
+    "worktree_clean",
+    "scope",
+    "godot_version",
+    "junit_path",
+    "junit_sha256",
+    "junit_suites",
+    "junit_tests",
+    "junit_failures",
+    "junit_errors",
+    "junit_skipped",
+    "import_exit",
+    "test_exit",
+    "entry_exit",
+)
+
+
+def _load_test_manifest(manifest_path: str | Path) -> tuple[Path, dict]:
+    path = Path(manifest_path).resolve(strict=True)
+    if not path.is_file():
+        raise EvidenceGuardError(f"测试清单不是文件：{path}")
+    try:
+        record = json.loads(path.read_text(encoding="utf-8-sig"))
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise EvidenceGuardError(f"测试清单不是合法 JSON：{path}（{exc}）") from exc
+    if not isinstance(record, dict):
+        raise EvidenceGuardError(f"测试清单必须是 JSON 对象：{path}")
+    return path, record
+
+
+def _manifest_non_negative_int(manifest: dict, field: str) -> int:
+    value = manifest[field]
+    if not isinstance(value, int) or isinstance(value, bool) or value < 0:
+        raise EvidenceGuardError(f"清单字段 {field} 必须是非负整数：{value!r}")
+    return value
+
+
+def _junit_counts(path: Path) -> dict[str, int]:
+    """重新解析 JUnit 根计数；不信任清单里抄下来的数字。"""
+    try:
+        root = ET.parse(path).getroot()
+    except ET.ParseError as exc:
+        raise EvidenceGuardError(f"JUnit XML 无法解析：{path}（{exc}）") from exc
+    tag = root.tag.rsplit("}", 1)[-1]
+    if tag not in ("testsuites", "testsuite"):
+        raise EvidenceGuardError(f"JUnit 根元素必须是 testsuites 或 testsuite：{root.tag}")
+    counts: dict[str, int] = {}
+    for field in ("tests", "failures", "errors", "skipped"):
+        raw = root.get(field)
+        if raw is None:
+            counts[field] = 0
+            continue
+        try:
+            value = int(raw)
+        except (TypeError, ValueError) as exc:
+            raise EvidenceGuardError(f"JUnit {field} 不是整数：{raw!r}") from exc
+        if value < 0:
+            raise EvidenceGuardError(f"JUnit {field} 不能为负：{value}")
+        counts[field] = value
+    if tag == "testsuite":
+        counts["suites"] = 1
+    else:
+        counts["suites"] = sum(
+            1 for child in root if child.tag.rsplit("}", 1)[-1] == "testsuite"
+        )
+    return counts
+
+
+def verify_test_manifest(
+    repo: str | Path,
+    manifest_path: str | Path,
+    expected_head_sha: str,
+    require_clean: bool = True,
+    require_full_scope: bool = True,
+) -> dict:
+    """校验 run_tests.ps1 的清单绑定候选提交，并复算 JUnit 哈希与计数。
+
+    默认严格：清单必须属于 ``expected_head_sha``、工作树干净、范围为全量，
+    且资源导入、测试进程与入口退出码均为 0、JUnit 有正用例且 0 失败/错误。
+    ``require_clean=False`` / ``require_full_scope=False`` 只用于诊断，
+    返回记录的 ``diagnostic_only`` 会标记它不得作为合并证据。
+    """
+    expected = _require_full_sha(expected_head_sha, "expected_head_sha")
+    repo_path = Path(repo).resolve()
+    path, manifest = _load_test_manifest(manifest_path)
+
+    missing = [field for field in TEST_MANIFEST_FIELDS if field not in manifest]
+    if missing:
+        raise EvidenceGuardError(f"测试清单缺少字段：{', '.join(missing)}")
+    if manifest["schema_version"] != TEST_MANIFEST_SCHEMA_VERSION:
+        raise EvidenceGuardError(
+            f"测试清单 schema_version 必须是 {TEST_MANIFEST_SCHEMA_VERSION}："
+            f"{manifest['schema_version']!r}"
+        )
+    for field in ("commit_sha", "tree_sha"):
+        value = manifest[field]
+        if not isinstance(value, str) or not FULL_SHA_RE.match(value):
+            raise EvidenceGuardError(f"清单字段 {field} 必须是完整 40 位 SHA：{value!r}")
+    if not isinstance(manifest["worktree_clean"], bool):
+        raise EvidenceGuardError(
+            f"清单字段 worktree_clean 必须是布尔值：{manifest['worktree_clean']!r}"
+        )
+    scope = manifest["scope"]
+    if not isinstance(scope, str) or not scope.strip():
+        raise EvidenceGuardError(f"清单字段 scope 必须是非空字符串：{scope!r}")
+
+    candidate = _git_text(
+        repo_path,
+        "rev-parse",
+        "--verify",
+        "--quiet",
+        f"{expected}^{{commit}}",
+        description=f"解析候选提交 {expected}",
+    )
+    if candidate != expected:
+        raise EvidenceGuardError(f"候选提交解析结果 {candidate} 与预期 {expected} 不符")
+    if manifest["commit_sha"] != expected:
+        raise EvidenceGuardError(
+            f"清单被测提交 {manifest['commit_sha']} 与候选 {expected} 不符"
+        )
+    expected_tree = _git_text(
+        repo_path,
+        "rev-parse",
+        "--verify",
+        "--quiet",
+        f"{expected}^{{tree}}",
+        description=f"解析候选树 {expected}",
+    )
+    if manifest["tree_sha"] != expected_tree:
+        raise EvidenceGuardError(
+            f"清单树 {manifest['tree_sha']} 与候选树 {expected_tree} 不符"
+        )
+
+    junit_rel = manifest["junit_path"]
+    if not isinstance(junit_rel, str) or not junit_rel.strip():
+        raise EvidenceGuardError("清单字段 junit_path 必须是工作树相对路径")
+    junit_relative = Path(junit_rel)
+    if junit_relative.is_absolute() or ".." in junit_relative.parts:
+        raise EvidenceGuardError(f"清单 junit_path 必须是工作树内相对路径：{junit_rel!r}")
+    junit_file = repo_path / junit_relative
+    if not junit_file.is_file():
+        raise EvidenceGuardError(f"清单 JUnit 不存在：{junit_rel}")
+    actual_digest = hashlib.sha256(junit_file.read_bytes()).hexdigest()
+    declared_digest = manifest["junit_sha256"]
+    if not isinstance(declared_digest, str) or not JUNIT_SHA256_RE.match(declared_digest):
+        raise EvidenceGuardError(
+            f"清单字段 junit_sha256 必须是 64 位小写 hex：{declared_digest!r}"
+        )
+    if declared_digest != actual_digest:
+        raise EvidenceGuardError(
+            f"JUnit 哈希与清单不符：清单 {declared_digest}，实际 {actual_digest}"
+        )
+    counts = _junit_counts(junit_file)
+    for field, key in (
+        ("junit_suites", "suites"),
+        ("junit_tests", "tests"),
+        ("junit_failures", "failures"),
+        ("junit_errors", "errors"),
+        ("junit_skipped", "skipped"),
+    ):
+        declared = _manifest_non_negative_int(manifest, field)
+        if declared != counts[key]:
+            raise EvidenceGuardError(
+                f"清单 {field}={declared} 与重新解析的 JUnit {counts[key]} 不符"
+            )
+
+    import_exit = _manifest_non_negative_int(manifest, "import_exit")
+    test_exit = _manifest_non_negative_int(manifest, "test_exit")
+    entry_exit = _manifest_non_negative_int(manifest, "entry_exit")
+    metrics = TestGateMetrics(
+        import_exit=import_exit,
+        native_exit=test_exit,
+        entry_exit=entry_exit,
+        junit_tests=counts["tests"],
+        junit_failures=counts["failures"],
+        junit_errors=counts["errors"],
+        junit_skipped=counts["skipped"],
+    )
+    gate = evaluate_test_gate(metrics)
+    if counts["tests"] <= 0:
+        raise EvidenceGuardError("清单 JUnit tests 必须大于 0")
+    if not gate["passed"]:
+        raise EvidenceGuardError("测试门禁未通过：\n" + format_test_gate_summary(metrics))
+    if require_full_scope and scope != "full":
+        raise EvidenceGuardError(f"清单 scope 不是全量（full）：{scope!r}")
+    if require_clean and manifest["worktree_clean"] is not True:
+        raise EvidenceGuardError("清单记录的工作树不干净，只能作开发诊断")
+
+    diagnostic_only = manifest["worktree_clean"] is not True or scope != "full"
+    return {
+        "manifest_path": str(path),
+        "manifest_sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
+        "schema_version": manifest["schema_version"],
+        "commit_sha": manifest["commit_sha"],
+        "tree_sha": manifest["tree_sha"],
+        "expected_head_sha": expected,
+        "worktree_clean": manifest["worktree_clean"],
+        "scope": scope,
+        "godot_version": manifest["godot_version"],
+        "junit": {
+            "path": junit_rel,
+            "sha256": actual_digest,
+            "suites": counts["suites"],
+            "tests": counts["tests"],
+            "failures": counts["failures"],
+            "errors": counts["errors"],
+            "skipped": counts["skipped"],
+        },
+        "diagnostics": {
+            "import_exit": import_exit,
+            "test_exit": test_exit,
+            "entry_exit": entry_exit,
+        },
+        "gate": gate,
+        "summary": format_test_gate_summary(metrics),
+        "diagnostic_only": diagnostic_only,
+        "admissible": not diagnostic_only,
+        "passed": True,
+    }
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -374,7 +647,14 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--review-base", help="最终候选基线的完整 SHA。")
     parser.add_argument("--review-head", help="最终候选的完整 SHA。")
     parser.add_argument("--attachment", action="append", default=[], help="附带可读取的 Issue 快照或验收文件，可重复。")
+    parser.add_argument("--test-manifest", help="组包时要校验并内嵌的 run_tests.ps1 清单。")
+    parser.add_argument("--verify-manifest", help="要校验的 run_tests.ps1 清单路径。")
+    parser.add_argument("--expected-head", help="清单校验的候选 HEAD 完整 SHA。")
+    parser.add_argument("--allow-dirty", action="store_true", help="诊断模式：允许脏工作树清单。")
+    parser.add_argument("--allow-partial", action="store_true", help="诊断模式：允许局部套件清单。")
     args = parser.parse_args(argv)
+    if args.test_manifest and not args.review_output:
+        parser.error("--test-manifest 需要 --review-output")
     if args.expected_ref:
         print(resolve_expected_base(args.repo, args.expected_ref))
     if args.expected_sha:
@@ -382,10 +662,37 @@ def main(argv: Sequence[str] | None = None) -> int:
             args.repo, args.expected_sha, remote_ref=args.remote_ref
         )
         print(record)
+    if args.verify_manifest:
+        if not args.expected_head:
+            parser.error("--verify-manifest 需要 --expected-head")
+        try:
+            record = verify_test_manifest(
+                args.repo,
+                args.verify_manifest,
+                args.expected_head,
+                require_clean=not args.allow_dirty,
+                require_full_scope=not args.allow_partial,
+            )
+        except (EvidenceGuardError, ValueError) as exc:
+            print(f"清单校验失败：{exc}", file=sys.stderr)
+            return 1
+        print(record["summary"])
+        if record["diagnostic_only"]:
+            print("诊断模式：清单含脏工作树或局部范围，不得作为合并证据。")
+        print(json.dumps(record, ensure_ascii=False, indent=2))
     if args.review_output:
         if not args.review_base or not args.review_head:
             parser.error("--review-output 需要 --review-base 和 --review-head")
-        print(write_review_bundle(args.repo, args.review_base, args.review_head, args.review_output, args.attachment))
+        print(
+            write_review_bundle(
+                args.repo,
+                args.review_base,
+                args.review_head,
+                args.review_output,
+                args.attachment,
+                test_manifest=args.test_manifest,
+            )
+        )
     return 0
 
 

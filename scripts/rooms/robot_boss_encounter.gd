@@ -4,7 +4,7 @@ extends Node2D
 const BATCH_ROLES := [
 	[EnemyWaveCatalog.ROLE_CHASE, EnemyWaveCatalog.ROLE_RANGED],
 	[EnemyWaveCatalog.ROLE_RANGED, EnemyWaveCatalog.ROLE_CHASE],
-	[EnemyWaveCatalog.ROLE_ELITE, EnemyWaveCatalog.ROLE_RANGED],
+	[EnemyWaveCatalog.ROLE_ELITE, EnemyWaveCatalog.ROLE_CHASE],
 ]
 const POSITION := Vector2(584, 164)
 

@@ -19,6 +19,15 @@ const PLAYER_PROJECTILE_CAPACITY := 8
 const BOW_GOLD := Color(1.0, 0.78, 0.26)
 const BOW_LINE := Color(0.65, 0.88, 0.98, 0.76)
 const BOW_DIM := Color(0.65, 0.88, 0.98, 0.28)
+const STAFF_RAY_WIDTH := 2.0
+const STAFF_BEAM_WIDTH := 8.0
+const SNOWBALL_RADIUS := 6
+const BLOODFIRE_COLOR := Color(0.96, 0.31, 0.17, 0.42)
+
+class BurnZone extends RefCounted:
+	var center: Vector2
+	var expires: int
+	var params: Dictionary
 
 @export var player_path: NodePath
 @export_range(1, 180) var bow_charge_ticks := 58
@@ -49,7 +58,13 @@ var _aim_target: Enemy
 var _aim_spawn_serial := -1
 var _aim_blocked := false
 var _cue_player: AudioStreamPlayer
-var _ranged_visible := false
+var _moving_geometry: Array = []
+var _staff_ray: Dictionary = {}
+var _distortion_sector: Dictionary = {}
+var _clear_distortion := false
+var _burn_pool: ObjectPool
+var _pending_burns: Array[Dictionary] = []
+var _burn_targets: Dictionary = {}
 
 
 func _ready() -> void:
@@ -59,6 +74,9 @@ func _ready() -> void:
 	_projectile_pool = ObjectPool.new(_create_player_projectile, _ignore_projectile, _ignore_projectile,
 		PLAYER_PROJECTILE_CAPACITY, PLAYER_PROJECTILE_CAPACITY, ObjectPool.Overflow.REJECT, false)
 	_projectile_pool.prewarm()
+	_burn_pool = ObjectPool.new(func() -> BurnZone: return BurnZone.new(), _ignore_burn_zone,
+		_ignore_burn_zone, 8, 32, ObjectPool.Overflow.RECYCLE_OLDEST)
+	_burn_pool.prewarm()
 
 
 func _create_player_projectile() -> PlayerProjectileScript:
@@ -66,6 +84,10 @@ func _create_player_projectile() -> PlayerProjectileScript:
 
 
 func _ignore_projectile(_projectile: PlayerProjectileScript) -> void:
+	pass
+
+
+func _ignore_burn_zone(_zone: BurnZone) -> void:
 	pass
 
 
@@ -110,6 +132,9 @@ func _queue_player_volley(id: int, specs: Array, kind: String) -> void:
 		spec["base_damage"] = base_damage
 		if not spec.has("source_kind"):
 			spec["source_kind"] = kind if kind in ["tap", "hold", "dot", "chain", "beam"] else "primary"
+		if _player.get_weapon_id() == WeaponActionsScript.STAFF and kind in ["tap", "hold"]:
+			var effects: Dictionary = spec.get_or_add("hit_effects", {})
+			effects.get_or_add("staff_intent", kind)
 	_pending_volleys.append({"id": id, "kind": kind, "specs": copies})
 
 
@@ -132,6 +157,18 @@ func clear_player_projectiles() -> void:
 	_aim_target = null
 	_aim_spawn_serial = -1
 	_aim_blocked = false
+	_staff_ray.clear()
+	_distortion_sector.clear()
+	_clear_distortion = false
+	_burn_pool.clear_active()
+	_pending_burns.clear()
+	for enemy in _enemies:
+		if is_instance_valid(enemy):
+			enemy.remove_status(&"bloodfire", &"slow")
+	_burn_targets.clear()
+	_moving_geometry.clear()
+	if is_instance_valid(_player):
+		_player.weapon_actions.reset_staff_resources()
 	queue_redraw()
 
 
@@ -149,13 +186,21 @@ func _physics_process(delta: float) -> void:
 		return
 
 	_combat_tick += 1
-	var needs_trace_redraw := not _impact_traces.is_empty()
 	while not _impact_traces.is_empty() and _impact_traces.front().expire <= _combat_tick:
 		_impact_traces.pop_front()
+		queue_redraw()
+	var previous_ray := _staff_ray
+	var previous_sector := _distortion_sector
+	_staff_ray = {}
+	_distortion_sector = {}
+	_clear_distortion = false
 	if _player.get_health() > 0:
+		_advance_burn_zones()
 		_advance_delayed_hits()
 		_advance_ranged()
 		_advance_melee()
+	if previous_ray != _staff_ray or previous_sector != _distortion_sector:
+		queue_redraw()
 
 	# 本 tick 新弹先按当前空槽统一分配，从下一 tick 开始移动。
 	var flying := _projectile_pool.active_items()
@@ -166,10 +211,8 @@ func _physics_process(delta: float) -> void:
 		if not projectile.advance(delta, targets, _solid_wall_hit, _settle_projectile):
 			_projectile_pool.release(projectile)
 	_prune_damage_budgets()
-	var ranged_visible := _projectile_pool.active_count() > 0 or _has_bow_preview()
-	if ranged_visible or _ranged_visible or needs_trace_redraw or not _impact_traces.is_empty():
-		queue_redraw()
-	_ranged_visible = ranged_visible
+	_refresh_moving_geometry()
+	_advance_enemy_projectiles(delta)
 
 	for enemy in _enemies.duplicate():
 		if not is_instance_valid(enemy) or not enemy.can_contact_attack():
@@ -207,7 +250,10 @@ func _advance_ranged() -> void:
 		bow_perfect_cue.emit()
 		_play_perfect_cue()
 	if attack != null:
-		_fire_ranged(attack, _aim_target if bow else _find_target(origin), origin)
+		if bow:
+			_fire_ranged(attack, _aim_target, origin)
+		else:
+			_fire_staff(attack, origin)
 	if bow and input.attack_released:
 		_select_bow_target(origin)
 
@@ -222,9 +268,6 @@ func _fire_ranged(attack: WeaponActionsScript.RangedAttack, target: Enemy, origi
 	var main := {"origin": origin, "velocity": direction * attack.speed,
 		"damage": base_damage * attack.damage_scale, "base_damage": base_damage,
 		"penetration": attack.penetration, "color": Color(0.67, 0.91, 1.0)}
-	if _player.get_weapon_id() != WeaponActionsScript.BOW:
-		request_player_volley([main], attack.kind)
-		return
 	var actions := _player.weapon_actions
 	var perfect := attack.kind == "perfect"
 	var airborne := not _player.is_grounded()
@@ -263,6 +306,86 @@ func _fire_ranged(attack: WeaponActionsScript.RangedAttack, target: Enemy, origi
 	request_player_volley(specs, attack.kind)
 
 
+func _fire_staff(attack: WeaponActionsScript.RangedAttack, origin: Vector2) -> void:
+	var actions := _player.weapon_actions
+	match attack.kind:
+		"time_distortion", "clear_bullets":
+			var params := actions.mechanic("time_distortion")
+			_clear_distortion = attack.kind == "clear_bullets"
+			_distortion_sector = {"origin": origin, "facing": _player.facing,
+				"radius": float(params.radius_pixels), "angle": deg_to_rad(float(params.half_angle_degrees)),
+				"speed_scale": float(params.bullet_speed_scale)}
+			return
+		"petrification":
+			var params := actions.mechanic("petrification")
+			for enemy in _enemies:
+				if is_instance_valid(enemy) and enemy.is_targetable() \
+						and origin.distance_squared_to(enemy.get_visual_anchor()) <= pow(params.radius_pixels, 2):
+					enemy.apply_status(&"petrification", &"petrify", 1.0, int(params.petrify_ticks))
+			return
+	var target := _find_target(origin)
+	var direction := Vector2(_player.facing, 0)
+	if target != null and target.get_visual_anchor() != origin:
+		direction = origin.direction_to(target.get_visual_anchor())
+	var base := _player.get_attack_damage()
+	if attack.kind in ["super_beam", "sweeping_ray"]:
+		_fire_staff_ray(attack, origin, direction, base)
+		return
+	var chain := actions.mechanic("electrodynamics")
+	if attack.kind != "snowball" and not chain.is_empty():
+		_fire_staff_chain(target, origin, base, attack, chain)
+		return
+	var tap := attack.kind != "hold"
+	var spec := {"origin": origin, "velocity": direction * attack.speed,
+		"damage": base * attack.damage_scale, "base_damage": base, "penetration": attack.penetration,
+		"source_kind": "tap" if tap else "hold", "hit_effects": {"staff_intent": "tap" if tap else "hold"}}
+	if attack.kind == "snowball":
+		spec["radius"] = SNOWBALL_RADIUS
+		spec.hit_effects["ice_slow"] = actions.mechanic("ice_lance").permanent_slow_ratio
+	request_player_volley([spec], attack.kind)
+
+
+func _fire_staff_ray(attack: WeaponActionsScript.RangedAttack, origin: Vector2,
+		direction: Vector2, base: int) -> void:
+	var beam := attack.kind == "super_beam"
+	var params := _player.weapon_actions.mechanic(attack.kind)
+	var end := origin + direction * float(params.range_pixels)
+	var wall := _solid_wall_hit(origin, end)
+	end = wall.get("position", end).round()
+	var width := STAFF_BEAM_WIDTH if beam else STAFF_RAY_WIDTH
+	if beam:
+		_trace(origin, end, Color(0.71, 0.91, 1.0), width)
+	else:
+		_staff_ray = {"start": origin, "end": end}
+	if attack.damage_scale <= 0.0 or origin == end:
+		return
+	var attack_id := _player.weapon_actions.next_attack_id()
+	for enemy in _enemies.duplicate():
+		if not is_instance_valid(enemy) or not enemy.is_targetable():
+			continue
+		var fraction := PlayerProjectileScript.entry_fraction(origin, end, enemy.get_hurt_box().grow(width / 2.0))
+		if fraction < 1.0 and _solid_wall_hit(origin, enemy.get_visual_anchor()).is_empty():
+			_apply_damage(enemy, attack_id, base * attack.damage_scale, origin, base, "beam",
+				0.0, true, "super_beam" if beam else "hold")
+
+
+func _fire_staff_chain(target: Enemy, origin: Vector2, base: int,
+		attack: WeaponActionsScript.RangedAttack, params: Dictionary) -> void:
+	var hit: Array[Enemy] = []
+	var attack_id := _player.weapon_actions.next_attack_id()
+	for index in int(params.max_targets):
+		if target == null or _player.get_health() <= 0:
+			break
+		var point := target.get_visual_anchor()
+		_trace_lightning(origin, point, attack_id + index)
+		_apply_damage(target, attack_id, base * attack.damage_scale, origin, base, "chain",
+			0.0, false, attack.kind)
+		target.apply_status(&"electrodynamics", &"slow", params.slow_ratio, int(params.slow_ticks))
+		hit.append(target)
+		origin = point
+		target = _find_target(origin, float(params.chain_radius_pixels), hit, false)
+
+
 func _spread_arrows(main: Dictionary, count: int, spacing: float) -> Array[Dictionary]:
 	var specs: Array[Dictionary] = []
 	var first_offset := 0.0 if count % 2 == 1 else 0.5
@@ -290,11 +413,12 @@ func _select_bow_target(origin: Vector2) -> void:
 	_aim_spawn_serial = _aim_target.spawn_serial if _aim_target != null else -1
 
 
-func _find_target(origin: Vector2) -> Enemy:
+func _find_target(origin: Vector2, radius := INF, excluded: Array[Enemy] = [],
+		use_aim_mode := true) -> Enemy:
 	var nearest: Enemy
-	var nearest_distance := INF
+	var nearest_distance := radius * radius
 	for enemy in _enemies:
-		if not is_instance_valid(enemy) or not enemy.is_targetable():
+		if not is_instance_valid(enemy) or not enemy.is_targetable() or excluded.has(enemy):
 			continue
 		var point := enemy.get_visual_anchor()
 		var offset := point - origin
@@ -303,7 +427,7 @@ func _find_target(origin: Vector2) -> Enemy:
 			continue
 		if distance == nearest_distance and nearest != null and enemy.spawn_serial >= nearest.spawn_serial:
 			continue
-		if _player.aim_mode != TouchSettings.OMNI and distance > 0.0:
+		if use_aim_mode and _player.aim_mode != TouchSettings.OMNI and distance > 0.0:
 			if offset.x * _player.facing < 0.5 * sqrt(distance):
 				continue
 		if not _solid_wall_hit(origin, point).is_empty():
@@ -319,6 +443,85 @@ func _solid_wall_hit(from: Vector2, to: Vector2) -> Dictionary:
 	_wall_query.from = from
 	_wall_query.to = to
 	return get_world_2d().direct_space_state.intersect_ray(_wall_query)
+
+
+func _advance_enemy_projectiles(delta: float) -> void:
+	var room := get_parent() as BattleRoom
+	if room == null or room.get_active_projectile_count() == 0:
+		return
+	var shots := room.get_active_projectiles()
+	var bounds := room.get_projectile_bounds()
+	var speed_scale := float(_distortion_sector.get("speed_scale", 1.0))
+	# 先按旧位置采样减速并移动，再清理新位置内的弹道，最后统一结算碰伤。
+	for shot: EnemyProjectile in shots:
+		shot.advance(delta, speed_scale if _in_distortion_sector(shot.global_position) else 1.0)
+	if _clear_distortion:
+		for shot: EnemyProjectile in shots:
+			if _in_distortion_sector(shot.global_position):
+				room.release_enemy_projectile(shot)
+	for shot: EnemyProjectile in shots:
+		if not shot.is_active():
+			continue
+		if HitboxResolver.overlaps(_player.get_hurt_box(), shot.get_hurt_box()):
+			_player.take_damage(shot.damage, shot.global_position)
+			room.release_enemy_projectile(shot)
+		elif shot.escaped_field(bounds):
+			room.release_enemy_projectile(shot)
+
+
+func _in_distortion_sector(point: Vector2) -> bool:
+	if _distortion_sector.is_empty():
+		return false
+	var offset: Vector2 = point - _distortion_sector.origin
+	var distance := offset.length_squared()
+	var radius: float = _distortion_sector.radius
+	return distance <= radius * radius and offset.x * _distortion_sector.facing >= \
+		sqrt(distance) * cos(_distortion_sector.angle)
+
+
+func _advance_burn_zones() -> void:
+	for item in _burn_pool.active_items():
+		var zone := item as BurnZone
+		if zone.expires <= _combat_tick:
+			_burn_pool.release(zone)
+			queue_redraw()
+	for pending: Dictionary in _pending_burns:
+		var zone := _burn_pool.acquire() as BurnZone
+		zone.center = pending.center
+		zone.params = pending.params
+		zone.expires = _combat_tick + int(zone.params.zone_ticks)
+		queue_redraw()
+	_pending_burns.clear()
+	var zones := _burn_pool.active_items()
+	if zones.is_empty() and _burn_targets.is_empty():
+		return
+
+	var targets := {}
+	for enemy: Enemy in _enemies.duplicate():
+		if not is_instance_valid(enemy) or not enemy.is_targetable():
+			continue
+		var strongest: BurnZone
+		var box := enemy.get_hurt_box()
+		for zone: BurnZone in zones:
+			var nearest := zone.center.clamp(box.position, box.end)
+			if zone.center.distance_squared_to(nearest) <= pow(zone.params.zone_radius_pixels, 2) \
+					and (strongest == null or int(zone.params.burn_damage) > int(strongest.params.burn_damage)):
+				strongest = zone
+		if strongest == null:
+			if _burn_targets.has(enemy.get_spawn_id()):
+				enemy.remove_status(&"bloodfire", &"slow")
+			continue
+		var params := strongest.params
+		# 区域负责移除状态，离开时即时恢复其他来源的减速。
+		enemy.apply_status(&"bloodfire", &"slow", params.slow_ratio, 0, true)
+		var interval := int(params.burn_interval_ticks)
+		var hit_tick := int(_burn_targets.get(enemy.get_spawn_id(), _combat_tick + interval - 1))
+		if hit_tick <= _combat_tick:
+			_apply_damage(enemy, _player.weapon_actions.next_attack_id(), params.burn_damage,
+				strongest.center, _player.get_attack_damage(), "dot", 0.0, false)
+			hit_tick = _combat_tick + interval
+		targets[enemy.get_spawn_id()] = hit_tick
+	_burn_targets = targets
 
 
 func _launch_pending_volleys() -> void:
@@ -436,11 +639,13 @@ func _settle_player_attack(enemy: Enemy, actions: WeaponActionsScript, mechanics
 
 
 func _settle_projectile(enemy: Enemy, projectile: PlayerProjectileScript, source: Vector2) -> bool:
+	var effects := projectile.hit_effects
 	var receipt := _apply_damage(enemy, projectile.attack_id, projectile.damage, source,
-		projectile.base_damage, projectile.source_kind)
+		projectile.base_damage, projectile.source_kind, 0.0, true, effects.get("staff_intent", ""))
 	if receipt.is_empty():
 		return false
-	var effects := projectile.hit_effects
+	if effects.has("ice_slow"):
+		enemy.apply_status(&"ice_lance", &"slow", effects.ice_slow, 0, true)
 	_player.heal(roundi(receipt.actual_hp_loss * float(effects.get("heal_ratio", 0.0))))
 	var repeat: Dictionary = effects.get("repeat", {})
 	if not repeat.is_empty() and not receipt.is_lethal:
@@ -459,10 +664,15 @@ func _schedule_hits(enemy: Enemy, attack_id: int, base_damage: float, origin: Ve
 
 
 ## 同一攻击编号下，每个出生实例独立消耗暴击前的预算。
-func _apply_damage(enemy: Enemy, attack_id: int, damage: int, source: Vector2,
-		base_damage: float, source_kind := "primary", crit_bonus := 0.0, can_crit := true) -> Dictionary:
+func _apply_damage(enemy: Enemy, attack_id: int, damage: float, source: Vector2,
+		base_damage: float, source_kind := "primary", crit_bonus := 0.0, can_crit := true,
+		staff_intent := "") -> Dictionary:
 	if not enemy.is_targetable():
 		return {}
+	var actions := _player.weapon_actions
+	var shielded := _player.get_barrier() > 0
+	if shielded and staff_intent in ["hold", "super_beam"]:
+		damage *= float(actions.mechanic("hailstorm").get("shielded_damage_scale", 1.0))
 	if not _damage_budgets.has(attack_id):
 		_damage_budgets[attack_id] = {"limit": RunBuild.mechanic_damage_limit(base_damage, mechanic_damage_cap),
 			"spent": {}}
@@ -470,7 +680,7 @@ func _apply_damage(enemy: Enemy, attack_id: int, damage: int, source: Vector2,
 	var spent: Dictionary = budget.spent
 	var target_id := enemy.get_spawn_id()
 	var previous := int(spent.get(target_id, 0))
-	var limited := mini(damage, int(budget.limit) - previous)
+	var limited := mini(maxi(1, roundi(damage)), int(budget.limit) - previous)
 	if limited <= 0:
 		return {}
 	spent[target_id] = previous + limited
@@ -480,6 +690,16 @@ func _apply_damage(enemy: Enemy, attack_id: int, damage: int, source: Vector2,
 	var health_lost := enemy.apply_damage(raw_damage, source, source_kind != "dot")
 	_hit_count += 1
 	var world_point := enemy.get_visual_anchor()
+	if lethal:
+		var burn := actions.mechanic("bloodfire")
+		if not burn.is_empty():
+			_pending_burns.append({"center": world_point, "params": burn})
+		if not shielded:
+			_player.spend_health(int(actions.penalty("hailstorm", "unshielded_kill_hp", 0.0)))
+	actions.record_staff_damage(staff_intent, health_lost)
+	if staff_intent == "tap":
+		var cold := actions.mechanic("cold_current")
+		_player.add_barrier(roundi(health_lost * float(cold.get("barrier_ratio", 0.0))))
 	if source_kind != "dot" or lethal:
 		enemy_hit.emit(raw_damage, enemy.get_knockback_direction(), lethal)
 	enemy_hit_at.emit(raw_damage, world_point)
@@ -539,16 +759,73 @@ func _draw() -> void:
 	for item in _projectile_pool.active_items():
 		var projectile := item as PlayerProjectileScript
 		var point := to_local(projectile.position).round()
-		draw_line(point, point - projectile.velocity.normalized() * 5.0, projectile.color, 2.0)
-		draw_rect(Rect2(point - Vector2.ONE, Vector2(3.0, 3.0)), projectile.color)
+		if projectile.radius > 0:
+			draw_circle(point, projectile.radius, projectile.color)
+		else:
+			var tail := (point - projectile.velocity.normalized() * 5.0).round()
+			draw_line(point, tail, projectile.color, 2.0)
+			draw_rect(Rect2(point - Vector2.ONE, Vector2(3.0, 3.0)), projectile.color)
+	for zone: BurnZone in _burn_pool.active_items():
+		var center := to_local(zone.center).round()
+		var half_width := float(zone.params.zone_radius_pixels)
+		draw_rect(Rect2(center + Vector2(-half_width, 6.0), Vector2(half_width * 2.0, 4.0)), BLOODFIRE_COLOR)
+		draw_line(center + Vector2(-half_width, 6.0), center + Vector2(half_width, 6.0), BLOODFIRE_COLOR, 1.0)
 	for trace in _impact_traces:
-		draw_line(to_local(trace.start).round(), to_local(trace.end).round(), trace.color, 2.0)
+		draw_polyline(trace.points, trace.color, trace.width)
+	if not _staff_ray.is_empty():
+		draw_line(to_local(_staff_ray.start).round(), to_local(_staff_ray.end).round(), BOW_LINE, STAFF_RAY_WIDTH)
+	if not _distortion_sector.is_empty() and not _clear_distortion:
+		_draw_distortion()
 	if _has_bow_preview():
 		_draw_bow()
 
 
-func _trace(start: Vector2, end: Vector2, color: Color) -> void:
-	_impact_traces.append({"start": start, "end": end, "color": color, "expire": _combat_tick + 5})
+func _refresh_moving_geometry() -> void:
+	var geometry := []
+	for item in _projectile_pool.active_items():
+		var projectile := item as PlayerProjectileScript
+		geometry.append([projectile.attack_id, to_local(projectile.position).round(), projectile.velocity,
+			projectile.color, projectile.radius])
+	if _has_bow_preview():
+		var actions := _player.weapon_actions
+		var target := _aim_target.get_visual_anchor() if _valid_lock() else Vector2.INF
+		geometry.append([_player.get_visual_anchor(), target, _player.facing, _aim_blocked,
+			actions.bow_phase, actions.bow_progress(), actions.entered_perfect, actions.allows_bow_charge()])
+	if geometry != _moving_geometry:
+		_moving_geometry = geometry
+		queue_redraw()
+
+
+func _draw_distortion() -> void:
+	var origin := to_local(_distortion_sector.origin).round()
+	var angle: float = _distortion_sector.angle
+	var radius: float = _distortion_sector.radius
+	var direction := Vector2(_distortion_sector.facing, 0)
+	var points := PackedVector2Array([origin])
+	for index in range(9):
+		points.append((origin + direction.rotated(lerpf(-angle, angle, index / 8.0)) * radius).round())
+	points.append(origin)
+	draw_polyline(points, BOW_LINE, 1.0)
+
+
+func _trace(start: Vector2, end: Vector2, color: Color, width := 2.0) -> void:
+	var points := PackedVector2Array([to_local(start).round(), to_local(end).round()])
+	_store_trace(points, color, width)
+
+
+func _trace_lightning(start: Vector2, end: Vector2, seed: int) -> void:
+	var normal := start.direction_to(end).orthogonal()
+	var points := PackedVector2Array([to_local(start).round()])
+	for index in range(1, 4):
+		var offset := normal * (3.0 if (seed + index) % 2 == 0 else -3.0)
+		points.append(to_local(start.lerp(end, index / 4.0) + offset).round())
+	points.append(to_local(end).round())
+	_store_trace(points, Color(0.71, 0.84, 1.0), 1.0)
+
+
+func _store_trace(points: PackedVector2Array, color: Color, width: float) -> void:
+	_impact_traces.append({"points": points, "color": color, "width": width, "expire": _combat_tick + 5})
+	queue_redraw()
 
 
 func _has_bow_preview() -> bool:

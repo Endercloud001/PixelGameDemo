@@ -16,6 +16,7 @@ var penetration: int
 var bounces: int
 var lifetime_ticks: int
 var color: Color
+var radius: int
 var _hit_spawns: Array[int] = []
 
 
@@ -31,6 +32,7 @@ func launch(spec: Dictionary, id: int, damage_multiplier: float) -> void:
 	bounces = maxi(0, int(spec.get("bounces", 0)))
 	lifetime_ticks = clampi(int(spec.get("lifetime_ticks", 90)), 1, MAX_LIFETIME_TICKS)
 	color = spec.get("color", Color(0.67, 0.91, 1.0))
+	radius = spec.get("radius", 0)
 	_hit_spawns.clear()
 
 
@@ -50,7 +52,11 @@ func advance(delta: float, enemies: Array[Enemy], wall_ray: Callable, hit_enemy:
 		for enemy in enemies:
 			if not is_instance_valid(enemy) or not enemy.is_targetable() or _hit_spawns.has(enemy.get_spawn_id()):
 				continue
-			var fraction := _entry_fraction(position, end, enemy.get_hurt_box())
+			var box := enemy.get_hurt_box()
+			var fraction := entry_fraction(position, end, box.grow(radius))
+			if radius > 0 and fraction < wall_fraction and not is_inf(fraction):
+				if not wall_ray.call(position.lerp(end, fraction), enemy.get_visual_anchor()).is_empty():
+					continue
 			if fraction < target_fraction or (target != null and fraction == target_fraction and enemy.spawn_serial < target.spawn_serial):
 				target = enemy
 				target_fraction = fraction
@@ -83,7 +89,7 @@ func advance(delta: float, enemies: Array[Enemy], wall_ray: Callable, hit_enemy:
 
 
 ## 线段与轴对齐矩形的进入比例。起点在矩形内时交点为 0。
-static func _entry_fraction(from: Vector2, to: Vector2, box: Rect2) -> float:
+static func entry_fraction(from: Vector2, to: Vector2, box: Rect2) -> float:
 	var offset := to - from
 	var enter := 0.0
 	var exit := 1.0

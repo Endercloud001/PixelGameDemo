@@ -5,7 +5,7 @@ extends Node2D
 ##
 ## 不建 Area2D/刚体：位置由 BattleRoom 的弹道对象池复用，判定统一走
 ## HitboxResolver 的 AABB。命中玩家、撞墙/地面或飞出场地后立即交还对象池。
-## 物理推进跟随房间的顿帧门：顿帧期间弹道同步冻结。
+## 由 RoomCombat 在同一战斗 tick 推进、清除与结算碰伤。
 
 const DEFAULT_SIZE := Vector2(10.0, 6.0)
 const PLACEHOLDER_COLOR := Color(0.98, 0.55, 0.28, 1.0)
@@ -13,8 +13,7 @@ const PLACEHOLDER_COLOR := Color(0.98, 0.55, 0.28, 1.0)
 var velocity: Vector2 = Vector2.ZERO
 var damage: int = 0
 var projectile_size: Vector2 = DEFAULT_SIZE
-## 由房间注入并做鸭子类型调用；不写 BattleRoom 类型，避免与房间脚本形成循环依赖。
-var _room
+var _base_velocity := Vector2.ZERO
 var _active := false
 
 @onready var _body: ColorRect = $Body
@@ -24,30 +23,25 @@ func _ready() -> void:
 	deactivate()
 
 
-## 从对象池取出后由房间调用：写位置、速度、伤害与尺寸，并开启物理推进。
-func activate(
-	room, origin: Vector2, motion: Vector2, amount: int, size: Vector2
-) -> void:
-	_room = room
+func activate(origin: Vector2, motion: Vector2, amount: int, size: Vector2) -> void:
 	global_position = origin
+	_base_velocity = motion
 	velocity = motion
 	damage = maxi(amount, 0)
 	projectile_size = size if size.x > 0.0 and size.y > 0.0 else DEFAULT_SIZE
 	_active = true
 	visible = true
-	set_physics_process(true)
 	_apply_visual()
 
 
 ## 归还对象池时停用表现与计时；节点保留在房间下等待复用。
 func deactivate() -> void:
 	_active = false
-	_room = null
+	_base_velocity = Vector2.ZERO
 	velocity = Vector2.ZERO
 	damage = 0
 	projectile_size = DEFAULT_SIZE
 	visible = false
-	set_physics_process(false)
 
 
 func is_active() -> bool:
@@ -60,35 +54,12 @@ func get_hurt_box() -> Rect2:
 	return Rect2(anchor - projectile_size * 0.5, projectile_size)
 
 
-func _physics_process(delta: float) -> void:
-	if not _active:
-		return
-	if _room == null or not is_instance_valid(_room):
-		deactivate()
-		return
-	if _room.is_combat_tick_frozen():
-		return
-
+func advance(delta: float, speed_scale: float) -> void:
+	velocity = _base_velocity * speed_scale
 	global_position += velocity * delta
-	if _hits_player():
-		_room.release_enemy_projectile(self)
-		return
-	if _escaped_field():
-		_room.release_enemy_projectile(self)
 
 
-func _hits_player() -> bool:
-	var player: Player = _room.get_player()
-	if player == null or not is_instance_valid(player):
-		return false
-	if not HitboxResolver.overlaps(player.get_hurt_box(), get_hurt_box()):
-		return false
-	player.take_damage(damage, global_position)
-	return true
-
-
-func _escaped_field() -> bool:
-	var bounds: Rect2 = _room.get_projectile_bounds()
+func escaped_field(bounds: Rect2) -> bool:
 	var box := get_hurt_box()
 	return box.end.x <= bounds.position.x \
 		or box.position.x >= bounds.end.x \

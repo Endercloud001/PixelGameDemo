@@ -595,6 +595,30 @@ func test_arbitrage_transaction_error_is_evidence_error_and_not_a_zero_dps_sampl
 	assert_bool(bool(pair["conditional"]["computed"])).is_true()
 
 
+func test_arbitrage_endpoint_rejects_transaction_error_without_losing_completed_branch() -> void:
+	var endpoint := {
+		"completed": 0, "died": 0, "boss_killed": 0, "reached_reselect": 0,
+		"not_executed": 0, "transaction_errors": 0,
+	}
+	var endpoints := {
+		"aaa": endpoint.duplicate(), "abb": endpoint.duplicate(),
+		"aab": endpoint.duplicate(), "aba": endpoint.duplicate(),
+	}
+	assert_bool(BalanceRunner._record_arbitrage_endpoint(
+		endpoints, "aaa", ["abb", "aab", "aba"], {"boss_killed": true}
+	)).is_true()
+	assert_bool(BalanceRunner._record_arbitrage_endpoint(
+		endpoints, "abb", ["aab", "aba"],
+		{"transaction_error": true, "died": false, "effective_dps": 0.0}
+	)).is_false()
+	assert_int(endpoints["aaa"]["completed"]).is_equal(1)
+	assert_int(endpoints["abb"]["transaction_errors"]).is_equal(1)
+	assert_int(endpoints["abb"]["completed"]).is_equal(0)
+	assert_int(endpoints["abb"]["died"]).is_equal(0)
+	assert_int(endpoints["aab"]["not_executed"]).is_equal(1)
+	assert_int(endpoints["aba"]["not_executed"]).is_equal(1)
+
+
 func test_time_distortion_uses_real_short_tap_proxy() -> void:
 	assert_bool(BalanceRunner._staff_uses_tap(
 		{"time_distortion": {"charge_ticks": 20}, "accelerando": {}}, 0

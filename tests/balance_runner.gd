@@ -749,7 +749,7 @@ static func _run_paired_matrix(data: SimData, carryover: WeaponCarryover, queue_
 		"queue_size": queue_size,
 		"cells": 12,
 		"queue_attempts": q_attempts,
-		"reached_floor": reached_floor,
+		"reached_floor": reached_floor + keep_post_transaction_errors,
 		"prefix_deaths": prefix_deaths,
 		"prefix_transaction_errors": prefix_transaction_errors,
 		"keep_commit_errors": keep_commit_errors,
@@ -764,7 +764,7 @@ static func _run_paired_matrix(data: SimData, carryover: WeaponCarryover, queue_
 		"boss_not_killed": boss_non_kill,
 		"completed": boss_killed,
 		"died_before_boss": maxi(0, reached_floor - boss_samples),
-		"interrupted": maxi(0, reached_floor - boss_killed),
+		"interrupted": keep_post_transaction_errors,
 		"note": "第 3 层来自 fork-1 keep 实际分支；keep 已执行即使 swap 对照失败也保留；事务错误/无效不算死亡",
 	}
 
@@ -804,12 +804,13 @@ static func _run_arbitrage_matrix(data: SimData, carryover: WeaponCarryover, que
 				for branch: String in ["aaa", "abb", "aab", "aba"]:
 					endpoints[branch] = {
 						"reached_reselect": 0, "died": 0, "boss_killed": 0,
-						"completed": 0, "not_executed": 0,
+						"completed": 0, "not_executed": 0, "transaction_errors": 0,
 					}
 				var invariant_failures := 0
 				var attempts := 0
 				var not_reached_first := 0
 				var prefix_transaction_errors := 0
+				var floor_transaction_errors := 0
 				var preview_invalid := 0
 				var commit_invalid := 0
 				var not_reached_second_aa := 0
@@ -842,6 +843,9 @@ static func _run_arbitrage_matrix(data: SimData, carryover: WeaponCarryover, que
 						commit_invalid += 1
 						continue
 					var f1_aa := _simulate_single_floor(s_aa, data, strategy, 1)
+					if bool(f1_aa.get("transaction_error", false)):
+						floor_transaction_errors += 1
+						continue
 
 					var s_ab := RunState.from_snapshot(snap_f1, route)
 					var prev_ab := carryover.preview(snap_f1, weapon_b)
@@ -856,6 +860,9 @@ static func _run_arbitrage_matrix(data: SimData, carryover: WeaponCarryover, que
 					if s_ab.currency != currency_before:
 						invariant_failures += 1
 					var f1_ab := _simulate_single_floor(s_ab, data, strategy, 1)
+					if bool(f1_ab.get("transaction_error", false)):
+						floor_transaction_errors += 1
+						continue
 
 					if not f1_aa["reached_reselect"] and not f1_ab["reached_reselect"]:
 						not_reached_second_both += 1
@@ -869,12 +876,6 @@ static func _run_arbitrage_matrix(data: SimData, carryover: WeaponCarryover, que
 
 					var snap_aa := s_aa.snapshot()
 					var snap_ab := s_ab.snapshot()
-					var executed := {"aaa": false, "abb": false, "aab": false, "aba": false}
-					var res_aaa: Dictionary = {}
-					var res_abb: Dictionary = {}
-					var res_aab: Dictionary = {}
-					var res_aba: Dictionary = {}
-
 					# 1) A -> A -> A（先执行；失败时保留后续未执行标记）
 					var t_aaa := RunState.from_snapshot(snap_aa, route)
 					if not t_aaa.commit_weapon_reselect(""):
@@ -882,9 +883,10 @@ static func _run_arbitrage_matrix(data: SimData, carryover: WeaponCarryover, que
 						for branch: String in ["aaa", "abb", "aab", "aba"]:
 							endpoints[branch]["not_executed"] += 1
 						continue
-					res_aaa = _simulate_single_floor(t_aaa, data, strategy, 2)
-					executed["aaa"] = true
-					_record_endpoint(endpoints["aaa"], res_aaa)
+					var res_aaa := _simulate_single_floor(t_aaa, data, strategy, 2)
+					if not _record_arbitrage_endpoint(endpoints, "aaa", ["abb", "aab", "aba"], res_aaa):
+						floor_transaction_errors += 1
+						continue
 
 					# 2) A -> B -> B
 					var t_abb := RunState.from_snapshot(snap_ab, route)
@@ -893,9 +895,10 @@ static func _run_arbitrage_matrix(data: SimData, carryover: WeaponCarryover, que
 						for branch: String in ["abb", "aab", "aba"]:
 							endpoints[branch]["not_executed"] += 1
 						continue
-					res_abb = _simulate_single_floor(t_abb, data, strategy, 2)
-					executed["abb"] = true
-					_record_endpoint(endpoints["abb"], res_abb)
+					var res_abb := _simulate_single_floor(t_abb, data, strategy, 2)
+					if not _record_arbitrage_endpoint(endpoints, "abb", ["aab", "aba"], res_abb):
+						floor_transaction_errors += 1
+						continue
 
 					# 3) A -> A -> B
 					var t_aab := RunState.from_snapshot(snap_aa, route)
@@ -911,9 +914,10 @@ static func _run_arbitrage_matrix(data: SimData, carryover: WeaponCarryover, que
 						endpoints["aab"]["not_executed"] += 1
 						endpoints["aba"]["not_executed"] += 1
 						continue
-					res_aab = _simulate_single_floor(t_aab, data, strategy, 2)
-					executed["aab"] = true
-					_record_endpoint(endpoints["aab"], res_aab)
+					var res_aab := _simulate_single_floor(t_aab, data, strategy, 2)
+					if not _record_arbitrage_endpoint(endpoints, "aab", ["aba"], res_aab):
+						floor_transaction_errors += 1
+						continue
 
 					# 4) A -> B -> A（反复换回）
 					var t_aba := RunState.from_snapshot(snap_ab, route)
@@ -930,13 +934,12 @@ static func _run_arbitrage_matrix(data: SimData, carryover: WeaponCarryover, que
 						continue
 					if t_aba.currency != currency_before_aba:
 						invariant_failures += 1
-					res_aba = _simulate_single_floor(t_aba, data, strategy, 2)
-					executed["aba"] = true
-					_record_endpoint(endpoints["aba"], res_aba)
+					var res_aba := _simulate_single_floor(t_aba, data, strategy, 2)
+					if not _record_arbitrage_endpoint(endpoints, "aba", [], res_aba):
+						floor_transaction_errors += 1
+						continue
 
 					# 条件比值只取四个分支都完整执行的组。
-					if not (executed["aaa"] and executed["abb"] and executed["aab"] and executed["aba"]):
-						continue
 					keep_dps.append(float(res_aaa["effective_dps"]))
 					single_f1_dps.append(float(res_abb["effective_dps"]))
 					single_f2_dps.append(float(res_aab["effective_dps"]))
@@ -952,7 +955,8 @@ static func _run_arbitrage_matrix(data: SimData, carryover: WeaponCarryover, que
 				var computed := valid_sets > 0
 				var ratio_vs_upper: Variant = (mean_aba / upper) if computed and upper > 0.0 else null
 				var ratio_vs_keep: Variant = (mean_aba / mean_aaa) if computed and mean_aaa > 0.0 else null
-				var transaction_errors := prefix_transaction_errors + preview_invalid + commit_invalid
+				var transaction_errors := prefix_transaction_errors + floor_transaction_errors \
+					+ preview_invalid + commit_invalid
 				var denominator_sum := not_reached_first + transaction_errors \
 					+ not_reached_second_aa + not_reached_second_ab + not_reached_second_both + valid_sets
 				pairs.append({
@@ -967,6 +971,7 @@ static func _run_arbitrage_matrix(data: SimData, carryover: WeaponCarryover, que
 					"denominators": {
 						"not_reached_first_reselect": not_reached_first,
 						"prefix_transaction_errors": prefix_transaction_errors,
+						"floor_transaction_errors": floor_transaction_errors,
 						"preview_invalid": preview_invalid,
 						"commit_invalid": commit_invalid,
 						"transaction_errors": transaction_errors,
@@ -1027,7 +1032,15 @@ static func _run_arbitrage_matrix(data: SimData, carryover: WeaponCarryover, que
 	}
 
 
-static func _record_endpoint(target: Dictionary, result: Dictionary) -> void:
+static func _record_arbitrage_endpoint(
+	endpoints: Dictionary, branch: String, pending: Array[String], result: Dictionary,
+) -> bool:
+	var target: Dictionary = endpoints[branch]
+	if bool(result.get("transaction_error", false)):
+		target["transaction_errors"] = int(target["transaction_errors"]) + 1
+		for unexecuted: String in pending:
+			endpoints[unexecuted]["not_executed"] += 1
+		return false
 	if bool(result.get("reached_reselect", false)):
 		target["reached_reselect"] = int(target["reached_reselect"]) + 1
 	if bool(result.get("died", false)):
@@ -1036,6 +1049,7 @@ static func _record_endpoint(target: Dictionary, result: Dictionary) -> void:
 		target["boss_killed"] = int(target["boss_killed"]) + 1
 	if not bool(result.get("died", false)) and bool(result.get("boss_killed", false)):
 		target["completed"] = int(target["completed"]) + 1
+	return true
 
 
 static func _cell_key(weapon: String, strategy: String, fork_floor: int) -> String:
@@ -2323,7 +2337,8 @@ static func _evaluate_diagnostics(
 			})
 		var reached := int(floor_two.get("reached_floor", 0))
 		var accounted := int(floor_two.get("died_before_boss", 0)) \
-			+ int(floor_two.get("boss_not_killed", 0)) + int(floor_two.get("completed", 0))
+			+ int(floor_two.get("boss_not_killed", 0)) + int(floor_two.get("completed", 0)) \
+			+ int(floor_two.get("interrupted", 0))
 		if reached != accounted:
 			evidence_failures.append({
 				"kind": "floor_boss_denominator_mismatch", "floor": 2,
@@ -2737,7 +2752,7 @@ static func _format_markdown_summary(report: Dictionary) -> String:
 			"是" if bool(pair_res.get("finding", false)) else "否",
 		])
 	lines.append_array([
-		"", "### 四分支终点（floor 2 后：completed / died / boss_killed / not_executed）", "",
+		"", "### 四分支终点（floor 2 后：completed / died / boss_killed / transaction_errors / not_executed）", "",
 		"| 策略 | 路径 | A→A→A | A→B→B | A→A→B | A→B→A |", "|---|---|---|---|---|---|",
 	])
 	for pair_res: Dictionary in report.get("arbitrage_pairs", []):
@@ -2745,9 +2760,10 @@ static func _format_markdown_summary(report: Dictionary) -> String:
 		var cells: Array[String] = []
 		for branch: String in ["aaa", "abb", "aab", "aba"]:
 			var endpoint: Dictionary = endpoints.get(branch, {})
-			cells.append("%d/%d/%d/%d" % [
+			cells.append("%d/%d/%d/%d/%d" % [
 				int(endpoint.get("completed", 0)), int(endpoint.get("died", 0)),
-				int(endpoint.get("boss_killed", 0)), int(endpoint.get("not_executed", 0)),
+				int(endpoint.get("boss_killed", 0)), int(endpoint.get("transaction_errors", 0)),
+				int(endpoint.get("not_executed", 0)),
 			])
 		lines.append("| %s | %s | %s |" % [pair_res["strategy"], pair_res["pair"], " | ".join(cells)])
 

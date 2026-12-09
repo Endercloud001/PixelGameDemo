@@ -80,6 +80,12 @@ const ELITE_CHARGE_MAX_TICKS := 180
 const ELITE_STUN_TICKS := 45
 const ELITE_CHARGE_COOLDOWN_TICKS := 75
 
+# A+B 组合冲锋预警（T5-5 定案）：A 为地面方向带（ChargeTelegraph 子节点），
+# B 为角色本体纯视觉挤压与方向提示。两者只读预警进度，不参与移动与任何判定。
+const TELEGRAPH_STRETCH := 0.35
+const TELEGRAPH_SQUASH := 0.15
+const TELEGRAPH_RECOIL_PIXELS := 3.0
+
 # 首层嵌合体 Boss：全时段可受击，吐弹与重击冲撞组合，半血二阶段更紧凑。
 const BOSS_OPENING_COOLDOWN_TICKS := 70
 const BOSS_OPENING_VOLLEY_COOLDOWN_TICKS := 20
@@ -212,6 +218,14 @@ var _volley_windup_ticks: int = 0
 var _volley_serial: int = 0
 var _charge_direction: int = 0
 var _phase_two: bool = false
+## 实例级外观 / 参数配置（见 EnemyProfile）。空字典表示全部回落到共享参数表，
+## 每次从池里借出都会在 `reset_for_spawn()` / `set_kind()` 里清空，绝不跨场串用。
+var _profile: Dictionary = {}
+var _telegraph: ChargeTelegraph
+var _windup_total_ticks: int = 0
+var _telegraph_active: bool = false
+var _telegraph_progress: float = 0.0
+var _telegraph_direction: int = -1
 const STATUS_CONFIG := "res://data/enemies/status_resistance.json"
 static var _duration_scales := _load_duration_scales()
 var _statuses: Dictionary = {}
@@ -223,14 +237,15 @@ var status_duration_scale := 1.0
 
 func _ready() -> void:
 	_apply_scene_bounds()
-	_health = maxi(max_health, 0)
+	_health = maxi(get_max_health(), 0)
 	# 场景里的 ShaderMaterial 是共享子资源：每个敌人复制一份，
 	# 闪白/灰度参数才不会串到同一场景里的其他敌人。
 	var shared_material := _visual.material as ShaderMaterial
 	if shared_material != null:
 		_visual_material = shared_material.duplicate() as ShaderMaterial
 		_visual.material = _visual_material
-	_apply_kind_visual()
+	_ensure_telegraph()
+	_refresh_visual()
 	_apply_facing()
 	_apply_visual_state()
 
@@ -238,6 +253,8 @@ func _ready() -> void:
 ## 重置到对象池默认的追击虫形态；训练房与首层追击虫都走这一条路径。
 func reset_for_spawn() -> void:
 	_kind = KIND_CHASER
+	_profile = {}
+	_reset_telegraph()
 	_statuses.clear()
 	_status_tick = 0
 	status_duration_scale = _duration_scales.get(_kind, 1.0)
@@ -249,7 +266,7 @@ func reset_for_spawn() -> void:
 	_volley_serial = 0
 	_charge_direction = 0
 	_phase_two = false
-	_health = maxi(max_health, 0)
+	_health = maxi(get_max_health(), 0)
 	_facing = -1
 	velocity = Vector2.ZERO
 	_contact_cooldown = 0
@@ -259,17 +276,22 @@ func reset_for_spawn() -> void:
 	_last_knockback_direction = 0
 	_dying = false
 	_death_elapsed_ticks = 0
-	_apply_kind_visual()
+	_refresh_visual()
 	_apply_facing()
 	_update_visual_anchor()
 	_apply_visual_state()
 
 
 ## 从对象池取出后按波次配置切换原型；不改写共享参数表里的生命/伤害。
+##
+## 同时清空实例配置：需要实例外观 / 参数的调用方必须在 `set_kind()` 之后
+## 再调用 `apply_profile()`，避免上一场的配置残留到本次借出。
 func set_kind(kind: String) -> void:
 	if not ENEMY_KINDS.has(kind):
 		kind = KIND_CHASER
 	_kind = kind
+	_profile = {}
+	_reset_telegraph()
 	status_duration_scale = _duration_scales.get(_kind, 1.0)
 	_behavior_state = BEHAVIOR_CHASE
 	_state_ticks = 0
@@ -280,20 +302,47 @@ func set_kind(kind: String) -> void:
 	_charge_direction = 0
 	_phase_two = false
 	velocity.x = 0.0
-	match _kind:
-		KIND_PLANT:
-			_action_cooldown = PLANT_OPENING_COOLDOWN_TICKS
-		KIND_ELITE:
-			_action_cooldown = ELITE_OPENING_COOLDOWN_TICKS
-		KIND_CHIMERA_BOSS:
-			_action_cooldown = BOSS_OPENING_COOLDOWN_TICKS
-			_volley_cooldown = BOSS_OPENING_VOLLEY_COOLDOWN_TICKS
-	_apply_kind_visual()
+	_apply_kind_cooldowns()
+	_refresh_visual()
+	_apply_facing()
+	_update_visual_anchor()
 	_apply_visual_state()
+
+
+## 应用实例级外观 / 参数配置。校验失败时返回 false 且完全不改变当前实例。
+func apply_profile(profile: Dictionary) -> bool:
+	var error := EnemyProfile.validate(profile)
+	if not error.is_empty():
+		push_warning("敌人实例配置被拒绝：%s" % error)
+		return false
+	_profile = profile.duplicate(true)
+	_reset_telegraph()
+	_apply_kind_cooldowns()
+	_refresh_visual()
+	_apply_facing()
+	_update_visual_anchor()
+	_health = maxi(get_max_health(), 0)
+	_apply_visual_state()
+	return true
+
+
+func get_profile() -> Dictionary:
+	return _profile.duplicate(true)
 
 
 func get_kind() -> String:
 	return _kind
+
+
+## 当前实例的绘制外形尺寸：实例配置优先，否则为 KIND 默认外形。
+func get_body_size() -> Vector2:
+	if _profile.has("body_size"):
+		return _profile["body_size"]
+	if _visual == null:
+		return BODY_SIZE
+	var body: ColorRect = _visual.get_node_or_null("Body") as ColorRect
+	return body.size if body != null else BODY_SIZE
+
 
 
 static func _load_duration_scales() -> Dictionary:
@@ -383,6 +432,30 @@ func is_phase_two() -> bool:
 	return _phase_two
 
 
+## A+B 组合预警的 A 通道是否正在显示（只在地面预警窗口内为真）。
+func is_charge_telegraph_active() -> bool:
+	return _telegraph_active
+
+
+## 预警进度 0→1，由剩余预警 tick 推出；锁向发生在进度达到 1 的那一 tick。
+func get_charge_telegraph_progress() -> float:
+	return _telegraph_progress
+
+
+## 地面带当前指向（= 预警期朝向；锁向后等于 charge_dir）。
+func get_charge_telegraph_direction() -> int:
+	return _telegraph_direction
+
+
+func get_charge_telegraph() -> ChargeTelegraph:
+	return _telegraph
+
+
+## 本体视觉缩放（B 通道）；纯视觉，不影响判定框与位置。
+func get_visual_scale() -> Vector2:
+	return _visual.scale if _visual != null else Vector2.ONE
+
+
 func get_visual_telegraph() -> float:
 	return _shader_parameter(SHADER_TELEGRAPH, 0.0)
 
@@ -404,38 +477,61 @@ func get_visual_anchor() -> Vector2:
 	return global_position.round()
 
 
-## 未偏移、朝右的接触基准框（16×16）。
+## 未偏移、朝右的接触基准框。配置了实例外形时与外形同步（不再是固定 20×20），
+## 未配置实例的四种首层原型保持各自既有基准框。
 func get_contact_base_box() -> Rect2:
+	if _profile.has("body_size"):
+		return EnemyProfile.body_box(_profile["body_size"])
 	return contact_box
 
 
-## 实际接触框（世界整数像素）：16×16 基准框每边收缩 contact_inset_pixels。
+## 实际接触框（世界整数像素）：基准框每边收缩 contact_inset_pixels。
 func get_contact_box() -> Rect2:
 	return HitboxResolver.resolve(
-		contact_box,
+		get_contact_base_box(),
 		get_visual_anchor(),
 		_facing,
-		HitboxOffsets.uniform(-contact_inset_pixels)
+		HitboxOffsets.uniform(-get_contact_inset_pixels())
 	)
 
 
-## 未偏移、朝右的受击基准框：与 20×20 占位身体一致。
+## 未偏移、朝右的受击基准框：与 20×20 占位身体一致；配置实例外形时同步外形。
 func get_hurt_base_box() -> Rect2:
+	if _profile.has("body_size"):
+		return EnemyProfile.body_box(_profile["body_size"])
 	return hurt_box
 
 
-## 实际受击框（世界整数像素）：20×20 基准框每边扩张 hurtbox_outset_pixels。
+## 实际受击框（世界整数像素）：基准框每边扩张 hurtbox_outset_pixels。
 func get_hurt_box() -> Rect2:
 	return HitboxResolver.resolve(
-		hurt_box,
+		get_hurt_base_box(),
 		get_visual_anchor(),
 		_facing,
-		HitboxOffsets.uniform(hurtbox_outset_pixels)
+		HitboxOffsets.uniform(get_hurtbox_outset_pixels())
 	)
 
 
+func get_contact_inset_pixels() -> int:
+	return int(_profile.get("contact_inset_pixels", contact_inset_pixels))
+
+
+func get_hurtbox_outset_pixels() -> int:
+	return int(_profile.get("hurtbox_outset_pixels", hurtbox_outset_pixels))
+
+
+## 实例配置优先的移动速度；未配置时回落到房间共享参数。
+func get_move_speed() -> float:
+	return float(_profile.get("move_speed", move_speed))
+
+
+## 实例配置优先的停步距离；未配置时回落到房间共享参数。
+func get_stop_distance() -> float:
+	return float(_profile.get("stop_distance", stop_distance))
+
+
 func get_contact_damage() -> int:
-	return contact_damage
+	return int(_profile.get("contact_damage", contact_damage))
 
 
 func get_health() -> int:
@@ -443,7 +539,7 @@ func get_health() -> int:
 
 
 func get_max_health() -> int:
-	return max_health
+	return int(_profile.get("max_health", max_health))
 
 
 ## 仍可被玩家攻击结算：死亡过程中立即失效，避免重复命中。
@@ -531,7 +627,7 @@ func apply_damage(amount: int, source_position: Vector2, hit_feedback := true) -
 	elif hit_feedback:
 		_hitstun_ticks = hitstun_ticks
 	_apply_visual_state()
-	health_changed.emit(_health, max_health)
+	health_changed.emit(_health, get_max_health())
 	return actual_hp_loss
 
 
@@ -549,13 +645,14 @@ func _begin_death() -> void:
 	_hitstun_ticks = 0
 	_death_elapsed_ticks = 0
 	velocity.x = 0.0
+	_reset_telegraph()
 
 
 ## 本 tick 中心横距是否已经近到停步。
 func is_within_stop_distance() -> bool:
 	if _target == null or not is_instance_valid(_target):
 		return false
-	return absf(_target_x() - global_position.x) < stop_distance
+	return absf(_target_x() - global_position.x) < get_stop_distance()
 
 
 func _physics_process(delta: float) -> void:
@@ -609,9 +706,9 @@ func _update_chase() -> void:
 
 	var target_x := _target_x()
 	var distance := absf(target_x - global_position.x)
-	if distance > stop_distance:
+	if distance > get_stop_distance():
 		var direction := signf(target_x - global_position.x)
-		velocity.x = direction * move_speed
+		velocity.x = direction * get_move_speed()
 		_moving_toward_target = true
 		_facing = 1 if direction > 0.0 else -1
 		_apply_facing()
@@ -650,6 +747,46 @@ func _face_target() -> void:
 	_apply_facing()
 
 
+## 攻击时序 / 弹道参数的统一入口：实例配置优先，缺省回落到 KIND 常量。
+func _attack_int(key: String, fallback: int) -> int:
+	var attack: Dictionary = _profile.get("attack", {})
+	return int(attack.get(key, fallback))
+
+
+func _attack_float(key: String, fallback: float) -> float:
+	var attack: Dictionary = _profile.get("attack", {})
+	return float(attack.get(key, fallback))
+
+
+func _attack_size(key: String, fallback: Vector2) -> Vector2:
+	var attack: Dictionary = _profile.get("attack", {})
+	var value: Variant = attack.get(key, fallback)
+	return value if value is Vector2 else fallback
+
+
+## 冲锋撞墙后的暴露窗口按原型取用实例配置或常量。
+func _charge_stun_ticks() -> int:
+	if _kind == KIND_ELITE:
+		return _attack_int("stun_ticks", ELITE_STUN_TICKS)
+	if _kind == KIND_CHIMERA_BOSS:
+		return _attack_int("stun_ticks", BOSS_STUN_TICKS)
+	return 0
+
+
+## 开场冷却同样走实例配置：换原型和套配置时只维护这一处。
+func _apply_kind_cooldowns() -> void:
+	match _kind:
+		KIND_PLANT:
+			_action_cooldown = _attack_int("opening_cooldown_ticks", PLANT_OPENING_COOLDOWN_TICKS)
+		KIND_ELITE:
+			_action_cooldown = _attack_int("opening_cooldown_ticks", ELITE_OPENING_COOLDOWN_TICKS)
+		KIND_CHIMERA_BOSS:
+			_action_cooldown = _attack_int("opening_cooldown_ticks", BOSS_OPENING_COOLDOWN_TICKS)
+			_volley_cooldown = _attack_int(
+				"opening_volley_cooldown_ticks", BOSS_OPENING_VOLLEY_COOLDOWN_TICKS
+			)
+
+
 ## 植物保持中距离驻扎：太近后退，太远缓慢靠近，否则原地。
 func _update_plant_positioning() -> void:
 	velocity.x = 0.0
@@ -661,10 +798,10 @@ func _update_plant_positioning() -> void:
 	if is_zero_approx(delta_x):
 		return
 	var direction := 1.0 if delta_x > 0.0 else -1.0
-	if distance < PLANT_STAND_MIN_DISTANCE:
-		velocity.x = -direction * move_speed
-	elif distance > PLANT_STAND_MAX_DISTANCE:
-		velocity.x = direction * move_speed * 0.5
+	if distance < _attack_float("stand_min_distance", PLANT_STAND_MIN_DISTANCE):
+		velocity.x = -direction * get_move_speed()
+	elif distance > _attack_float("stand_max_distance", PLANT_STAND_MAX_DISTANCE):
+		velocity.x = direction * get_move_speed() * 0.5
 
 
 func _update_plant_behavior() -> void:
@@ -674,11 +811,13 @@ func _update_plant_behavior() -> void:
 		_state_ticks -= 1
 		if _state_ticks <= 0:
 			_fire_projectile_at_target(
-				PLANT_PROJECTILE_SPEED, PLANT_PROJECTILE_DAMAGE, PLANT_PROJECTILE_SIZE
+				_attack_float("projectile_speed", PLANT_PROJECTILE_SPEED),
+				_attack_int("projectile_damage", PLANT_PROJECTILE_DAMAGE),
+				_attack_size("projectile_size", PLANT_PROJECTILE_SIZE)
 			)
 			_behavior_state = BEHAVIOR_CHASE
 			_state_ticks = 0
-			_action_cooldown = PLANT_FIRE_COOLDOWN_TICKS
+			_action_cooldown = _attack_int("fire_cooldown_ticks", PLANT_FIRE_COOLDOWN_TICKS)
 		return
 
 	_behavior_state = BEHAVIOR_CHASE
@@ -686,7 +825,7 @@ func _update_plant_behavior() -> void:
 		_action_cooldown -= 1
 	elif _has_target():
 		_behavior_state = BEHAVIOR_WINDUP
-		_state_ticks = PLANT_WINDUP_TICKS
+		_state_ticks = _attack_int("windup_ticks", PLANT_WINDUP_TICKS)
 		velocity.x = 0.0
 		return
 	_update_plant_positioning()
@@ -705,32 +844,43 @@ func _fire_projectile_at_target(speed: float, damage: int, size: Vector2) -> voi
 func _update_elite_behavior() -> void:
 	match _behavior_state:
 		BEHAVIOR_WINDUP:
-			_advance_charge_windup(ELITE_CHARGE_MAX_TICKS, ELITE_CHARGE_SPEED)
+			_advance_charge_windup(
+				_attack_int("charge_max_ticks", ELITE_CHARGE_MAX_TICKS),
+				_attack_float("charge_speed", ELITE_CHARGE_SPEED)
+			)
 		BEHAVIOR_CHARGE:
-			_advance_charge(ELITE_CHARGE_SPEED, ELITE_STUN_TICKS)
+			_advance_charge(_attack_float("charge_speed", ELITE_CHARGE_SPEED), _charge_stun_ticks())
 		BEHAVIOR_STUN:
-			_advance_stun(ELITE_CHARGE_COOLDOWN_TICKS)
+			_advance_stun(_attack_int("charge_cooldown_ticks", ELITE_CHARGE_COOLDOWN_TICKS))
 		_:
 			_behavior_state = BEHAVIOR_CHASE
 			_update_chase()
 			if _action_cooldown > 0:
 				_action_cooldown -= 1
 			elif _has_target():
-				_enter_charge_windup(ELITE_WINDUP_TICKS)
+				_enter_charge_windup(_attack_int("windup_ticks", ELITE_WINDUP_TICKS))
 
 
 func _update_boss_behavior() -> void:
 	_update_boss_phase()
 	match _behavior_state:
 		BEHAVIOR_WINDUP:
-			_advance_charge_windup(BOSS_CHARGE_MAX_TICKS, BOSS_CHARGE_SPEED)
+			_advance_charge_windup(
+				_attack_int("charge_max_ticks", BOSS_CHARGE_MAX_TICKS),
+				_attack_float("charge_speed", BOSS_CHARGE_SPEED)
+			)
 		BEHAVIOR_CHARGE:
-			_advance_charge(BOSS_CHARGE_SPEED, BOSS_STUN_TICKS)
+			_advance_charge(_attack_float("charge_speed", BOSS_CHARGE_SPEED), _charge_stun_ticks())
 		BEHAVIOR_STUN:
-			_advance_stun(
-				BOSS_PHASE2_CHARGE_COOLDOWN_TICKS if _phase_two else BOSS_CHARGE_COOLDOWN_TICKS,
+			var charge_cooldown := _attack_int(
+				"phase2_charge_cooldown_ticks" if _phase_two else "charge_cooldown_ticks",
+				BOSS_PHASE2_CHARGE_COOLDOWN_TICKS if _phase_two else BOSS_CHARGE_COOLDOWN_TICKS
+			)
+			var volley_cooldown := _attack_int(
+				"phase2_volley_cooldown_ticks" if _phase_two else "volley_cooldown_ticks",
 				BOSS_PHASE2_VOLLEY_COOLDOWN_TICKS if _phase_two else BOSS_VOLLEY_COOLDOWN_TICKS
 			)
+			_advance_stun(charge_cooldown, volley_cooldown)
 		_:
 			_update_boss_chase()
 
@@ -744,14 +894,16 @@ func _update_boss_chase() -> void:
 		_volley_windup_ticks -= 1
 		if _volley_windup_ticks <= 0:
 			_fire_volley()
-			_volley_cooldown = (
+			_volley_cooldown = _attack_int(
+				"phase2_volley_cooldown_ticks" if _phase_two else "volley_cooldown_ticks",
 				BOSS_PHASE2_VOLLEY_COOLDOWN_TICKS if _phase_two else BOSS_VOLLEY_COOLDOWN_TICKS
 			)
 		return
 	if _volley_cooldown > 0:
 		_volley_cooldown -= 1
 	else:
-		_volley_windup_ticks = (
+		_volley_windup_ticks = _attack_int(
+			"phase2_volley_windup_ticks" if _phase_two else "volley_windup_ticks",
 			BOSS_PHASE2_VOLLEY_WINDUP_TICKS if _phase_two else BOSS_VOLLEY_WINDUP_TICKS
 		)
 		_moving_toward_target = false
@@ -760,9 +912,10 @@ func _update_boss_chase() -> void:
 	if _action_cooldown > 0:
 		_action_cooldown -= 1
 	elif _has_target():
-		_enter_charge_windup(
+		_enter_charge_windup(_attack_int(
+			"phase2_windup_ticks" if _phase_two else "windup_ticks",
 			BOSS_PHASE2_WINDUP_TICKS if _phase_two else BOSS_WINDUP_TICKS
-		)
+		))
 
 
 ## 精英与 Boss 共用的原地预警入口：清零追击约束并朝向目标。
@@ -772,6 +925,7 @@ func _enter_charge_windup(ticks: int) -> void:
 	_moving_toward_target = false
 	velocity.x = 0.0
 	_face_target()
+	_begin_telegraph(ticks)
 
 
 ## 共享的蓄力状态推进；结束后转入冲撞，速度当帧生效。
@@ -780,8 +934,10 @@ func _advance_charge_windup(charge_ticks: int, charge_speed: float) -> void:
 	velocity.x = 0.0
 	_face_target()
 	_state_ticks -= 1
+	_advance_telegraph()
 	if _state_ticks > 0:
 		return
+	_reset_telegraph()
 	_behavior_state = BEHAVIOR_CHARGE
 	_charge_direction = _facing
 	_state_ticks = charge_ticks
@@ -846,9 +1002,9 @@ func _fire_volley() -> void:
 		var origin := get_visual_anchor() + Vector2(direction * 18.0, offset)
 		projectile_requested.emit(
 			origin,
-			Vector2(direction * BOSS_PROJECTILE_SPEED, 0.0),
-			BOSS_PROJECTILE_DAMAGE,
-			BOSS_PROJECTILE_SIZE
+			Vector2(direction * _attack_float("projectile_speed", BOSS_PROJECTILE_SPEED), 0.0),
+			_attack_int("projectile_damage", BOSS_PROJECTILE_DAMAGE),
+			_attack_size("projectile_size", BOSS_PROJECTILE_SIZE)
 		)
 
 
@@ -858,6 +1014,7 @@ func _enter_stun(ticks: int) -> void:
 	_charge_direction = 0
 	_moving_toward_target = false
 	velocity.x = 0.0
+	_reset_telegraph()
 
 
 ## 冲撞撞墙/场地边界后进入暴露窗口；由移动后的真实位置判定。
@@ -873,10 +1030,9 @@ func _post_behavior_move() -> void:
 		hit_wall = true
 	if not hit_wall:
 		return
-	if _kind == KIND_ELITE:
-		_enter_stun(ELITE_STUN_TICKS)
-	elif _kind == KIND_CHIMERA_BOSS:
-		_enter_stun(BOSS_STUN_TICKS)
+	var stun_ticks := _charge_stun_ticks()
+	if stun_ticks > 0:
+		_enter_stun(stun_ticks)
 
 
 ## 原型外观：体型、配色、边框与拼合部件都在同一份占位场景上切换。
@@ -941,6 +1097,141 @@ func _set_eye(eye: ColorRect, rect: Rect2) -> void:
 	eye.size = rect.size
 
 
+## 外观分两步：先按 KIND 铺默认原型，再叠加实例配置；没有实例配置时第二步无操作。
+func _refresh_visual() -> void:
+	_apply_kind_visual()
+	_apply_profile_visual()
+
+
+## 实例外观覆盖：外形尺寸、配色、边框与拼合部件；外形变化同时驱动面部比例。
+func _apply_profile_visual() -> void:
+	if _visual == null or _profile.is_empty():
+		return
+	var body := _visual.get_node_or_null("Body") as ColorRect
+	if body == null:
+		return
+	var outline := _visual.get_node_or_null("Outline") as ColorRect
+	var patch := _visual.get_node_or_null("Patch") as ColorRect
+	var body_size: Variant = _profile.get("body_size")
+	if body_size is Vector2:
+		body.size = body_size
+		body.position = -body_size * 0.5
+		_apply_profile_eyes(body_size)
+		if outline != null:
+			# 外形放大后边框必须跟着改，否则边框会停在 KIND 默认尺寸上。
+			var outline_margin := float(_profile.get("outline_margin", 2.0))
+			var outline_shown := (
+				outline.visible
+				or _profile.has("outline_color")
+				or _profile.has("outline_margin")
+			) and outline_margin > 0.0
+			var outline_color: Color = outline.color
+			if _profile.has("outline_color") and _profile["outline_color"] is Color:
+				outline_color = _profile["outline_color"]
+			if outline_shown:
+				_set_outline(
+					outline,
+					Rect2(
+						-body_size * 0.5 - Vector2(outline_margin, outline_margin),
+						body_size + Vector2(outline_margin, outline_margin) * 2.0
+					),
+					true,
+					outline_color
+				)
+			else:
+				_set_outline(outline, Rect2(), false, outline_color)
+	if _profile.has("body_color"):
+		body.color = _profile["body_color"]
+	if _profile.has("outline_color") and not (body_size is Vector2) and outline != null:
+		# 只换边框颜色时按当前外形重新贴合。
+		var margin := float(_profile.get("outline_margin", 2.0))
+		_set_outline(
+			outline,
+			Rect2(-body.size * 0.5 - Vector2(margin, margin), body.size + Vector2(margin, margin) * 2.0),
+			margin > 0.0,
+			_profile["outline_color"]
+		)
+	if _profile.has("patch_color"):
+		var patch_color: Variant = _profile["patch_color"]
+		if patch != null:
+			if patch_color is Color:
+				patch.visible = true
+				patch.color = patch_color
+				patch.size = _profile.get("patch_size", Vector2(14.0, 14.0))
+				patch.position = _profile.get("patch_offset", Vector2(9.0, -17.0))
+			else:
+				patch.visible = false
+
+
+## 面部按外形等比分布；20×20 时与场景默认眼框完全一致（-6,-5,3,4）与（3,-5,3,4）。
+func _apply_profile_eyes(body_size: Vector2) -> void:
+	if _visual == null:
+		return
+	var eye_left := _visual.get_node_or_null("EyeLeft") as ColorRect
+	var eye_right := _visual.get_node_or_null("EyeRight") as ColorRect
+	var eye_width := maxf(2.0, roundf(body_size.x * 0.15))
+	var eye_height := maxf(2.0, roundf(body_size.y * 0.20))
+	var eye_top := -roundf(body_size.y * 0.25)
+	var eye_gap := roundf(body_size.x * 0.15)
+	_set_eye(eye_left, Rect2(-eye_gap - eye_width, eye_top, eye_width, eye_height))
+	_set_eye(eye_right, Rect2(eye_gap, eye_top, eye_width, eye_height))
+
+
+## 预警节点与敌人同时创建；排在 Visual 之前，保证地面带画在身体下方。
+func _ensure_telegraph() -> void:
+	if _telegraph != null and is_instance_valid(_telegraph):
+		return
+	_telegraph = get_node_or_null("ChargeTelegraph") as ChargeTelegraph
+	if _telegraph == null:
+		_telegraph = ChargeTelegraph.new()
+		_telegraph.name = "ChargeTelegraph"
+		add_child(_telegraph)
+	if _telegraph.get_index() != 0:
+		move_child(_telegraph, 0)
+
+
+func _telegraph_enabled() -> bool:
+	if _kind != KIND_ELITE:
+		return false
+	return bool(_profile.get("charge_telegraph", true))
+
+
+## 进入预警：打开 A（地面带）与 B（本体形变）的同一时间窗口。
+func _begin_telegraph(ticks: int) -> void:
+	_windup_total_ticks = maxi(ticks, 1)
+	_telegraph_direction = _facing
+	_telegraph_active = _telegraph_enabled()
+	_telegraph_progress = 0.0
+	_sync_telegraph()
+
+
+## 每 tick 由剩余预警 tick 推出进度；进度只在开启时推进。
+func _advance_telegraph() -> void:
+	if not _telegraph_active:
+		return
+	_telegraph_direction = _facing
+	_telegraph_progress = 1.0 - float(_state_ticks) / float(maxi(_windup_total_ticks, 1))
+
+
+func _reset_telegraph() -> void:
+	_telegraph_active = false
+	_telegraph_progress = 0.0
+	_windup_total_ticks = 0
+	_telegraph_direction = _facing
+	if _telegraph != null and is_instance_valid(_telegraph):
+		_telegraph.hide_telegraph()
+
+
+func _sync_telegraph() -> void:
+	if _telegraph == null or not is_instance_valid(_telegraph):
+		return
+	if not _telegraph_active:
+		_telegraph.hide_telegraph()
+		return
+	_telegraph.show_telegraph(get_visual_anchor(), _telegraph_direction, field_min_x, field_max_x)
+	_telegraph.set_progress(_telegraph_progress)
+
+
 func _set_outline(outline: ColorRect, rect: Rect2, shown: bool, color: Color) -> void:
 	if outline == null:
 		return
@@ -974,7 +1265,18 @@ func _advance_death(delta: float) -> void:
 
 
 func _update_visual_anchor() -> void:
-	_visual.position = get_visual_anchor() - global_position
+	if _visual == null:
+		return
+	# B 通道：沿冲锋轴拉伸 + 垂直压缩 + 反向小幅后撤，全部只作用于 Visual。
+	var stretch := _telegraph_progress if _telegraph_active else 0.0
+	var recoil := -float(_telegraph_direction) * TELEGRAPH_RECOIL_PIXELS * stretch
+	var anchor := get_visual_anchor()
+	_visual.position = anchor - global_position + Vector2(recoil, 0.0)
+	_visual.scale = Vector2(
+		float(_facing) * (1.0 + TELEGRAPH_STRETCH * stretch),
+		1.0 - TELEGRAPH_SQUASH * stretch
+	)
+	_sync_telegraph()
 
 
 func _apply_facing() -> void:
@@ -1024,7 +1326,7 @@ func _clamp_after_move() -> void:
 	if _moving_toward_target:
 		var target_x := _target_x()
 		var direction := signf(target_x - global_position.x)
-		var limit := target_x - direction * stop_distance
+		var limit := target_x - direction * get_stop_distance()
 		if (direction > 0.0 and global_position.x > limit) \
 			or (direction < 0.0 and global_position.x < limit):
 			global_position.x = limit
@@ -1065,6 +1367,7 @@ func _on_parameters_changed(previous: Dictionary) -> void:
 		if simulation == null or not simulation.is_hit_stop_active():
 			_apply_visual_state()
 	var old_max: int = previous["enemy.max_health"]
-	if old_max != max_health and _health > 0:
+	# 实例配置声明了生命时，共享表的生命只是未配置实例的默认值，不再联动本实例。
+	if old_max != max_health and _health > 0 and not _profile.has("max_health"):
 		_health = clampi(_health + max_health - old_max, 1, max_health)
-		health_changed.emit(_health, max_health)
+		health_changed.emit(_health, get_max_health())

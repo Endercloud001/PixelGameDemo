@@ -434,6 +434,14 @@ static func battle_contact_damage(floor_index: int, node_type: String) -> int:
 	return 10
 
 
+## 进战主题：按当前节点坐标读取既有 `route.variant`。二层映射到
+## `fantasy_beast` / `robot` 主题；首层与三层（空变体）以及未知值都使用默认主题。
+## 只切换视觉，碰撞布局与存档格式（schema 2 / route 1）都不变。
+static func battle_theme_id(route: Array, floor_index: int, node_index: int) -> String:
+	var entry := RouteGenerator.node_at(route, floor_index, node_index)
+	return RoomTheme.from_variant(str(entry.get("variant", "")))
+
+
 static func _kind_list(kinds: Array) -> Array[String]:
 	var result: Array[String] = []
 	for kind: Variant in kinds:
@@ -876,6 +884,8 @@ func _enter_battle(node_type: String = RouteGenerator.TYPE_COMBAT) -> void:
 	)
 	_room = ROOM_SCENE.instantiate() as BattleRoom
 	_room.set_node_mode(true)
+	# 进战按当前节点坐标读取既有 route.variant，切换二层共享地形主题外观。
+	_room.configure_scene_theme(battle_theme_id(_route, floor_index, node_index))
 	# 入树前写入波次，房间 _ready 时一次出生整场敌人。
 	_room.configure_wave(kinds)
 	_room_slot.add_child(_room)

@@ -990,7 +990,7 @@ func test_rest_any_bought_in_shop_allows_heal_then_touch_enhance_and_leave() -> 
 	assert_bool(panel.visible).is_true()
 	_touch_control(panel.get_node("Next"))
 	var first_row := panel.get_node("Rows/Mark1") as Button
-	assert_str(first_row.text).contains("暴击概率 +5% -> 暴击概率 +10%")
+	assert_str(first_row.text).contains("暴击概率 +6% -> 暴击概率 +10%")
 	_push_key(KEY_ESCAPE)
 	assert_bool(panel.visible).is_false()
 	assert_bool(enhance.has_focus()).is_true()

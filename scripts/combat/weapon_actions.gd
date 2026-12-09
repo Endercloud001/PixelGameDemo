@@ -358,13 +358,13 @@ func _in_perfect_window() -> bool:
 
 func _release_bow(overloaded: bool) -> RangedAttack:
 	if overloaded:
-		return RangedAttack.new("overload", 470.0, 0.56)
+		return RangedAttack.new("overload", 470.0, 0.75)
 	if _in_perfect_window():
 		return RangedAttack.new("perfect", 560.0, 0.9, 2)
 	var progress := bow_progress()
 	if progress < 0.12:
 		return _light_arrow()
-	return RangedAttack.new("charge", lerpf(310.0, 470.0, progress), lerpf(0.2, 0.7, progress))
+	return RangedAttack.new("charge", lerpf(310.0, 470.0, progress), lerpf(0.4, 0.85, progress))
 
 
 func _light_arrow() -> RangedAttack:
@@ -445,7 +445,7 @@ func _advance_staff(input: ActionState, can_start: bool) -> RangedAttack:
 				var interval := ceili(_staff_interval * penalty("electrodynamics", "interval_scale", 1.0))
 				_staff_next_shot = _staff_elapsed + interval
 				_staff_tap_cooldown = interval
-				return RangedAttack.new("hold", 350.0, 0.3)
+				return RangedAttack.new("hold", 350.0, 0.33)
 	return null
 
 
@@ -460,12 +460,12 @@ func _staff_tap(locked: bool) -> RangedAttack:
 	if _snowball_ticks > 0:
 		if interval > 1.0:
 			_staff_tap_cooldown = ceili(staff_repeat_ticks * interval)
-		return RangedAttack.new("snowball", 350.0, 0.3 * float(ice.snowball_damage_scale), 8)
+		return RangedAttack.new("snowball", 350.0, 0.33 * float(ice.snowball_damage_scale), 8)
 	if locked:
 		return null
 	if interval > 1.0:
 		_staff_tap_cooldown = ceili(staff_repeat_ticks * interval)
-	return RangedAttack.new("tap", 350.0, 0.3)
+	return RangedAttack.new("tap", 350.0, 0.33)
 
 
 func _distortion_progress() -> float:

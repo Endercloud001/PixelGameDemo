@@ -786,7 +786,7 @@ func test_bow_lost_knife_awards_and_saves_the_matching_attack_tier() -> void:
 	if not held.is_empty():
 		assert_str(held[0]["kind"]).is_equal("bow")
 		assert_str(held[0]["rarity"]).is_equal("common")
-		assert_float(held[0]["amount"]).is_equal_approx(0.10, 0.0001)
+		assert_float(held[0]["amount"]).is_equal_approx(0.09, 0.0001)
 
 func test_v1_to_bow_then_back_keeps_reselect_checkpoint_and_discards_unspent_points() -> void:
 	var catalog := ContractDraft.load_catalog(ContractDraft.CATALOG_PATH)

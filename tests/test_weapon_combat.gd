@@ -225,7 +225,7 @@ func test_guard_grants_barrier_on_a_whiff_and_extends_recovery(enhanced: bool, b
 	await _advance(18)
 	assert_int(_player.get_barrier()).is_equal(barrier)
 	assert_int(_player.get_slash_phase()).is_equal(LongswordSlash.Phase.RECOVERY)
-	await _advance(2)
+	await _advance(3)
 	assert_int(_player.get_slash_phase()).is_equal(LongswordSlash.Phase.IDLE)
 
 
@@ -263,7 +263,7 @@ func test_heavy_slash_increases_damage_and_windup(enhanced: bool, damage: int,
 	await _advance(5)
 	assert_int(_player.get_slash_phase()).is_equal(LongswordSlash.Phase.ANTICIPATION)
 	assert_array(hits).is_empty()
-	await _advance(1)
+	await _advance(2)
 	assert_array(_raw_damage(hits)).is_equal([damage])
 
 
@@ -713,11 +713,11 @@ func test_staff_enhanced_beam_consumes_next_hold_before_ray_and_stops_at_wall() 
 	await _advance(2)
 	var receipts: Array[Dictionary] = []
 	_combat.damage_receipt.connect(func(hit: Dictionary) -> void: receipts.append(hit))
-	var frames := _hold(60, 12)
+	var frames := _hold(48, 12)
 	frames.append(_release())
 	frames.append_array(_hold(24))
 	_source.set_frames(frames)
-	await _advance(60)
+	await _advance(48)
 	assert_array(_raw_damage(receipts)).is_equal([5, 5, 5, 5, 5])
 	assert_bool(_player.is_grounded()).is_true()
 	assert_float(_player.weapon_actions.staff_mechanism_bars().charge.ratio).is_equal(1.0)
@@ -854,7 +854,7 @@ func test_staff_cold_current_reduces_move_speed_and_ignores_hold_damage() -> voi
 		frames.append(frame)
 	_source.set_frames(frames)
 	await _advance(20)
-	assert_float(_player.velocity.x).is_equal_approx(_player.max_speed * 0.92, 0.1)
+	assert_float(_player.velocity.x).is_equal_approx(_player.max_speed * 0.96, 0.1)
 
 
 func test_staff_electrodynamics_filters_solid_walls_and_uses_base_radius() -> void:

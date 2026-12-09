@@ -80,6 +80,7 @@ func _sample() -> void:
 	if ready:
 		if _start < 0:
 			_start = now
+			print("STAFF_LOAD_BEGIN")
 		var second := floori(float(now - _start) / 1_000_000.0)
 		if second < _fps.size():
 			_fps[second] += 1

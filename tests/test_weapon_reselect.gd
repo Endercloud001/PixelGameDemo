@@ -160,10 +160,10 @@ func test_bow_carryover_cancel_keeps_points_and_confirm_selects_without_committi
 	var dialog := view.get_node("ConflictDialog") as ContractConflictDialog
 	assert_bool(dialog.visible).is_true()
 	assert_str(dialog.get_message()).contains("沉重射击")
-	dialog.dismiss()
+	_tap_dialog_button(dialog, "Cancel")
 	assert_str(view.get_body_text()).contains("剩余 12")
 	assert_bool(view.select_candidate(rapid_index)).is_true()
-	dialog.confirm()
+	_tap_dialog_button(dialog, "Confirm")
 	assert_str(view.get_body_text()).contains("剩余 4")
 	assert_str(state.weapon_id).is_equal("longsword")
 	assert_bool(state.commit_weapon_reselect("bow", ["bow_rapid_shot"])).is_false()
@@ -174,6 +174,15 @@ func test_bow_carryover_cancel_keeps_points_and_confirm_selects_without_committi
 	assert_str(state.weapon_id).is_equal("bow")
 	assert_bool(view.submit_confirm()).is_false()
 	assert_array(state.contract_conflicts(_contract("bow_bloom_shot"))).is_equal(["绽放射击"])
+
+
+func _tap_dialog_button(dialog: ContractConflictDialog, button_name: String) -> void:
+	var button := dialog.find_child(button_name, true, false) as Button
+	for pressed: bool in [true, false]:
+		var event := InputEventScreenTouch.new()
+		event.pressed = pressed
+		event.position = button.get_global_rect().get_center()
+		button.get_viewport().push_input(event, true)
 
 func test_shop_conflict_cancel_preserves_money_then_confirm_buys_the_perfect_shot() -> void:
 	var state := RunState.new(5, [], "bow")

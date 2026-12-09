@@ -36,6 +36,7 @@ import math
 import os
 import queue
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -327,15 +328,26 @@ def read_run_checkpoints(adb: AdbClient, package: str) -> dict[int, dict]:
     for slot in range(3):
         filename = f"run_slot_{slot}.json"
         if filename in filenames:
-            checkpoints[slot] = json.loads(adb.shell("run-as", package, "cat", f"files/{filename}"))
+            try:
+                save = json.loads(adb.shell("run-as", package, "cat", f"files/{filename}"))
+                if not isinstance(save["payload"]["run_id"], str) or not save["payload"]["run_id"]:
+                    raise ValueError("empty or invalid run_id")
+            except (ValueError, KeyError, TypeError) as error:
+                raise RuntimeError(f"Invalid saved checkpoint {filename}: {error}") from error
+            checkpoints[slot] = save
     return checkpoints
 
 
 def assert_weapon_checkpoint(envelope: dict, expected: str) -> dict:
-    payload = envelope["payload"]
-    if payload["resume_phase"] != "map" or payload["run_state"]["weapon_id"] != expected:
+    try:
+        phase = envelope["payload"]["resume_phase"]
+        weapon = envelope["payload"]["run_state"]["weapon_id"]
+        revision = envelope["revision"]
+    except (KeyError, TypeError) as error:
+        raise RuntimeError(f"Missing checkpoint data for {expected}: {error}") from error
+    if phase != "map" or weapon != expected:
         raise RuntimeError(f"Map checkpoint did not persist {expected}")
-    return {"weapon_id": expected, "revision": envelope["revision"]}
+    return {"weapon_id": weapon, "revision": revision}
 
 
 def force_stop_cold_resume(
@@ -1025,6 +1037,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--device-label", default="", help="设备标签，如 'MuMu 12' 或手机型号。")
     parser.add_argument("--expected-apk-sha256", help="要求设备已安装的 APK 与候选包 SHA-256 一致。")
     parser.add_argument("--heavy-load", action="store_true", help="独立运行同一 debug APK 的法杖重负载夹具。")
+    parser.add_argument("--compact", action=argparse.BooleanOptionalAction, default=True,
+                        help="重负载模式只输出门禁摘要，详细日志落盘。")
     parser.add_argument(
         "--gameplay-only", action="store_true",
         help="只判定设备上的玩法流程，保留采样且不应用 FPS/PSS 门槛。",
@@ -1254,49 +1268,89 @@ def fight(
     raise RuntimeError(f"Battle still active after {timeout:.0f}s and {attacks} attacks")
 
 
+def window_pss_samples(samples: list[dict], start: float | None, end: float | None) -> list[dict]:
+    if start is None or end is None:
+        return []
+    return [sample for sample in samples
+            if start <= sample["start_epoch"] <= sample["end_epoch"] <= end]
+
+
 def run_staff_load(adb: AdbClient, args: argparse.Namespace, component: str,
                    apk_sha256: str, out_dir: Path, log) -> int:
-    log(adb.shell("am", "force-stop", args.package))
     marker = "files/staff_load_smoke.once"
-    adb.shell("run-as", args.package, "mkdir", "-p", "files")
-    adb.shell("run-as", args.package, "touch", marker)
-    adb.run("logcat", "-c")
-    collector = None
+    problems = []
+    samples = []
     smoke = {}
     raw = ""
+    start = end = None
+    errors = (RuntimeError, OSError, ValueError, subprocess.SubprocessError)
+
+    def gather_log() -> str:
+        return adb.shell("logcat", "-d", "-v", "epoch", "-v", "usec", "-s", "godot:*", "AndroidRuntime:E", "libc:F")
+
     try:
+        adb.shell("am", "force-stop", args.package)
+        adb.shell("run-as", args.package, "mkdir", "-p", "files")
+        adb.shell("run-as", args.package, "touch", marker)
+        adb.run("logcat", "-c")
         log(adb.shell("am", "start", "-W", "-n", component))
-        layer = find_blast_layer(adb, component)
-        collector = PerfCollector(adb, layer or "", args.package)
-        collector.start()
         deadline = time.monotonic() + 12
         while time.monotonic() < deadline:
-            raw = adb.shell("logcat", "-d", "-v", "raw", "-s", "godot:*")
-            (out_dir / "logcat-godot.txt").write_text(raw, encoding="utf-8")
-            record = next((line for line in raw.splitlines() if line.startswith("STAFF_LOAD ")), None)
+            # Bracket dumpsys on the same device wall clock used by logcat -v epoch.
+            sample_raw = adb.shell(f"date +%s.%N; dumpsys meminfo {shlex.quote(args.package)}; date +%s.%N")
+            with (out_dir / "meminfo.log").open("a", encoding="utf-8") as stream:
+                stream.write(sample_raw + "\n")
+            lines = sample_raw.strip().splitlines()
+            kib = parse_pss_kb(sample_raw)
+            if kib is not None:
+                samples.append({"start_epoch": float(lines[0]), "end_epoch": float(lines[-1]), "kib": kib})
+            raw = gather_log()
+            begins = re.findall(r"(?m)^\s*(\d+\.\d+) .*?: STAFF_LOAD_BEGIN\s*$", raw)
+            record = re.search(r"(?m)^\s*(\d+\.\d+) .*?: STAFF_LOAD (\{.*\})$", raw)
             if record:
-                smoke = json.loads(record.removeprefix("STAFF_LOAD "))
+                smoke = json.loads(record[2])
+                start = float(begins[-1]) if begins else None
+                end = float(record[1])
                 break
-            time.sleep(0.25)
+            time.sleep(0.15)
+        if not smoke:
+            problems.append({"step": "window", "error": "No STAFF_LOAD result before timeout"})
+    except errors as error:
+        problems.append({"step": "measurement", "error": str(error)})
     finally:
-        if collector:
-            collector.stop()
-        adb.shell("run-as", args.package, "rm", "-f", marker)
-    capture_png(adb, out_dir / "staff-load.png")
-    pss = [value for _, value in collector.pss_samples] if collector else []
+        for step, action in (
+            ("marker_cleanup", lambda: adb.shell("run-as", args.package, "rm", "-f", marker)),
+            ("screenshot", lambda: capture_png(adb, out_dir / "staff-load.png")),
+        ):
+            try:
+                action()
+            except errors as error:
+                problems.append({"step": step, "error": str(error)})
+        try:
+            raw = gather_log()
+        except errors as error:
+            problems.append({"step": "final_logcat", "error": str(error)})
+        (out_dir / "logcat-godot.txt").write_text(raw, encoding="utf-8")
+
+    in_window = window_pss_samples(samples, start, end)
+    max_kib = max((sample["kib"] for sample in in_window), default=0)
     fps = smoke.get("fps", [])
+    log_errors, warnings = classify_logcat(raw)
     passed = bool(smoke.get("complete") and len(fps) >= 2 and min(fps) >= 45
-                  and 0 < max(pss, default=0) * 1024 <= 250_000_000)
-    errors, warnings = classify_logcat(raw)
+                  and 0 < max_kib * 1024 <= 250_000_000 and not log_errors and not problems)
     evidence = {"device": args.device_label, "installed_apk_sha256": apk_sha256,
                 "Godot": {"source": RENDERED_FPS_SOURCE, "complete_seconds": len(fps), **smoke},
-                "surfaceflinger": {"source": SURFACEFLINGER_FPS_SOURCE, "fps": None,
-                                   "frame_timestamps_ns": sorted(collector.frames_ns) if collector else []},
-                "pss": {"source": "adb dumpsys meminfo TOTAL PSS", "samples_kb": pss},
-                "errors": errors, "warnings": warnings, "passed": passed and not errors}
+                "surfaceflinger": {"source": SURFACEFLINGER_FPS_SOURCE, "fps": None},
+                "window": {"start_epoch": start, "end_epoch": end, "clock": "Android device wall clock"},
+                "pss": {"source": "adb dumpsys meminfo TOTAL PSS", "samples": samples,
+                        "in_window_samples": in_window, "max_in_window_kib": max_kib or None},
+                "errors": log_errors, "warnings": warnings, "collection_errors": problems, "passed": passed}
     (out_dir / "staff-load.json").write_text(json.dumps(evidence, ensure_ascii=False, indent=2), encoding="utf-8")
-    log(f"Staff heavy load: fps={fps} max_pss_kb={max(pss, default=0)} pass={evidence['passed']}")
-    return 0 if evidence["passed"] else 1
+    summary = f"Staff heavy load: fps={fps} max_window_pss_kib={max_kib} pass={passed}"
+    log(summary)
+    if args.compact:
+        print(f"{summary}; evidence={out_dir / 'staff-load.json'}")
+    return 0 if passed else 1
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -1310,7 +1364,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     (out_dir / "run.log").write_text("", encoding="utf-8")
 
     def log(message: str) -> None:
-        print(message, flush=True)
+        if not args.heavy_load or not args.compact:
+            print(message, flush=True)
         with (out_dir / "run.log").open("a", encoding="utf-8") as stream:
             stream.write(message + "\n")
 
@@ -1363,7 +1418,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     stream_path = out_dir / "godot-live.log"
     log_reader = threading.Thread(target=read_battle_log, args=(log_process, messages, stream_path), daemon=True)
     log_reader.start()
-    battle_input = BattleInput(adb, keyboard) if keyboard or args.emulator_keyboard else None
+    battle_input = None
+    input_mode = "mumu_keyboard" if keyboard else "emulator_keyboard" if args.emulator_keyboard else "touch_tap"
     time.sleep(0.6)
 
     run_start_t = time.monotonic()
@@ -1373,15 +1429,24 @@ def main(argv: Sequence[str] | None = None) -> int:
     total_run_s = 0.0
     failure = None
     force_stop_resume = force_stop_record(args.verify_force_stop_resume)
+    weapon_checkpoints = []
     try:
+        log(f"Input: menus=touch_tap, battle={input_mode}")
+        if keyboard or args.emulator_keyboard:
+            battle_input = BattleInput(adb, keyboard)
         previous = read_run_checkpoints(adb, args.package)
         start_run_from_title(adb, mapping)
         if not wait_for_map(adb, mapping, ROUTE[0], timeout=10):
             raise RuntimeError("Starting weapon selection did not open the map")
         current = read_run_checkpoints(adb, args.package)
-        [run_slot] = [slot for slot, save in current.items()
-                      if save["payload"]["run_id"] != previous.get(slot, {}).get("payload", {}).get("run_id")]
-        log(f"Starting weapon checkpoint: {assert_weapon_checkpoint(current[run_slot], START_WEAPON)}")
+        new_slots = [slot for slot, save in current.items()
+                     if save["payload"]["run_id"] != previous.get(slot, {}).get("payload", {}).get("run_id")]
+        if len(new_slots) != 1:
+            raise RuntimeError(f"Expected one new run checkpoint, found slots {new_slots}")
+        run_slot = new_slots[0]
+        opening = assert_weapon_checkpoint(current[run_slot], START_WEAPON)
+        weapon_checkpoints.append({"after_floor": 0, "slot": run_slot, "map_open": True, **opening})
+        log(f"Starting weapon checkpoint: {opening}")
         weapon_id = START_WEAPON
         run_start_t = time.monotonic()
         event_index = 0
@@ -1453,8 +1518,12 @@ def main(argv: Sequence[str] | None = None) -> int:
                     tap_viewport(adb, mapping, 528, 330)
                     if not wait_for_map(adb, mapping, ROUTE[index + 1], timeout=10):
                         raise RuntimeError(f"Floor {floor_index + 1} weapon swap did not restore the map")
-                    saved = read_run_checkpoints(adb, args.package)[run_slot]
-                    log(f"Floor {floor_index + 1} swap checkpoint: {assert_weapon_checkpoint(saved, weapon_id)}")
+                    saved = read_run_checkpoints(adb, args.package).get(run_slot)
+                    if saved is None:
+                        raise RuntimeError(f"Missing save slot {run_slot} after swapping to {weapon_id}")
+                    swap = assert_weapon_checkpoint(saved, weapon_id)
+                    weapon_checkpoints.append({"after_floor": floor_index + 1, "slot": run_slot, "map_open": True, **swap})
+                    log(f"Floor {floor_index + 1} swap checkpoint: {swap}")
                 elif node_type == "boss" and floor_index == 2:
                     time.sleep(1.0)
                     capture_png(adb, out_dir / "victory_summary_android.png")
@@ -1602,6 +1671,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         ),
         "battles": battles_report,
         "force_stop_resume": force_stop_resume,
+        "input": {"menu": "touch_tap", "battle": input_mode},
+        "weapon_checkpoints": weapon_checkpoints,
         "gameplay_error": failure,
         "log_errors": log_errors,
         "log_warnings": log_warnings,

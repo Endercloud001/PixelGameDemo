@@ -78,6 +78,11 @@ func _button(panel: Control, button_name: String, text: String, left: int, actio
 	button.position = Vector2(left, 120)
 	button.size = Vector2(184, 42)
 	button.pressed.connect(action)
+	button.gui_input.connect(func(event: InputEvent) -> void:
+		if event is InputEventScreenTouch and event.pressed and not button.disabled:
+			button.accept_event()
+			action.call()
+	)
 	panel.add_child(button)
 	return button
 

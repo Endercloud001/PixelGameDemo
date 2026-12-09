@@ -1507,8 +1507,9 @@ def fight(
                     attack_at = now
                     attacks += 1
             if state["grounded"] and now - jump_at > 0.45:
-                if should_jump_for_charge(player_x, state["foes"]):
-                    # 冲锋精英已进入反应窗口：与跳躲敌弹共用同一个跳跃入口。
+                if weapon_id in BOSS_SWAP_WEAPONS and should_jump_for_charge(player_x, state["foes"]):
+                    # 第 2/3 层远程站桩武器遇到冲锋精英进入反应窗口时起跳躲避；
+                    # 首层近战长剑保留原有贴脸压制节奏，避免对 Boss 反复空挥耗死。
                     jump_at = now
                 else:
                     for x, y, vx in state["shots"]:

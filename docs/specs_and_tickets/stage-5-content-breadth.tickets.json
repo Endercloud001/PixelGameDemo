@@ -1,0 +1,112 @@
+{
+  "spec_doc": "docs/specs_and_tickets/stage-5-content-breadth.spec.md",
+  "note": "blocked_by_issues 一律为 GitHub issue 号（直接阻塞边，无传递边）。阶段 5 工单 T1a–T7 对应 #93–#104。",
+  "tickets": [
+    {
+      "ticket": 1,
+      "key": "T1a",
+      "issue": 93,
+      "title": "[阶段 5 T1a] 敌人配置接缝、二层场景变体绑定与 A+B 组合冲锋预警",
+      "blocked_by_issues": []
+    },
+    {
+      "ticket": 2,
+      "key": "T1b",
+      "issue": 94,
+      "title": "[阶段 5 T1b] 二/三层三大家族普通与精英敌群波次",
+      "blocked_by_issues": [
+        93
+      ]
+    },
+    {
+      "ticket": 3,
+      "key": "T2a",
+      "issue": 95,
+      "title": "[阶段 5 T2a] 第 2 层机器人无敌电脑三批召唤 Boss",
+      "blocked_by_issues": [
+        94
+      ]
+    },
+    {
+      "ticket": 4,
+      "key": "T2b",
+      "issue": 96,
+      "title": "[阶段 5 T2b] 第 2 层幻想 Boss 与第 3 层类人 Boss 直接战斗遭遇",
+      "blocked_by_issues": [
+        94
+      ]
+    },
+    {
+      "ticket": 5,
+      "key": "T3a",
+      "issue": 97,
+      "title": "[阶段 5 T3a] 分层事件目录、可达历史精确防卡校验与小游戏 v2 事务底座",
+      "blocked_by_issues": []
+    },
+    {
+      "ticket": 6,
+      "key": "T4a",
+      "issue": 98,
+      "title": "[阶段 5 T4a] 事件内点击类小游戏：4×4 记忆翻牌、21 点、5×5 扫雷",
+      "blocked_by_issues": [
+        97
+      ]
+    },
+    {
+      "ticket": 7,
+      "key": "T4b",
+      "issue": 99,
+      "title": "[阶段 5 T4b] 事件内拖动类小游戏：三列堆叠排序、4×5 浅解华容道",
+      "blocked_by_issues": [
+        97
+      ]
+    },
+    {
+      "ticket": 8,
+      "key": "T5a",
+      "issue": 100,
+      "title": "[阶段 5 T5a] 契约池扩充基础架构、通用契约与旧 v2 / 对位冻结回归锁",
+      "blocked_by_issues": []
+    },
+    {
+      "ticket": 9,
+      "key": "T5b",
+      "issue": 101,
+      "title": "[阶段 5 T5b] 近战双武器机制扩充：长剑 & 双刃构筑路线",
+      "blocked_by_issues": [
+        100
+      ]
+    },
+    {
+      "ticket": 10,
+      "key": "T5c",
+      "issue": 102,
+      "title": "[阶段 5 T5c] 远程双武器机制扩充：弓 & 法杖构筑路线与跨武器对位收口",
+      "blocked_by_issues": [
+        101
+      ]
+    },
+    {
+      "ticket": 11,
+      "key": "T6",
+      "issue": 103,
+      "title": "[阶段 5 T6] 更新阶段 5 战斗代理并执行 #88 整阶段换武器平衡复查",
+      "blocked_by_issues": [
+        95,
+        96,
+        102
+      ]
+    },
+    {
+      "ticket": 12,
+      "key": "T7",
+      "issue": 104,
+      "title": "[阶段 5 T7] 阶段 5 全量集成回归、双端导出门禁与真机触屏验收收口",
+      "blocked_by_issues": [
+        98,
+        99,
+        103
+      ]
+    }
+  ]
+}

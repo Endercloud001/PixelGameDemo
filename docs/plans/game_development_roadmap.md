@@ -89,16 +89,16 @@
 | `blast-radius`                                       | 改 `RunState`、契约数据等被广泛依赖的接口前，先查会波及哪里             |
 
 
-## 4. 当前已证实基线（截至阶段 3.5 收口）
+## 4. 历史基线（截至阶段 3.5 收口）
 
-> 阶段 1 实施前（2026-12-07）的原始起点快照与阶段 1–3 过程证据已归档于 [`../archived/vs1-vs2/`](../archived/vs1-vs2/)、[`../archived/stage-1/`](../archived/stage-1/)、[`../archived/stage-2/`](../archived/stage-2/) 与 [`../archived/stage-3/`](../archived/stage-3/)。下表汇总当前进入**阶段 4**前的主线事实：
+> 阶段 1 实施前（2026-12-07）的原始起点快照与阶段 1–3 过程证据已归档于 [`../archived/vs1-vs2/`](../archived/vs1-vs2/)、[`../archived/stage-1/`](../archived/stage-1/)、[`../archived/stage-2/`](../archived/stage-2/) 与 [`../archived/stage-3/`](../archived/stage-3/)。下表汇总进入**阶段 4**前的主线事实：
 
 | 事实 | 证据 |
 |---|---|
 | 三层 24 节点主流程、首层真实商店/休息处/事件/精英/Boss 与 3 栏位原子持久化（含局外货币 `M` 幂等入账与 Android `force-stop` 续跑恢复）均已合入 `main` 并归档 | [ADR-0003](../ADRs/0003-json-data-and-validation.md)、[ADR-0004](../ADRs/0004-persistence-partition-and-atomic-save.md)、[`../archived/stage-1/`](../archived/stage-1/)–[`stage-3/`](../archived/stage-3/) |
 | 逻辑视口已升级至 `640×360`（桌面默认 `1280×720`、`viewport + integer`、`FollowCamera.zoom = Vector2(2, 2)` 维持 `320×180` 世界空间与 `48×48` 角色格网），全量 UI/触控/飘字统一采用单字库 `ChillBitmap 16px`（SIL OFL 1.1） | [ADR-0005](../ADRs/0005-logical-resolution-and-ui-font.md)、[PR #74](https://github.com/Endercloud001/PixelGameDemo/pull/74) |
 | 自动化门禁与 CI 全链自动断言就绪：无头测试（`scripts/run_tests.ps1`）、Windows 导出与玩法烟测（`≤ 90 MB`）、Android 双 ABI debug APK 体积门禁（`≤ 55 MB`，替换单字库后净省包体并扩大余量）与托管模拟器 24 节点触屏烟测（`.github/workflows/android-candidate.yml`） | [ADR-0002](../ADRs/0002-package-size-metrics.md)、[README](../../README.md#ci-github-actions) |
-| 玩法范围边界：当前主线仅含长剑与首层实装内容、占位色块、无音频、无科技树界面；并行原型 `origin/prototype/d5-bow@17c5c6b`（弓，已拍板定案）与 `origin/prototype/ui-clarity@0615e82`（分辨率/字体对比，已定案）作为只读分支留存，不合入 `main` | §7 D5、[ADR-0005](../ADRs/0005-logical-resolution-and-ui-font.md) |
+| 玩法范围边界：阶段 3.5 收口时主线仅含长剑与首层实装内容、占位色块、无音频、无科技树界面；并行原型 `origin/prototype/d5-bow@17c5c6b`（弓，已拍板定案）与 `origin/prototype/ui-clarity@0615e82`（分辨率/字体对比，已定案）作为只读分支留存，不合入 `main` | §7 D5、[ADR-0005](../ADRs/0005-logical-resolution-and-ui-font.md) |
 
 文档口径说明：ADR-0002 的 MB 按 `10⁶` 字节计（MiB 为 `2²⁰` 口径）；本文与 [README](../../README.md) 均不缓存实时用例数与精确字节数，以最新导出/校验脚本与 CI 输出为准。
 

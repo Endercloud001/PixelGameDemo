@@ -1179,13 +1179,29 @@ func test_full_three_floor_24_node_run_verifies_hp_currency_boss_reselect_and_va
 			if node_type in [RouteGenerator.TYPE_COMBAT, RouteGenerator.TYPE_ELITE, RouteGenerator.TYPE_BOSS]:
 				assert_bool(_run.select_node(f, n)).is_true()
 				var room := _run.get_current_room()
-				var expected_hp := 30
-				if node_type == RouteGenerator.TYPE_ELITE:
-					expected_hp = 50
-				elif node_type == RouteGenerator.TYPE_BOSS:
-					expected_hp = 90
-				for enemy in room.get_enemies():
-					assert_int(enemy.get_max_health()).is_equal(expected_hp)
+				# 第 2、3 层普通/精英战带家族配置，生命按实例配置；首层与
+				# 二/三层 Boss 仍沿用类型默认生命。
+				var node_variant := str(
+					RouteGenerator.node_at(route, f, n).get("variant", "")
+				)
+				var expected_kinds := RunController.battle_wave_kinds(
+					state.seed_value, f, n, node_type, node_variant
+				)
+				var expected_profiles := RunController.battle_wave_profiles(
+					state.seed_value, f, n, node_type, node_variant
+				)
+				assert_array(room.get_enemy_kinds()).is_equal(expected_kinds)
+				var enemies := room.get_enemies()
+				for index in enemies.size():
+					var expected_hp := 30
+					if node_type == RouteGenerator.TYPE_ELITE:
+						expected_hp = 50
+					elif node_type == RouteGenerator.TYPE_BOSS:
+						expected_hp = 90
+					if index < expected_profiles.size() \
+							and expected_profiles[index].has("max_health"):
+						expected_hp = int(expected_profiles[index]["max_health"])
+					assert_int(enemies[index].get_max_health()).is_equal(expected_hp)
 				room.parameters.edit("enemy.death_fade_ticks", 2)
 				await get_tree().physics_frame
 				assert_bool(await BattleSettlement.win_node(room, _run, node_type, f)).is_true()

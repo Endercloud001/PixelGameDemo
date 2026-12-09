@@ -51,7 +51,14 @@ func _battle(floor_index: int, node_type: String, inspect: bool) -> void:
 	if floor_index == 0 and state.node_index > 0 and inspect:
 		assert_int(player.get_last_stand_charges()).is_zero()
 	if floor_index > 0:
-		assert_array(room.get_enemy_kinds()).is_equal([Enemy.KIND_CHASER])
+		# 第 2、3 层真实家族波次：与进战同一份确定性计划逐项一致。
+		var route_entry := RouteGenerator.node_at(
+			_run.get_route(), floor_index, state.node_index
+		)
+		assert_array(room.get_enemy_kinds()).is_equal(RunController.battle_wave_kinds(
+			_run.get_run_state().seed_value, floor_index, state.node_index,
+			node_type, str(route_entry.get("variant", "")),
+		))
 	room.parameters.edit("enemy.death_fade_ticks", 2)
 	if inspect and floor_index == 0:
 		if state.node_index == 0:

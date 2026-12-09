@@ -3,6 +3,11 @@ extends GdUnitTestSuite
 ## ContractDraft 纯逻辑单测：目录校验、万分比权重、注入 rng 的抽取与怜悯偏移。
 
 const TEMP_CATALOG_PATH := "user://test_contract_draft_catalog.json"
+## 阶段 4 交付的 120 条池是阶段 5 扩池的下限，不再是固定总量。
+const BASELINE_CONTRACT_COUNT := 120
+const BASELINE_GENERAL_PER_RARITY := 8
+## 4 把武器 × 6 个基础效果 × 3 档 = 72 条基础专属槽。
+const BASE_EXCLUSIVE_SLOTS := 4 * 6 * 3
 const GROUPS := [
 	"move_speed",
 	"jump_velocity",
@@ -17,6 +22,8 @@ const GROUPS := [
 	"crit_chance",
 	"invulnerability",
 	"max_health",
+	"gale_stride",
+	"steady_aim",
 ]
 
 
@@ -69,19 +76,66 @@ func _write_temp(text: String) -> void:
 	file.close()
 
 
-func test_real_catalog_has_eight_general_and_four_weapon_pools() -> void:
+func _kind_rarity_counts(catalog: Array) -> Dictionary:
+	var counts := {}
+	for kind: String in ContractDraft.KINDS:
+		counts[kind] = {}
+		for rarity: String in ContractDraft.RARITIES:
+			counts[kind][rarity] = 0
+	for contract: Dictionary in catalog:
+		counts[contract["mark"]["kind"]][contract["rarity"]] += 1
+	return counts
+
+
+func test_real_catalog_keeps_the_stage4_general_pool_as_a_floor() -> void:
 	var catalog := _real_catalog()
-	assert_int(catalog.size()).is_equal(120)
+	assert_int(catalog.size()).is_greater_equal(BASELINE_CONTRACT_COUNT)
 	assert_array(ContractDraft.validate(catalog)).is_empty()
 
 	var ids := _ids(catalog)
 	for group in GROUPS:
 		for rarity in ContractDraft.RARITIES:
 			assert_array(ids).contains(["%s_%s" % [group, rarity]])
+	var counts := _kind_rarity_counts(catalog)
 	for rarity in ContractDraft.RARITIES:
-		assert_int(catalog.filter(func(c: Dictionary) -> bool:
-			return c["rarity"] == rarity and c["mark"]["kind"] == "general"
-		).size()).is_equal(8)
+		assert_int(counts["general"][rarity]).is_greater_equal(BASELINE_GENERAL_PER_RARITY)
+
+
+func test_real_catalog_keeps_three_options_per_weapon_and_rarity() -> void:
+	var counts := _kind_rarity_counts(_real_catalog())
+	for weapon: String in ContractDraft.WEAPONS:
+		for rarity in ContractDraft.RARITIES:
+			var count: int = counts["general"][rarity] + counts[weapon][rarity]
+			assert_int(count).is_greater_equal(ContractDraft.MIN_PER_RARITY)
+
+
+func test_real_catalog_basic_exclusive_slots_stay_complete_and_unique() -> void:
+	var slots := {}
+	var basic_total := 0
+	for contract: Dictionary in _real_catalog():
+		var kind: String = contract["mark"]["kind"]
+		if kind == "general" or contract.has("mechanic_id"):
+			continue
+		basic_total += 1
+		slots[[kind, contract["mark"]["effect"], contract["rarity"]]] = contract["id"]
+	assert_int(basic_total).is_equal(BASE_EXCLUSIVE_SLOTS)
+	assert_int(slots.size()).is_equal(BASE_EXCLUSIVE_SLOTS)
+	for weapon: String in ContractDraft.WEAPONS:
+		for effect: String in ContractDraft.BASIC_EFFECTS:
+			for rarity in ContractDraft.RARITIES:
+				assert_bool(slots.has([weapon, effect, rarity])).is_true()
+
+
+func test_real_catalog_marks_stay_inside_the_single_mark_cap() -> void:
+	for contract: Dictionary in _real_catalog():
+		for key in ["mark", "negative_mark"]:
+			var mark: Variant = contract.get(key)
+			if mark == null:
+				continue
+			var multiplier := 1.0 + float(mark["amount"])
+			assert_float(multiplier).is_greater_equal(0.0)
+			assert_float(multiplier).is_less_equal(2.0)
+			assert_str(mark["kind"]).is_equal(contract["mark"]["kind"])
 
 
 func test_real_catalog_combat_groups_have_a_common_to_epic_gradient() -> void:
@@ -93,7 +147,8 @@ func test_real_catalog_combat_groups_have_a_common_to_epic_gradient() -> void:
 		by_group[group].append(contract)
 
 	for group in ["attack_damage", "attack_anticipation", "attack_recovery",
-			"attack_range", "crit_chance", "invulnerability", "max_health"]:
+			"attack_range", "crit_chance", "invulnerability", "max_health",
+			"gale_stride", "steady_aim"]:
 		var tiers: Array = by_group[group]
 		assert_int(tiers.size()).is_equal(3)
 		var magnitudes := tiers.map(func(c: Dictionary) -> float:
@@ -386,7 +441,7 @@ func test_mechanic_whitelist_slot_and_enhancement_are_checked_together() -> void
 func test_counterparts_require_full_symmetric_tiers_and_preserve_polarity() -> void:
 	var catalog := _real_catalog()
 	var mappings := ContractDraft.load_counterparts(catalog)
-	assert_int(mappings.size()).is_equal(96)
+	assert_int(mappings.size()).is_greater_equal(96)
 	assert_str(mappings["attack_damage_epic"]["bow"]).is_equal("bow_attack_damage_epic")
 	assert_str(mappings["bow_attack_damage_epic"]["longsword"]).is_equal("attack_damage_epic")
 	assert_bool(mappings["bow_rapid_shot"]["staff"] == null).is_true()
@@ -407,6 +462,27 @@ func test_counterparts_require_full_symmetric_tiers_and_preserve_polarity() -> v
 		if entry["id"] == "bow_rapid_shot":
 			entry["rarity"] = "epic"
 	assert_bool(_has_error(ContractDraft.validate_counterparts(catalog, altered), "互斥槽冲突")).is_true()
+
+
+func test_real_counterparts_pair_every_non_null_direction_back() -> void:
+	var catalog := _real_catalog()
+	var mappings := ContractDraft.load_counterparts(catalog)
+	var by_kind := {}
+	for contract: Dictionary in catalog:
+		by_kind[contract["id"]] = contract["mark"]["kind"]
+	var checked := 0
+	for id: String in mappings:
+		for target_weapon: String in mappings[id]:
+			var target: Variant = mappings[id][target_weapon]
+			if target == null:
+				continue
+			checked += 1
+			assert_str(by_kind.get(target, "")).is_equal(target_weapon)
+			var reverse: Variant = mappings.get(target)
+			assert_bool(reverse is Dictionary).is_true()
+			if reverse is Dictionary:
+				assert_str((reverse as Dictionary).get(by_kind[id], "")).is_equal(id)
+	assert_int(checked).is_greater(0)
 
 
 func test_old_catalog_normalizes_sword_without_changing_ids() -> void:

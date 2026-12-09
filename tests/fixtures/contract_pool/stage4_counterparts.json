@@ -1,0 +1,485 @@
+{
+	"mappings": {
+		"attack_anticipation_common": {
+			"bow": "bow_attack_anticipation_common",
+			"dual_blades": "dual_blades_attack_anticipation_common",
+			"staff": "staff_attack_anticipation_common"
+		},
+		"attack_anticipation_epic": {
+			"bow": "bow_attack_anticipation_epic",
+			"dual_blades": "dual_blades_attack_anticipation_epic",
+			"staff": "staff_attack_anticipation_epic"
+		},
+		"attack_anticipation_rare": {
+			"bow": "bow_attack_anticipation_rare",
+			"dual_blades": "dual_blades_attack_anticipation_rare",
+			"staff": "staff_attack_anticipation_rare"
+		},
+		"attack_damage_common": {
+			"bow": "bow_attack_damage_common",
+			"dual_blades": "dual_blades_attack_damage_common",
+			"staff": "staff_attack_damage_common"
+		},
+		"attack_damage_epic": {
+			"bow": "bow_attack_damage_epic",
+			"dual_blades": "dual_blades_attack_damage_epic",
+			"staff": "staff_attack_damage_epic"
+		},
+		"attack_damage_rare": {
+			"bow": "bow_attack_damage_rare",
+			"dual_blades": "dual_blades_attack_damage_rare",
+			"staff": "staff_attack_damage_rare"
+		},
+		"attack_range_common": {
+			"bow": "bow_attack_range_common",
+			"dual_blades": "dual_blades_attack_range_common",
+			"staff": "staff_attack_range_common"
+		},
+		"attack_range_epic": {
+			"bow": "bow_attack_range_epic",
+			"dual_blades": "dual_blades_attack_range_epic",
+			"staff": "staff_attack_range_epic"
+		},
+		"attack_range_rare": {
+			"bow": "bow_attack_range_rare",
+			"dual_blades": "dual_blades_attack_range_rare",
+			"staff": "staff_attack_range_rare"
+		},
+		"attack_recovery_common": {
+			"bow": "bow_attack_recovery_common",
+			"dual_blades": "dual_blades_attack_recovery_common",
+			"staff": "staff_attack_recovery_common"
+		},
+		"attack_recovery_epic": {
+			"bow": "bow_attack_recovery_epic",
+			"dual_blades": "dual_blades_attack_recovery_epic",
+			"staff": "staff_attack_recovery_epic"
+		},
+		"attack_recovery_rare": {
+			"bow": "bow_attack_recovery_rare",
+			"dual_blades": "dual_blades_attack_recovery_rare",
+			"staff": "staff_attack_recovery_rare"
+		},
+		"bow_attack_anticipation_common": {
+			"dual_blades": "dual_blades_attack_anticipation_common",
+			"longsword": "attack_anticipation_common",
+			"staff": "staff_attack_anticipation_common"
+		},
+		"bow_attack_anticipation_epic": {
+			"dual_blades": "dual_blades_attack_anticipation_epic",
+			"longsword": "attack_anticipation_epic",
+			"staff": "staff_attack_anticipation_epic"
+		},
+		"bow_attack_anticipation_rare": {
+			"dual_blades": "dual_blades_attack_anticipation_rare",
+			"longsword": "attack_anticipation_rare",
+			"staff": "staff_attack_anticipation_rare"
+		},
+		"bow_attack_damage_common": {
+			"dual_blades": "dual_blades_attack_damage_common",
+			"longsword": "attack_damage_common",
+			"staff": "staff_attack_damage_common"
+		},
+		"bow_attack_damage_epic": {
+			"dual_blades": "dual_blades_attack_damage_epic",
+			"longsword": "attack_damage_epic",
+			"staff": "staff_attack_damage_epic"
+		},
+		"bow_attack_damage_rare": {
+			"dual_blades": "dual_blades_attack_damage_rare",
+			"longsword": "attack_damage_rare",
+			"staff": "staff_attack_damage_rare"
+		},
+		"bow_attack_move_speed_common": {
+			"dual_blades": "dual_blades_attack_move_speed_common",
+			"longsword": "sword_gait_common",
+			"staff": "staff_attack_move_speed_common"
+		},
+		"bow_attack_move_speed_epic": {
+			"dual_blades": "dual_blades_attack_move_speed_epic",
+			"longsword": "sword_gait_epic",
+			"staff": "staff_attack_move_speed_epic"
+		},
+		"bow_attack_move_speed_rare": {
+			"dual_blades": "dual_blades_attack_move_speed_rare",
+			"longsword": "sword_gait_rare",
+			"staff": "staff_attack_move_speed_rare"
+		},
+		"bow_attack_range_common": {
+			"dual_blades": "dual_blades_attack_range_common",
+			"longsword": "attack_range_common",
+			"staff": "staff_attack_range_common"
+		},
+		"bow_attack_range_epic": {
+			"dual_blades": "dual_blades_attack_range_epic",
+			"longsword": "attack_range_epic",
+			"staff": "staff_attack_range_epic"
+		},
+		"bow_attack_range_rare": {
+			"dual_blades": "dual_blades_attack_range_rare",
+			"longsword": "attack_range_rare",
+			"staff": "staff_attack_range_rare"
+		},
+		"bow_attack_recovery_common": {
+			"dual_blades": "dual_blades_attack_recovery_common",
+			"longsword": "attack_recovery_common",
+			"staff": "staff_attack_recovery_common"
+		},
+		"bow_attack_recovery_epic": {
+			"dual_blades": "dual_blades_attack_recovery_epic",
+			"longsword": "attack_recovery_epic",
+			"staff": "staff_attack_recovery_epic"
+		},
+		"bow_attack_recovery_rare": {
+			"dual_blades": "dual_blades_attack_recovery_rare",
+			"longsword": "attack_recovery_rare",
+			"staff": "staff_attack_recovery_rare"
+		},
+		"bow_bloom_shot": {
+			"dual_blades": "dual_blades_shadow_leech",
+			"longsword": null,
+			"staff": null
+		},
+		"bow_crit_chance_common": {
+			"dual_blades": "dual_blades_crit_chance_common",
+			"longsword": "crit_chance_common",
+			"staff": "staff_crit_chance_common"
+		},
+		"bow_crit_chance_epic": {
+			"dual_blades": "dual_blades_crit_chance_epic",
+			"longsword": "crit_chance_epic",
+			"staff": "staff_crit_chance_epic"
+		},
+		"bow_crit_chance_rare": {
+			"dual_blades": "dual_blades_crit_chance_rare",
+			"longsword": "crit_chance_rare",
+			"staff": "staff_crit_chance_rare"
+		},
+		"bow_heavy_shot": {
+			"dual_blades": null,
+			"longsword": "longsword_heavy_slash",
+			"staff": "staff_super_beam"
+		},
+		"bow_rapid_shot": {
+			"dual_blades": null,
+			"longsword": null,
+			"staff": null
+		},
+		"bow_repeat_shot": {
+			"dual_blades": null,
+			"longsword": "longsword_bleeding_slash",
+			"staff": "staff_bloodfire"
+		},
+		"bow_scatter_shot": {
+			"dual_blades": null,
+			"longsword": null,
+			"staff": null
+		},
+		"bow_sky_shot": {
+			"dual_blades": "dual_blades_aerial_followup",
+			"longsword": null,
+			"staff": null
+		},
+		"crit_chance_common": {
+			"bow": "bow_crit_chance_common",
+			"dual_blades": "dual_blades_crit_chance_common",
+			"staff": "staff_crit_chance_common"
+		},
+		"crit_chance_epic": {
+			"bow": "bow_crit_chance_epic",
+			"dual_blades": "dual_blades_crit_chance_epic",
+			"staff": "staff_crit_chance_epic"
+		},
+		"crit_chance_rare": {
+			"bow": "bow_crit_chance_rare",
+			"dual_blades": "dual_blades_crit_chance_rare",
+			"staff": "staff_crit_chance_rare"
+		},
+		"dual_blades_aerial_followup": {
+			"bow": "bow_sky_shot",
+			"longsword": null,
+			"staff": null
+		},
+		"dual_blades_attack_anticipation_common": {
+			"bow": "bow_attack_anticipation_common",
+			"longsword": "attack_anticipation_common",
+			"staff": "staff_attack_anticipation_common"
+		},
+		"dual_blades_attack_anticipation_epic": {
+			"bow": "bow_attack_anticipation_epic",
+			"longsword": "attack_anticipation_epic",
+			"staff": "staff_attack_anticipation_epic"
+		},
+		"dual_blades_attack_anticipation_rare": {
+			"bow": "bow_attack_anticipation_rare",
+			"longsword": "attack_anticipation_rare",
+			"staff": "staff_attack_anticipation_rare"
+		},
+		"dual_blades_attack_damage_common": {
+			"bow": "bow_attack_damage_common",
+			"longsword": "attack_damage_common",
+			"staff": "staff_attack_damage_common"
+		},
+		"dual_blades_attack_damage_epic": {
+			"bow": "bow_attack_damage_epic",
+			"longsword": "attack_damage_epic",
+			"staff": "staff_attack_damage_epic"
+		},
+		"dual_blades_attack_damage_rare": {
+			"bow": "bow_attack_damage_rare",
+			"longsword": "attack_damage_rare",
+			"staff": "staff_attack_damage_rare"
+		},
+		"dual_blades_attack_move_speed_common": {
+			"bow": "bow_attack_move_speed_common",
+			"longsword": "sword_gait_common",
+			"staff": "staff_attack_move_speed_common"
+		},
+		"dual_blades_attack_move_speed_epic": {
+			"bow": "bow_attack_move_speed_epic",
+			"longsword": "sword_gait_epic",
+			"staff": "staff_attack_move_speed_epic"
+		},
+		"dual_blades_attack_move_speed_rare": {
+			"bow": "bow_attack_move_speed_rare",
+			"longsword": "sword_gait_rare",
+			"staff": "staff_attack_move_speed_rare"
+		},
+		"dual_blades_attack_range_common": {
+			"bow": "bow_attack_range_common",
+			"longsword": "attack_range_common",
+			"staff": "staff_attack_range_common"
+		},
+		"dual_blades_attack_range_epic": {
+			"bow": "bow_attack_range_epic",
+			"longsword": "attack_range_epic",
+			"staff": "staff_attack_range_epic"
+		},
+		"dual_blades_attack_range_rare": {
+			"bow": "bow_attack_range_rare",
+			"longsword": "attack_range_rare",
+			"staff": "staff_attack_range_rare"
+		},
+		"dual_blades_attack_recovery_common": {
+			"bow": "bow_attack_recovery_common",
+			"longsword": "attack_recovery_common",
+			"staff": "staff_attack_recovery_common"
+		},
+		"dual_blades_attack_recovery_epic": {
+			"bow": "bow_attack_recovery_epic",
+			"longsword": "attack_recovery_epic",
+			"staff": "staff_attack_recovery_epic"
+		},
+		"dual_blades_attack_recovery_rare": {
+			"bow": "bow_attack_recovery_rare",
+			"longsword": "attack_recovery_rare",
+			"staff": "staff_attack_recovery_rare"
+		},
+		"dual_blades_backstab": {
+			"bow": null,
+			"longsword": null,
+			"staff": null
+		},
+		"dual_blades_combo_haste": {
+			"bow": null,
+			"longsword": null,
+			"staff": "staff_accelerando"
+		},
+		"dual_blades_crit_chance_common": {
+			"bow": "bow_crit_chance_common",
+			"longsword": "crit_chance_common",
+			"staff": "staff_crit_chance_common"
+		},
+		"dual_blades_crit_chance_epic": {
+			"bow": "bow_crit_chance_epic",
+			"longsword": "crit_chance_epic",
+			"staff": "staff_crit_chance_epic"
+		},
+		"dual_blades_crit_chance_rare": {
+			"bow": "bow_crit_chance_rare",
+			"longsword": "crit_chance_rare",
+			"staff": "staff_crit_chance_rare"
+		},
+		"dual_blades_shadow_leech": {
+			"bow": "bow_bloom_shot",
+			"longsword": null,
+			"staff": null
+		},
+		"longsword_blade_wave": {
+			"bow": null,
+			"dual_blades": null,
+			"staff": "staff_sweeping_ray"
+		},
+		"longsword_bleeding_slash": {
+			"bow": "bow_repeat_shot",
+			"dual_blades": null,
+			"staff": "staff_bloodfire"
+		},
+		"longsword_guard_barrier": {
+			"bow": null,
+			"dual_blades": null,
+			"staff": "staff_cold_current"
+		},
+		"longsword_heavy_slash": {
+			"bow": "bow_heavy_shot",
+			"dual_blades": null,
+			"staff": "staff_super_beam"
+		},
+		"staff_accelerando": {
+			"bow": null,
+			"dual_blades": "dual_blades_combo_haste",
+			"longsword": null
+		},
+		"staff_attack_anticipation_common": {
+			"bow": "bow_attack_anticipation_common",
+			"dual_blades": "dual_blades_attack_anticipation_common",
+			"longsword": "attack_anticipation_common"
+		},
+		"staff_attack_anticipation_epic": {
+			"bow": "bow_attack_anticipation_epic",
+			"dual_blades": "dual_blades_attack_anticipation_epic",
+			"longsword": "attack_anticipation_epic"
+		},
+		"staff_attack_anticipation_rare": {
+			"bow": "bow_attack_anticipation_rare",
+			"dual_blades": "dual_blades_attack_anticipation_rare",
+			"longsword": "attack_anticipation_rare"
+		},
+		"staff_attack_damage_common": {
+			"bow": "bow_attack_damage_common",
+			"dual_blades": "dual_blades_attack_damage_common",
+			"longsword": "attack_damage_common"
+		},
+		"staff_attack_damage_epic": {
+			"bow": "bow_attack_damage_epic",
+			"dual_blades": "dual_blades_attack_damage_epic",
+			"longsword": "attack_damage_epic"
+		},
+		"staff_attack_damage_rare": {
+			"bow": "bow_attack_damage_rare",
+			"dual_blades": "dual_blades_attack_damage_rare",
+			"longsword": "attack_damage_rare"
+		},
+		"staff_attack_move_speed_common": {
+			"bow": "bow_attack_move_speed_common",
+			"dual_blades": "dual_blades_attack_move_speed_common",
+			"longsword": "sword_gait_common"
+		},
+		"staff_attack_move_speed_epic": {
+			"bow": "bow_attack_move_speed_epic",
+			"dual_blades": "dual_blades_attack_move_speed_epic",
+			"longsword": "sword_gait_epic"
+		},
+		"staff_attack_move_speed_rare": {
+			"bow": "bow_attack_move_speed_rare",
+			"dual_blades": "dual_blades_attack_move_speed_rare",
+			"longsword": "sword_gait_rare"
+		},
+		"staff_attack_range_common": {
+			"bow": "bow_attack_range_common",
+			"dual_blades": "dual_blades_attack_range_common",
+			"longsword": "attack_range_common"
+		},
+		"staff_attack_range_epic": {
+			"bow": "bow_attack_range_epic",
+			"dual_blades": "dual_blades_attack_range_epic",
+			"longsword": "attack_range_epic"
+		},
+		"staff_attack_range_rare": {
+			"bow": "bow_attack_range_rare",
+			"dual_blades": "dual_blades_attack_range_rare",
+			"longsword": "attack_range_rare"
+		},
+		"staff_attack_recovery_common": {
+			"bow": "bow_attack_recovery_common",
+			"dual_blades": "dual_blades_attack_recovery_common",
+			"longsword": "attack_recovery_common"
+		},
+		"staff_attack_recovery_epic": {
+			"bow": "bow_attack_recovery_epic",
+			"dual_blades": "dual_blades_attack_recovery_epic",
+			"longsword": "attack_recovery_epic"
+		},
+		"staff_attack_recovery_rare": {
+			"bow": "bow_attack_recovery_rare",
+			"dual_blades": "dual_blades_attack_recovery_rare",
+			"longsword": "attack_recovery_rare"
+		},
+		"staff_bloodfire": {
+			"bow": "bow_repeat_shot",
+			"dual_blades": null,
+			"longsword": "longsword_bleeding_slash"
+		},
+		"staff_cold_current": {
+			"bow": null,
+			"dual_blades": null,
+			"longsword": "longsword_guard_barrier"
+		},
+		"staff_crit_chance_common": {
+			"bow": "bow_crit_chance_common",
+			"dual_blades": "dual_blades_crit_chance_common",
+			"longsword": "crit_chance_common"
+		},
+		"staff_crit_chance_epic": {
+			"bow": "bow_crit_chance_epic",
+			"dual_blades": "dual_blades_crit_chance_epic",
+			"longsword": "crit_chance_epic"
+		},
+		"staff_crit_chance_rare": {
+			"bow": "bow_crit_chance_rare",
+			"dual_blades": "dual_blades_crit_chance_rare",
+			"longsword": "crit_chance_rare"
+		},
+		"staff_electrodynamics": {
+			"bow": null,
+			"dual_blades": null,
+			"longsword": null
+		},
+		"staff_hailstorm": {
+			"bow": null,
+			"dual_blades": null,
+			"longsword": null
+		},
+		"staff_ice_lance": {
+			"bow": null,
+			"dual_blades": null,
+			"longsword": null
+		},
+		"staff_petrification": {
+			"bow": null,
+			"dual_blades": null,
+			"longsword": null
+		},
+		"staff_super_beam": {
+			"bow": "bow_heavy_shot",
+			"dual_blades": null,
+			"longsword": "longsword_heavy_slash"
+		},
+		"staff_sweeping_ray": {
+			"bow": null,
+			"dual_blades": null,
+			"longsword": "longsword_blade_wave"
+		},
+		"staff_time_distortion": {
+			"bow": null,
+			"dual_blades": null,
+			"longsword": null
+		},
+		"sword_gait_common": {
+			"bow": "bow_attack_move_speed_common",
+			"dual_blades": "dual_blades_attack_move_speed_common",
+			"staff": "staff_attack_move_speed_common"
+		},
+		"sword_gait_epic": {
+			"bow": "bow_attack_move_speed_epic",
+			"dual_blades": "dual_blades_attack_move_speed_epic",
+			"staff": "staff_attack_move_speed_epic"
+		},
+		"sword_gait_rare": {
+			"bow": "bow_attack_move_speed_rare",
+			"dual_blades": "dual_blades_attack_move_speed_rare",
+			"staff": "staff_attack_move_speed_rare"
+		}
+	},
+	"version": 1
+}

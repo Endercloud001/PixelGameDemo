@@ -1,7 +1,7 @@
 class_name SaveSlotView
 extends SaveMenuView
 
-signal start_requested(slot_index: int, seed_value: int)
+signal start_requested(slot_index: int, seed_value: int, weapon_id: String)
 signal resume_requested(slot_index: int, run_id: String)
 signal abandon_requested(slot_index: int, run_id: String)
 signal back_requested
@@ -16,6 +16,8 @@ var _dialog: ColorRect
 var _dialog_title: Label
 var _dialog_hint: Label
 var _seed_input: LineEdit
+var _weapons: Control
+var _weapon_group := ButtonGroup.new()
 var _confirm: ColorRect
 var _cancel: ColorRect
 var _picked_slot := -1
@@ -36,20 +38,33 @@ func _ready() -> void:
 		"返回", back_requested.emit, SECONDARY_FILL)
 
 	_dialog = _panel(self, "Dialog", Rect2(0, 0, 640, 360), background)
-	_dialog_title = _label(_dialog, "Heading", Rect2(80, 84, 480, 40))
+	_dialog_title = _label(_dialog, "Heading", Rect2(80, 32, 480, 40))
 	_dialog_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_dialog_hint = _label(_dialog, "Hint", Rect2(80, 178, 480, 36))
+	_dialog_hint = _label(_dialog, "Hint", Rect2(80, 124, 480, 36))
 	_dialog_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_seed_input = LineEdit.new()
 	_seed_input.name = "SeedInput"
-	_seed_input.position = Vector2(188, 128)
+	_seed_input.position = Vector2(188, 76)
 	_seed_input.size = Vector2(264, 42)
 	_seed_input.alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_seed_input.virtual_keyboard_type = LineEdit.KEYBOARD_TYPE_NUMBER
 	_seed_input.text_submitted.connect(func(_text: String) -> void: _confirm_dialog())
 	_dialog.add_child(_seed_input)
-	_confirm = _button(_dialog, "ConfirmButton", Rect2(126, 216, 180, 48), "确认", _confirm_dialog)
-	_cancel = _button(_dialog, "CancelButton", Rect2(334, 216, 180, 48),
+	_weapons = Control.new()
+	_weapons.name = "Weapons"
+	_dialog.add_child(_weapons)
+	for index in ContractDraft.WEAPONS.size():
+		var weapon_id := ContractDraft.WEAPONS[index]
+		var button := Button.new()
+		button.name = weapon_id
+		button.text = ContractView.weapon_name(weapon_id)
+		button.position = Vector2(80 + 122 * index, 174)
+		button.size = Vector2(114, 42)
+		button.toggle_mode = true
+		button.button_group = _weapon_group
+		_weapons.add_child(button)
+	_confirm = _button(_dialog, "ConfirmButton", Rect2(126, 254, 180, 48), "确认", _confirm_dialog)
+	_cancel = _button(_dialog, "CancelButton", Rect2(334, 254, 180, 48),
 		"取消", _close_dialog, SECONDARY_FILL)
 	_dialog.hide()
 	UiFont.apply_tree(self)
@@ -105,14 +120,16 @@ static func _sort_group(status: SettlementCoordinator.SlotStatus) -> int:
 func _build_card(row: int, slot_index: int, result: SettlementCoordinator.SlotResult) -> void:
 	var card := _panel(_cards, "Slot%d" % slot_index, Rect2(20, 50 + 82 * row, 600, 74),
 		Color(0.14, 0.12, 0.18))
-	var status := _label(card, "Status", Rect2(16, 6, 568, 30), "存档 %d" % (slot_index + 1))
+	var status := _label(card, "Status", Rect2(16, 6, 330, 30), "存档 %d" % (slot_index + 1))
 	var details := _label(card, "Details", Rect2(16, 38, 330, 30))
 	var payload: Dictionary = result.archive.envelope.get("payload", {})
 	var run_id: String = payload.get("run_id", "")
 	match result.status:
 		SlotStatus.RESUMABLE:
 			var state: Dictionary = payload["run_state"]
-			status.text += "   种子：%d" % int(state["seed_value"])
+			status.text += "   %s   种子：%d" % [
+				ContractView.weapon_name(state["weapon_id"]), int(state["seed_value"]),
+			]
 			details.text = "%d层 %d节点  生命 %d/%d  金币 %d" % [
 				int(state["floor_index"]) + 1, int(state["node_index"]) + 1,
 				int(state["health"]), RunState.max_health_for_marks(state["positive_marks"], state["negative_marks"]),
@@ -141,6 +158,7 @@ func _build_card(row: int, slot_index: int, result: SettlementCoordinator.SlotRe
 func _show_seed_dialog(slot_index: int) -> void:
 	_open_dialog(slot_index, true, "输入种子", "")
 	_seed_input.text = str(RouteView.DEFAULT_SEED)
+	(_weapons.get_child(0) as Button).button_pressed = true
 	# Default focus lets touch players confirm the supplied seed without opening the keyboard.
 	_confirm.grab_focus()
 
@@ -158,6 +176,7 @@ func _open_dialog(slot_index: int, is_seed: bool, heading: String, hint: String)
 	_dialog_title.text = heading
 	_dialog_hint.text = hint
 	_seed_input.visible = is_seed
+	_weapons.visible = is_seed
 	_dialog.show()
 	arm_input_grace()
 
@@ -180,4 +199,4 @@ func _confirm_dialog() -> void:
 	if seed_value < 0:
 		_dialog_hint.text = RouteView.SEED_ERROR_TEXT
 		return
-	start_requested.emit(_picked_slot, seed_value)
+	start_requested.emit(_picked_slot, seed_value, str(_weapon_group.get_pressed_button().name))

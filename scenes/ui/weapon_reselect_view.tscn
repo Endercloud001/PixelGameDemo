@@ -13,27 +13,26 @@ color = Color(0.07, 0.06, 0.09, 1)
 
 [node name="Title" type="Label" parent="."]
 offset_left = 16.0
-offset_top = 40.0
+offset_top = 6.0
 offset_right = 624.0
-offset_bottom = 68.0
+offset_bottom = 30.0
 mouse_filter = 2
-text = "重选主武器（占位）"
+text = "重选主武器"
 horizontal_alignment = 1
 
 [node name="Body" type="Label" parent="."]
 offset_left = 16.0
-offset_top = 100.0
+offset_top = 98.0
 offset_right = 624.0
-offset_bottom = 132.0
+offset_bottom = 120.0
 mouse_filter = 2
-text = "当前仅长剑可用"
 horizontal_alignment = 1
 
 [node name="Status" type="Label" parent="."]
 offset_left = 16.0
-offset_top = 148.0
+offset_top = 30.0
 offset_right = 624.0
-offset_bottom = 180.0
+offset_bottom = 52.0
 mouse_filter = 2
 text = ""
 horizontal_alignment = 1

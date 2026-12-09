@@ -1,0 +1,7 @@
+{
+	"version": 1,
+	"rate_percent": 80,
+	"floor_caps": [16, 24],
+	"prices": {"common": 4, "rare": 8, "epic": 12},
+	"enhanced_bonus": 2
+}

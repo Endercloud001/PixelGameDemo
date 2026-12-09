@@ -59,31 +59,31 @@ offset_bottom = 360.0
 
 [node name="Title" type="Label" parent="MinigameView/Board"]
 offset_left = 20.0
-offset_top = 12.0
+offset_top = 4.0
 offset_right = 620.0
-offset_bottom = 36.0
+offset_bottom = 28.0
 mouse_filter = 2
 
 [node name="Subtitle" type="Label" parent="MinigameView/Board"]
 offset_left = 20.0
-offset_top = 40.0
+offset_top = 26.0
 offset_right = 620.0
-offset_bottom = 64.0
+offset_bottom = 46.0
 mouse_filter = 2
 
 [node name="Body" type="Label" parent="MinigameView/Board"]
 offset_left = 20.0
-offset_top = 68.0
+offset_top = 46.0
 offset_right = 620.0
-offset_bottom = 108.0
+offset_bottom = 82.0
 mouse_filter = 2
 autowrap_mode = 3
 
 [node name="PanelHost" type="Control" parent="MinigameView/Board"]
-offset_left = 80.0
-offset_top = 116.0
-offset_right = 560.0
-offset_bottom = 266.0
+offset_left = 20.0
+offset_top = 84.0
+offset_right = 620.0
+offset_bottom = 308.0
 mouse_filter = 2
 
 [node name="Abandon" type="ColorRect" parent="MinigameView/Board"]

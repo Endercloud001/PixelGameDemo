@@ -129,8 +129,9 @@ func test_rejects_event_catalog_when_shop_has_no_healing_supplement() -> void:
 
 func test_rejects_short_pool_duplicate_id_blank_text_and_invalid_floor_metadata() -> void:
 	var data := _data()
-	for _removal in 5:
-		data["events"].pop_back()
+	# 目录随切片增长，按当前条数裁到门槛以下，保持「条目不足」这条断言的原始意图。
+	while (data["events"] as Array).size() >= EventCatalog.MIN_EVENTS:
+		(data["events"] as Array).pop_back()
 	assert_str(_errors(data)).contains("at least 12")
 	data = _data()
 	var event: Dictionary = data["events"][1]

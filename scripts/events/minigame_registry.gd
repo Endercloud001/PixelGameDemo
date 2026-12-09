@@ -5,12 +5,18 @@ extends RefCounted
 ##
 ## 数据侧只写小游戏字符串 ID，加载期由 `EventCatalog` 用 `has()` 严格校验；
 ## 运行期控制器用 `create()` 拿到面板脚本实例，玩家确认成绩后仍走同一
-## `event_choice → event_result` 原子提交。T4a/T4b 的 5 款小游戏各注册一个面板即可，
-## 不需要改事件数据格式、存档相位或控制器事务代码。
+## `event_choice → event_result` 原子提交。T4a 的 3 款点击类小游戏与 T4b 的 2 款拖放类
+## 小游戏各注册一个面板即可，不需要改事件数据格式、存档相位或控制器事务代码。
 
 const STUB_ID := "stub"
+const MEMORY_FLIP_ID := "memory_flip"
+const BLACKJACK_ID := "blackjack"
+const MINESWEEPER_ID := "minesweeper"
 const DEFAULT_PANELS := {
 	STUB_ID: preload("res://scripts/ui/minigames/stub_minigame.gd"),
+	MEMORY_FLIP_ID: preload("res://scripts/ui/minigames/memory_flip.gd"),
+	BLACKJACK_ID: preload("res://scripts/ui/minigames/blackjack.gd"),
+	MINESWEEPER_ID: preload("res://scripts/ui/minigames/minesweeper.gd"),
 }
 
 static var _panels: Dictionary = {}

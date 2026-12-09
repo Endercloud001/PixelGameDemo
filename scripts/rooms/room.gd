@@ -8,6 +8,7 @@ signal battle_won
 signal battle_lost
 
 const WeaponActionsScript := preload("res://scripts/combat/weapon_actions.gd")
+const RobotBossEncounter := preload("res://scripts/rooms/robot_boss_encounter.gd")
 
 const ENEMY_SCENE := preload("res://scenes/actors/enemy.tscn")
 const ENEMY_INITIAL_CAPACITY := 8
@@ -85,6 +86,8 @@ var _debug_steps := 0
 var _node_mode := false
 var _battle_resolved := false
 var _battle_lost_pending := false
+var _robot_boss_configured := false
+var _robot_boss: RobotBossEncounter
 
 
 func _enter_tree() -> void:
@@ -146,6 +149,10 @@ func _physics_process(delta: float) -> void:
 	super._physics_process(delta)
 	if _player_defeated and get_hit_stop_remaining_ticks() == 0:
 		_finish_player_defeat()
+	if _robot_boss != null and not _battle_resolved and not _reset_queued \
+			and not is_combat_tick_frozen() and _active_enemies.is_empty():
+		# 空批次代表池暂时拒绝了全部槽位，保留该段并在下一战斗 tick 重试。
+		_spawn_robot_batch()
 
 
 func _on_enemy_hit_for_hit_stop(_damage: int, _direction: int, lethal: bool) -> void:
@@ -222,7 +229,11 @@ func _apply_room_reset() -> void:
 	cancel_hit_stop()
 	_combat_tick_frozen = false
 	clear_pools()
-	_spawn_enemy()
+	if _robot_boss_configured:
+		reset_battle_state()
+		_start_robot_boss()
+	else:
+		_spawn_enemy()
 	_camera.reset_for_room()
 	_player.reset_for_room(_player_spawn.global_position)
 	$HitboxOverlay.refresh()
@@ -244,7 +255,9 @@ func _ready() -> void:
 	_projectile_pool.prewarm()
 	parameters.changed.connect(_configure_pools)
 	_spawn_point.spawn_requested.connect(_spawn_enemy)
-	if _node_mode and not _wave_kinds.is_empty():
+	if _robot_boss_configured:
+		_start_robot_boss()
+	elif _node_mode and not _wave_kinds.is_empty():
 		_spawn_wave(_wave_kinds, _wave_spawn_x, _wave_profiles)
 	else:
 		_spawn_enemy()
@@ -313,6 +326,10 @@ func get_player() -> Player:
 ## 外观 / 参数配置，空字典或缺失的槽位走 KIND 默认。对象池借还与复位会清空
 ## 上一场的实例配置，因此同一节点不会串用外观或参数。
 func configure_wave(kinds: Array, spawn_xs: Array = [], profiles: Array = []) -> void:
+	if _robot_boss_configured:
+		_robot_boss_configured = false
+		if is_node_ready():
+			clear_pools()
 	_wave_kinds.clear()
 	for kind: Variant in kinds:
 		_wave_kinds.append(str(kind))
@@ -330,6 +347,60 @@ func configure_wave(kinds: Array, spawn_xs: Array = [], profiles: Array = []) ->
 		return
 	if _node_mode:
 		_spawn_wave(_wave_kinds, _wave_spawn_x, _wave_profiles)
+
+
+## RunController 在入树前指定该遭遇。调试复位沿用同一配置重新开始。
+func configure_robot_boss() -> void:
+	_robot_boss_configured = true
+	if is_node_ready():
+		clear_pools()
+		reset_battle_state()
+		_start_robot_boss()
+
+
+func _start_robot_boss() -> void:
+	_robot_boss = RobotBossEncounter.new()
+	_robot_boss.name = "RobotBossEncounter"
+	_robot_boss.position = RobotBossEncounter.POSITION
+	add_child(_robot_boss)
+	_spawn_robot_batch()
+
+
+func _spawn_robot_batch() -> void:
+	var roles := _robot_boss.get_batch_roles()
+	for index in roles.size():
+		var role: String = roles[index]
+		var spawn_x := _spawn_point.global_position.x - 40.0 - index * WAVE_SPAWN_GAP
+		_acquire_enemy(EnemyWaveCatalog.kind_for_role(role), spawn_x,
+			EnemyWaveCatalog.profile(EnemyWaveCatalog.FAMILY_ROBOT, role))
+
+
+func _on_summon_health_changed(health: int, _max_health: int) -> void:
+	if health > 0 or _robot_boss == null or _battle_resolved:
+		return
+	for summon in _active_enemies:
+		if summon.is_targetable():
+			return
+	_robot_boss.lose_segment()
+	_projectile_pool.clear_active()
+
+
+func _finish_robot_summon_fade(enemy: Enemy, encounter: RobotBossEncounter) -> void:
+	if not is_inside_tree() or is_queued_for_deletion() or _reset_queued \
+			or encounter != _robot_boss or not _active_enemies.has(enemy):
+		return
+	_release_enemy(enemy)
+	if _active_enemies.is_empty() and encounter.get_segments() == 0:
+		_remove_robot_boss()
+		_resolve_battle_win()
+
+
+func _remove_robot_boss() -> void:
+	if _robot_boss == null:
+		return
+	remove_child(_robot_boss)
+	_robot_boss.queue_free()
+	_robot_boss = null
 
 
 ## 切换本场场景主题（二层 `route.variant` 绑定）。只改视觉节点与装饰，
@@ -393,7 +464,7 @@ func _apply_room_theme() -> void:
 
 ## 训练房与未配置波次的节点模式保持旧单怪出生。
 func _spawn_enemy() -> void:
-	if not _active_enemies.is_empty():
+	if _robot_boss_configured or not _active_enemies.is_empty():
 		return
 	if _acquire_enemy(Enemy.KIND_CHASER, _spawn_point.global_position.x) == null:
 		_spawn_point.retry_respawn()
@@ -435,6 +506,8 @@ func _acquire_enemy(kind: String, spawn_x: float, profile: Dictionary = {}) -> E
 	# set_kind 已清空上一场的实例配置；这里只叠加本槽位的配置。
 	if not profile.is_empty() and not enemy.apply_profile(profile):
 		push_warning("波次 %d 的实例配置被拒绝，按 KIND 默认出生。" % _next_spawn_serial)
+	if _robot_boss != null:
+		enemy.health_changed.connect(_on_summon_health_changed)
 	_sync_combat_enemies()
 	return enemy
 
@@ -459,6 +532,8 @@ func _discard_enemy(enemy: Enemy) -> void:
 
 
 func _park_enemy(enemy: Enemy) -> void:
+	if enemy.health_changed.is_connected(_on_summon_health_changed):
+		enemy.health_changed.disconnect(_on_summon_health_changed)
 	if enemy.get_parent() == _enemies:
 		_enemies.remove_child(enemy)
 	enemy.set_target(null)
@@ -489,6 +564,11 @@ func _sync_combat_enemies() -> void:
 
 
 func _on_enemy_fade_finished(enemy: Enemy = null) -> void:
+	if _robot_boss != null:
+		# 先完成本 tick 的接触与敌弹判定，若玩家同帧阵亡，由败北守卫抢先结算。
+		if enemy != null:
+			_finish_robot_summon_fade.call_deferred(enemy, _robot_boss)
+		return
 	if enemy == null:
 		# 兼容既有测试直接调用无参回调：先归还所有已不可受击的敌人。
 		for candidate in _active_enemies.duplicate():
@@ -497,18 +577,25 @@ func _on_enemy_fade_finished(enemy: Enemy = null) -> void:
 	else:
 		_release_enemy(enemy)
 	if _node_mode:
-		if _battle_resolved:
-			return
 		if _active_enemies.is_empty():
-			_battle_resolved = true
-			_player.clear_barrier()
-			_combat.clear_player_projectiles()
-			battle_won.emit()
+			_resolve_battle_win()
 		return
 	_spawn_point.schedule_respawn()
 
 
+func _resolve_battle_win() -> void:
+	if _battle_resolved:
+		return
+	_battle_resolved = true
+	_player.clear_barrier()
+	_combat.clear_player_projectiles()
+	battle_won.emit()
+
+
 func respawn_enemy_now() -> void:
+	if _robot_boss_configured:
+		request_room_reset()
+		return
 	_spawn_point.cancel_respawn()
 	_clear_active_enemies()
 	_spawn_enemy()
@@ -572,6 +659,7 @@ func get_pool_stats() -> Dictionary:
 func clear_pools() -> void:
 	_player.clear_barrier()
 	_spawn_point.cancel_respawn()
+	_remove_robot_boss()
 	$HitFeedback.clear_active()
 	_clear_active_enemies()
 	_projectile_pool.clear_active()

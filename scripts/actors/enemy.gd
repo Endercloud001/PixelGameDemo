@@ -1,6 +1,9 @@
 class_name Enemy
 extends CharacterBody2D
 
+## 每次从房间池借出都换新，节点复用不会继承旧弹的命中或锁定。
+var spawn_serial := 0
+
 ## 紫红色占位敌人（#11 追击与接触伤害，#12 受击与死亡）。
 ##
 ## 追击语义与实际接触判定彼此独立：

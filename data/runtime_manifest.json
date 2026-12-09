@@ -49,6 +49,8 @@
 		"res://scripts/actors/enemy_visual.gdshader",
 		"res://scripts/rooms/room.gd",
 		"res://scripts/combat/room_combat.gd",
+		"res://scripts/combat/player_projectile.gd",
+		"res://scripts/combat/weapon_actions.gd",
 		"res://scripts/combat/longsword_slash.gd",
 		"res://scripts/combat/hitbox_resolver.gd",
 		"res://scripts/combat/hitbox_offsets.gd",

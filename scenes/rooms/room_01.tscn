@@ -72,6 +72,7 @@ shape = SubResource("RectangleShape2D_wall")
 [node name="Platform" type="StaticBody2D" parent="."]
 position = Vector2(140, 125)
 disable_mode = 2
+collision_layer = 8
 
 [node name="Visual" type="ColorRect" parent="Platform"]
 offset_left = -36.0
@@ -82,6 +83,7 @@ color = Color(0.396, 0.427, 0.494, 1)
 
 [node name="CollisionShape2D" type="CollisionShape2D" parent="Platform"]
 shape = SubResource("RectangleShape2D_platform")
+one_way_collision = true
 
 [node name="SpawnPoint" type="Marker2D" parent="."]
 position = Vector2(32, 150)

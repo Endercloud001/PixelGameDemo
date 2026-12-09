@@ -4,7 +4,6 @@ extends CanvasLayer
 signal touch_input(event: InputEvent)
 
 const NO_TOUCH := -1
-const DIRECTION_LAYOUT := preload("res://scenes/ui/touch_direction_layout.tres")
 const IDLE_COLOR := Color(0.09, 0.13, 0.19, 0.62)
 const HELD_COLOR := Color(0.21, 0.32, 0.43, 0.82)
 const MARK_COLOR := Color(0.92, 0.96, 1.0, 0.78)
@@ -22,6 +21,8 @@ var _direction_axis := 0.0
 var _gameplay_enabled := true
 var _touchscreen_available := false
 
+## 入树后再读取带脚本的备选布局，避免在脚本注册前缓存为普通 Resource。
+@onready var _direction_layout := load("res://scenes/ui/touch_direction_layout.tres") as TouchControlLayout
 @onready var _visual: Node2D = $Visual
 @onready var _settings: TouchSettings = $Settings
 
@@ -42,6 +43,7 @@ func _bind_input_source(source: InputSource) -> void:
 	if _source != null:
 		_source.clear_touch_state()
 	_source = source as DeviceInputSource
+	_sync_attack_availability()
 	_publish()
 
 
@@ -56,35 +58,54 @@ func set_gameplay_enabled(enabled: bool) -> void:
 	if not enabled:
 		_settings.close_menu()
 		_clear_captures()
+	_sync_attack_availability()
 	_sync_visibility()
 
 
 func get_active_layout() -> TouchControlLayout:
-	return DIRECTION_LAYOUT if _settings.direction_buttons else layout
+	return _direction_layout if _settings.direction_buttons else layout
 
 
 func _apply_preferences() -> void:
 	if player != null:
 		player.fixed_jump_height = _settings.fixed_jump_height
+		player.aim_mode = _settings.aim_mode
 	_clear_captures()
 
 
 func _on_menu_toggled() -> void:
 	_clear_captures()
+	_sync_attack_availability()
 	_sync_visibility()
 
 
+func _sync_attack_availability() -> void:
+	if _source != null:
+		_source.set_attack_enabled(_gameplay_enabled and not _settings.is_menu_open())
+	if is_instance_valid(player) and (not _gameplay_enabled or _settings.is_menu_open()):
+		player.cancel_attack_input()
+
+
 func _sync_visibility() -> void:
-	_settings.visible = _gameplay_enabled and _touchscreen_available
-	_visual.visible = _settings.visible and not _settings.is_menu_open()
+	_settings.visible = _gameplay_enabled
+	_visual.visible = _settings.visible and _touchscreen_available and not _settings.is_menu_open()
 
 
 func _input(event: InputEvent) -> void:
+	if _source != null:
+		_source.observe_release(event)
+		if event is InputEventMouseButton and event.is_action_pressed("attack_mouse"):
+			var mouse_point: Vector2 = get_final_transform().affine_inverse() * event.position
+			if _settings.blocks_mouse_attack(mouse_point):
+				_source.mouse_attack_requires_release = true
 	if not (event is InputEventScreenTouch or event is InputEventScreenDrag):
 		return
 	# Window 已处理整数缩放与黑边，这里只把视口坐标换成控件画布坐标。
 	var point: Vector2 = get_final_transform().affine_inverse() * event.position
-	if _settings.visible and _active_touches.is_empty() and _settings.handle_touch(event, point):
+	if _settings.visible and (_active_touches.is_empty() or _settings.is_menu_open()) \
+			and _settings.handle_touch(event, point):
+		if event is InputEventScreenTouch and (event.canceled or not event.pressed):
+			_active_touches.erase(event.index)
 		get_viewport().set_input_as_handled()
 		return
 	if event is InputEventScreenTouch:
@@ -109,7 +130,7 @@ func _press_touch(index: int, point: Vector2) -> void:
 	_active_touches[index] = true
 	_touchscreen_available = true
 	_sync_visibility()
-	if not _gameplay_enabled:
+	if not _gameplay_enabled or _settings.is_menu_open():
 		return
 	var active_layout := get_active_layout()
 	if _move_touch == NO_TOUCH and _hits_movement(point, active_layout):

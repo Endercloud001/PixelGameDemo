@@ -300,6 +300,48 @@ class RawScreencapTests(unittest.TestCase):
         )
         self.assertFalse(subject.is_battle_screen(raw, mapping))
 
+    def test_battle_probe_accepts_every_room_theme_floor(self):
+        # 第 2 层按 route.variant 切换 RoomTheme，战斗地板色必须是全部合法主题。
+        self.assertEqual(
+            subject.ROOM_FLOOR_RGB_BY_THEME,
+            {
+                "default": (85, 93, 111),
+                "fantasy_beast": (47, 84, 45),
+                "robot": (58, 70, 90),
+            },
+        )
+        mapping = subject.compute_viewport_mapping(2400, 1080)
+        for theme, floor_rgb in subject.ROOM_FLOOR_RGB_BY_THEME.items():
+            raw = paint_viewport_points(
+                2400, 1080, mapping, [(x, 346) for x in (230, 320, 410)], floor_rgb
+            )
+            with self.subTest(theme=theme):
+                self.assertTrue(subject.is_battle_screen(raw, mapping))
+
+    def test_battle_probe_rejects_a_non_battle_color_on_the_floor_probe_row(self):
+        mapping = subject.compute_viewport_mapping(2400, 1080)
+        raw = paint_viewport_points(
+            2400, 1080, mapping,
+            [(x, 346) for x in (230, 320, 410)], subject.MENU_BACKGROUND_RGB,
+        )
+        self.assertFalse(subject.is_battle_screen(raw, mapping))
+
+    def test_battle_probe_rejects_mixed_theme_floor_samples(self):
+        # 三个采样点分别命中不同主题色时，没有任何一种合法地板色覆盖全部三点。
+        mapping = subject.compute_viewport_mapping(2400, 1080)
+        theme_rgbs = list(subject.ROOM_FLOOR_RGB_BY_THEME.values())
+        self.assertGreaterEqual(len(theme_rgbs), 3)
+        raw = make_raw(
+            2400,
+            1080,
+            {
+                subject.viewport_to_pixel(230, 346, mapping): theme_rgbs[0],
+                subject.viewport_to_pixel(320, 346, mapping): theme_rgbs[1],
+                subject.viewport_to_pixel(410, 346, mapping): theme_rgbs[2],
+            },
+        )
+        self.assertFalse(subject.is_battle_screen(raw, mapping))
+
     def test_short_buffer_raises(self):
         with self.assertRaises(ValueError):
             subject.raw_screencap_header_length(100, 640, 360)

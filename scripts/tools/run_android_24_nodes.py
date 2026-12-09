@@ -124,7 +124,15 @@ FORCE_STOP_STEPS = ("non_combat_checkpoint", "battle_rollback")
 FORCE_STOP_ROUTE_INDEX = 1
 
 # 场景原生色块。生命数值 HUD 会随剩余生命与锁血状态改变。
+# 第 2 层按 `route.variant` 切换 `scripts/rooms/room_theme.gd` 的共享地形主题，
+# 地板主题色不止默认一种；战斗判定必须接受全部合法主题（见 is_battle_screen）。
+# 颜色按 Godot `Color` 的 0..1 分量四舍五入到 0..255 得到。
 ROOM_FLOOR_RGB = (85, 93, 111)
+ROOM_FLOOR_RGB_BY_THEME = {
+    "default": ROOM_FLOOR_RGB,  # Color(0.333, 0.365, 0.435)
+    "fantasy_beast": (47, 84, 45),  # Color(0.184, 0.329, 0.176)
+    "robot": (58, 70, 90),  # Color(0.227, 0.275, 0.353)
+}
 NEXT_NODE_RGB = (89, 235, 250)
 EVENT_SCREEN_RGB = (20, 27, 33)
 MENU_BACKGROUND_RGB = (18, 15, 23)
@@ -430,7 +438,16 @@ def force_stop_record(enabled: bool) -> dict:
 
 
 def is_battle_screen(raw: bytes, mapping: ViewportMapping) -> bool:
-    return all(at_color(raw, mapping, x, 346, ROOM_FLOOR_RGB) for x in (230, 320, 410))
+    """战斗画面判定：三个采样点必须同时命中同一种合法地板主题色。
+
+    第 2 层在共享碰撞布局上按 `route.variant` 切换 `RoomTheme` 主题（默认 /
+    fantasy_beast / robot），因此地板色不再是单一常量；要求三点命中同一种
+    合法色板，避免把只有个别像素撞色的菜单画面误判为战斗。
+    """
+    for floor_rgb in ROOM_FLOOR_RGB_BY_THEME.values():
+        if all(at_color(raw, mapping, x, 346, floor_rgb) for x in (230, 320, 410)):
+            return True
+    return False
 
 
 def at_color(raw, mapping, vx, vy, color, tolerance=5):

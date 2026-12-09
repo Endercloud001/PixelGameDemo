@@ -70,6 +70,52 @@ func _enter_and_win(floor_index: int, node_index: int) -> BattleRoom:
 	return room
 
 
+## 按生产抽取公式（同种子、同怜悯偏移、同武器）寻找满足固定断言的种子：
+## 第 1/2 节点为战斗、第 3 节点为商店，且两次奖励能领到同组普通→更高档生命印记。
+## 扩池会改变抽取结果，这里让断言自适应，而不是把某个旧种子写死。
+func _merge_seed_setup() -> Dictionary:
+	var catalog := ContractDraft.load_catalog(ContractDraft.CATALOG_PATH)
+	for candidate in range(1, 2000):
+		var route := RouteGenerator.generate(candidate)
+		if RouteGenerator.node_at(route, 0, 0)["type"] != RouteGenerator.TYPE_COMBAT \
+				or RouteGenerator.node_at(route, 0, 1)["type"] != RouteGenerator.TYPE_COMBAT \
+				or RouteGenerator.node_at(route, 0, 2)["type"] != RouteGenerator.TYPE_SHOP:
+			continue
+		var offset := ContractDraft.INITIAL_OFFSET_PERMILLE
+		var first: Array = ContractDraft.draw(
+			catalog, offset, _reward_rng(candidate, 0), ContractDraft.DEFAULT_WEAPON
+		)
+		offset = ContractDraft.next_offset(offset, first)
+		var second: Array = ContractDraft.draw(
+			catalog, offset, _reward_rng(candidate, 1), ContractDraft.DEFAULT_WEAPON
+		)
+		for first_index in first.size():
+			var common: Dictionary = first[first_index]
+			if common.has("mechanic_id") or common["rarity"] != "common" \
+					or common["mark"]["effect"] != "player.max_health":
+				continue
+			for second_index in second.size():
+				var higher: Dictionary = second[second_index]
+				if higher.has("mechanic_id") or higher["mark"]["id"] != common["mark"]["id"]:
+					continue
+				if absf(float(higher["mark"]["amount"])) <= absf(float(common["mark"]["amount"])):
+					continue
+				return {
+					"seed": candidate,
+					"first_index": first_index,
+					"second_index": second_index,
+					"first": common,
+					"second": higher,
+				}
+	return {}
+
+
+func _reward_rng(seed_value: int, reward_index: int) -> RandomNumberGenerator:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash("%d:%d" % [seed_value, reward_index])
+	return rng
+
+
 func _complete_full_run() -> void:
 	var route := _run.get_route()
 	for f in RouteGenerator.FLOOR_COUNT:
@@ -497,33 +543,47 @@ func test_defeat_waits_for_explicit_button_then_restarts_with_the_same_seed() ->
 
 
 func test_second_battle_ends_with_summary_merging_same_mark_id_and_restarts() -> void:
-	# 种子 799 的前两场可领取同组的普通、罕见生命印记，随后进入商店。
-	const SEED := 799
-	_run.start_run(SEED)
+	# 扩池会改变抽取序列；按生产抽取公式动态选种子，避免断言随池大小漂移。
+	var setup := _merge_seed_setup()
+	assert_dict(setup).is_not_empty()
+	if setup.is_empty():
+		return
+	var seed_value: int = setup["seed"]
+	var first_index: int = setup["first_index"]
+	var second_index: int = setup["second_index"]
+	var first: Dictionary = setup["first"]
+	var second: Dictionary = setup["second"]
+	_run.start_run(seed_value)
 	assert_str(RouteGenerator.node_at(_run.get_route(), 0, 2)["type"]).is_equal(RouteGenerator.TYPE_SHOP)
 	await _enter_and_win(0, 0)
-	# 首场提供 max_health_common (+10% / -3%)，次场提供 max_health_rare (+20% / -4%)。
-	assert_str(_run.get_offered_contracts()[0]["id"]).is_equal("max_health_common")
-	assert_bool(_run.choose_contract(0)).is_true()
+	assert_str(_run.get_offered_contracts()[first_index]["id"]).is_equal(first["id"])
+	assert_bool(_run.choose_contract(first_index)).is_true()
 	assert_bool(_run.is_awaiting_restart()).is_false()
 
 	await _enter_and_win(0, 1)
-	assert_str(_run.get_offered_contracts()[2]["id"]).is_equal("max_health_rare")
-	assert_bool(_run.choose_contract(2)).is_true()
+	assert_str(_run.get_offered_contracts()[second_index]["id"]).is_equal(second["id"])
+	assert_bool(_run.choose_contract(second_index)).is_true()
 	assert_bool(_run.is_awaiting_restart()).is_false()
 
-	# 同一印记 id 取绝对值更大者：+10% 被 +20% 覆盖，-3% 被 -4% 覆盖，不叠加。
+	# 同一印记 id 取绝对值更大者：普通档被更高档覆盖，不叠加。
 	var merged_after_two := RunBuild.merge([], _run.get_run_state().selected_marks)
+	var mark_id: String = second["mark"]["id"]
 	var health_marks := merged_after_two.filter(
-		func(mark: Dictionary) -> bool: return mark["id"] == "max_health_up"
+		func(mark: Dictionary) -> bool: return mark["id"] == mark_id
 	)
 	assert_int(health_marks.size()).is_equal(1)
-	assert_float(float(health_marks[0]["amount"])).is_equal_approx(0.2, 0.0001)
-	var jump_marks := merged_after_two.filter(
-		func(mark: Dictionary) -> bool: return mark["id"] == "jump_velocity_down"
+	assert_float(float(health_marks[0]["amount"])).is_equal_approx(
+		float(second["mark"]["amount"]), 0.0001
 	)
-	assert_int(jump_marks.size()).is_equal(1)
-	assert_float(float(jump_marks[0]["amount"])).is_equal_approx(-0.04, 0.0001)
+	var penalty: Variant = second["negative_mark"]
+	if penalty is Dictionary:
+		var penalty_marks := merged_after_two.filter(
+			func(mark: Dictionary) -> bool: return mark["id"] == penalty["id"]
+		)
+		assert_int(penalty_marks.size()).is_equal(1)
+		assert_float(float(penalty_marks[0]["amount"])).is_equal_approx(
+			float(penalty["amount"]), 0.0001
+		)
 
 	assert_bool(_run.select_node(0, 2)).is_true()
 	assert_bool(_run.submit_node_option_leave()).is_true()
@@ -561,7 +621,7 @@ func test_second_battle_ends_with_summary_merging_same_mark_id_and_restarts() ->
 	var final_state := _run.get_run_state()
 	var final_marks := RunBuild.merge([], final_state.selected_marks)
 	var final_max_marks := final_marks.filter(
-		func(mark: Dictionary) -> bool: return mark["id"] == "max_health_up"
+		func(mark: Dictionary) -> bool: return mark["id"] == mark_id
 	)
 	assert_int(final_max_marks.size()).is_equal(1)
 	assert_str(summary).contains(ContractView.describe_mark(final_max_marks[0]))
@@ -582,7 +642,7 @@ func test_second_battle_ends_with_summary_merging_same_mark_id_and_restarts() ->
 	assert_str(_run.get_message_text()).is_empty()
 	assert_bool(_route_view().visible).is_true()
 	var reset_state := _run.get_run_state()
-	assert_int(reset_state.seed_value).is_equal(SEED)
+	assert_int(reset_state.seed_value).is_equal(seed_value)
 	assert_int(reset_state.floor_index).is_equal(-1)
 	assert_int(reset_state.node_index).is_equal(-1)
 	assert_int(reset_state.health).is_equal(RunState.INITIAL_HEALTH)

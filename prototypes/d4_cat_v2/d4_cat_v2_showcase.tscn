@@ -1,6 +1,108 @@
-[gd_scene load_steps=2 format=3]
+[gd_scene load_steps=4 format=3]
 
 [ext_resource type="Script" path="res://prototypes/d4_cat_v2/showcase.gd" id="1"]
+[ext_resource type="Texture2D" path="res://prototypes/d4_cat_v2/neko_96.png" id="2"]
+
+[sub_resource type="StyleBoxFlat" id="CanvasBorder"]
+draw_center = false
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.55, 0.46, 0.42, 0.6)
 
 [node name="D4CatV2Showcase" type="Node2D"]
 script = ExtResource("1")
+
+[node name="Backdrop" type="ColorRect" parent="."]
+offset_left = 0.0
+offset_top = 0.0
+offset_right = 640.0
+offset_bottom = 360.0
+mouse_filter = 2
+color = Color(0.168627, 0.168627, 0.176471, 1)
+
+[node name="TopBar" type="ColorRect" parent="."]
+offset_left = 0.0
+offset_top = 0.0
+offset_right = 640.0
+offset_bottom = 47.0
+mouse_filter = 2
+color = Color(0.13, 0.12, 0.14, 1)
+
+[node name="Title" type="Label" parent="."]
+offset_left = 22.0
+offset_top = 7.0
+mouse_filter = 2
+theme_override_colors/font_color = Color(0.97, 0.92, 0.86, 1)
+theme_override_font_sizes/font_size = 21
+text = "猫娘 · 参考图还原"
+
+[node name="CanvasSize" type="Label" parent="."]
+offset_left = 224.0
+offset_top = 15.0
+mouse_filter = 2
+theme_override_colors/font_color = Color(0.80, 0.72, 0.67, 1)
+theme_override_font_sizes/font_size = 13
+text = "96×96"
+
+[node name="LargeFrame" type="Panel" parent="."]
+offset_left = 24.0
+offset_top = 57.0
+offset_right = 316.0
+offset_bottom = 349.0
+mouse_filter = 2
+theme_override_styles/panel = SubResource("CanvasBorder")
+
+[node name="FullView" type="Sprite2D" parent="."]
+texture_filter = 1
+position = Vector2(26, 59)
+scale = Vector2(3, 3)
+texture = ExtResource("2")
+centered = false
+
+[node name="LargeLabel" type="Label" parent="."]
+offset_left = 40.0
+offset_top = 71.0
+mouse_filter = 2
+theme_override_colors/font_color = Color(0.80, 0.72, 0.67, 1)
+theme_override_font_sizes/font_size = 13
+text = "3×"
+
+[node name="MediumView" type="Sprite2D" parent="."]
+texture_filter = 1
+position = Vector2(382, 53)
+scale = Vector2(2, 2)
+texture = ExtResource("2")
+centered = false
+
+[node name="NativeView" type="Sprite2D" parent="."]
+texture_filter = 1
+position = Vector2(457, 248)
+scale = Vector2(1, 1)
+texture = ExtResource("2")
+centered = false
+
+[node name="MediumLabel" type="Label" parent="."]
+offset_left = 359.0
+offset_top = 70.0
+mouse_filter = 2
+theme_override_colors/font_color = Color(0.80, 0.72, 0.67, 1)
+theme_override_font_sizes/font_size = 13
+text = "2×"
+
+[node name="NativeLabel" type="Label" parent="."]
+offset_left = 359.0
+offset_top = 275.0
+mouse_filter = 2
+theme_override_colors/font_color = Color(0.80, 0.72, 0.67, 1)
+theme_override_font_sizes/font_size = 13
+text = "1×"
+
+[node name="BackgroundButton" type="Button" parent="."]
+offset_left = 492.0
+offset_top = 8.0
+offset_right = 618.0
+offset_bottom = 39.0
+toggle_mode = true
+text = "查看浅底"

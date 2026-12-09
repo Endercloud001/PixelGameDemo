@@ -1923,6 +1923,9 @@ static func _bot_event(state: RunState, strategy: String, floor_idx: int, node_i
 		var choices := state.event_choices()
 		var safe: Array[int] = []
 		for i in choices.size():
+			# 小游戏 choice 只能经会话最终确认提交，无头代理必须跳过，否则事件永远不结算。
+			if not state.event_choice_minigame(choices[i]).is_empty():
+				continue
 			if state.event_choice_block_reason(choices[i]).is_empty() and not state.event_choice_is_lethal(choices[i]):
 				safe.append(i)
 		if not safe.is_empty():

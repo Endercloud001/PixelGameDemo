@@ -129,7 +129,7 @@ func test_rejects_event_catalog_when_shop_has_no_healing_supplement() -> void:
 
 func test_rejects_short_pool_duplicate_id_blank_text_and_invalid_floor_metadata() -> void:
 	var data := _data()
-	for _removal in 5:
+	for _removal in data["events"].size() - 11:
 		data["events"].pop_back()
 	assert_str(_errors(data)).contains("at least 12")
 	data = _data()

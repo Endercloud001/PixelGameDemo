@@ -72,7 +72,7 @@ class SaveMenuEntryTests(unittest.TestCase):
                 patch.object(subject, "tap_viewport") as tap, patch.object(subject.time, "sleep"):
             subject.start_run_from_title(adb, mapping)
         self.assertEqual([call.args[2:] for call in tap.call_args_list],
-                         [(320.0, 179.0), (488.0, 170.0), (216.0, 240.0)])
+                         [(320.0, 179.0), (488.0, 170.0), (216.0, 278.0)])
 
     def test_resume_requires_narrow_green_button_next_to_abandon(self):
         mapping = subject.compute_viewport_mapping(1280, 720)

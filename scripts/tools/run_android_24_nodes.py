@@ -104,7 +104,7 @@ EMPTY_SLOT_FILLS = tuple((374.0, 68.0 + 82 * row, 602.0, 108.0 + 82 * row) for r
 FIRST_RESUME_FILL = (374.0, 68.0, 474.0, 108.0)
 FIRST_SLOT_RIGHT_PROBE = (576.0, 78.0)
 SLOT_ABANDON_RGB = (77, 107, 158)
-SEED_CONFIRM_FILL = (128.0, 218.0, 304.0, 262.0)
+SEED_CONFIRM_FILL = (128.0, 256.0, 304.0, 300.0)
 FORCE_STOP_STEPS = ("non_combat_checkpoint", "battle_rollback")
 FORCE_STOP_ROUTE_INDEX = 1
 
@@ -1362,7 +1362,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                         force_stop_resume.update(active_step=None, passed=True)
                         log("Both force-stop cold resumes and battle completion passed")
                 elif node_type == "boss" and floor_index < 2:
-                    tap_viewport(adb, mapping, 320, 256)  # WeaponReselectView Continue
+                    tap_viewport(adb, mapping, 108, 330)  # WeaponReselectView/ContinueButton
                     time.sleep(0.35)
                 elif node_type == "boss" and floor_index == 2:
                     time.sleep(1.0)

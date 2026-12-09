@@ -74,6 +74,8 @@ func _build_board() -> void:
 		cell.gui_input.connect(_on_card_input.bind(index))
 		_cells.append(cell)
 		_faces.append(face)
+		# 开局 16 张统一画成背面，既不留空白也不泄露任何牌面。
+		_paint_cell(index)
 
 
 func _build_sidebar() -> void:
@@ -122,6 +124,9 @@ func flip(index: int) -> bool:
 	if _pair_ids[index] == _pair_ids[_first]:
 		_matched[_first] = true
 		_matched[index] = true
+		# 先按变暗的配对态重绘这两张，再清空本次配对记录。
+		_paint_cell(_first)
+		_paint_cell(index)
 		_first = -1
 		_second = -1
 		_lock_ticks = MATCH_LOCK_TICKS
@@ -231,7 +236,7 @@ func _on_card_input(event: InputEvent, index: int) -> void:
 
 ## 方向键移动焦点、Enter/Space 翻当前格；与鼠标/触屏走同一个 `flip()` 入口。
 func _unhandled_input(event: InputEvent) -> void:
-	if not visible or _finished:
+	if not is_visible_in_tree() or _finished:
 		return
 	if not event is InputEventKey or not event.pressed or event.echo:
 		return

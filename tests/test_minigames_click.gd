@@ -395,6 +395,39 @@ func _move_focus_by_keys(panel: MemoryFlipPanel, target: int) -> void:
 			_press_key(KEY_DOWN if target / columns > current / columns else KEY_UP)
 
 
+## 开局 16 张必须统一显示背面「牌」，配对成功后两张要立刻切到变暗的已配对态。
+func test_memory_flip_starts_face_down_and_dims_matched_pairs() -> void:
+	_start_at_event(33, MEMORY_EVENT, FLOOR_TWO)
+	var panel := _memory_flip()
+	for index in MemoryFlipPanel.CELL_COUNT:
+		assert_str(_face_text(panel, index)).override_failure_message(
+			"第 %d 张牌开局不是背面文字" % index
+		).is_equal(MemoryFlipPanel.BACK_TEXT)
+		assert_bool(_card_color(panel, index).is_equal_approx(MinigameUi.CARD_BACK_COLOR))\
+			.override_failure_message("第 %d 张牌开局不是背面配色" % index).is_true()
+	var pairs := panel.get_pair_ids()
+	var partner := _partner_index(pairs, 0)
+	assert_int(partner).is_greater_equal(0)
+	assert_bool(panel.flip(0)).is_true()
+	assert_bool(panel.flip(partner)).is_true()
+	assert_int(panel.get_matched_count()).is_equal(2)
+	for index in [0, partner]:
+		assert_bool(_card_color(panel, index).is_equal_approx(MinigameUi.CARD_MATCH_COLOR))\
+			.override_failure_message("第 %d 张牌配对后没有变暗" % index).is_true()
+		assert_str(_face_text(panel, index)).is_equal(str(pairs[index] + 1))
+		assert_bool(panel.get_face_up_indices().has(index)).is_true()
+	# 其余牌仍是背面，不泄露牌面。
+	assert_str(_face_text(panel, _untouched_index(panel))).is_equal(MemoryFlipPanel.BACK_TEXT)
+
+
+func _card_color(panel: MemoryFlipPanel, index: int) -> Color:
+	return (panel.get_node("Card%d" % index) as ColorRect).color
+
+
+func _face_text(panel: MemoryFlipPanel, index: int) -> String:
+	return (panel.get_node("Card%d/Face" % index) as Label).text
+
+
 func test_memory_flip_perfect_clear_reaches_top_tier_and_blocks_the_release_click() -> void:
 	_start_at_event(41, MEMORY_EVENT, FLOOR_TWO)
 	var panel := _memory_flip()

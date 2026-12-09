@@ -69,7 +69,6 @@ func _build_sidebar() -> void:
 		self, "Status", "点一格开始，首点安全。",
 		Rect2(left, 164, MinigameUi.SIDEBAR_WIDTH, 44), HORIZONTAL_ALIGNMENT_LEFT, true
 	)
-	MinigameUi.set_wide_button_text(_flag_button, "标旗模式：关")
 
 
 func _cell_rect(index: int) -> Rect2:
@@ -335,7 +334,7 @@ func _on_cell_input(event: InputEvent, index: int) -> void:
 
 ## 方向键移动焦点；Enter/Space 按当前模式揭格或插旗；F 始终插旗。
 func _unhandled_input(event: InputEvent) -> void:
-	if not visible or _finished:
+	if not is_visible_in_tree() or _finished:
 		return
 	if not event is InputEventKey or not event.pressed or event.echo:
 		return

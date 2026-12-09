@@ -225,7 +225,7 @@ func get_deck() -> Array[int]:
 
 ## 方向键在两个宽按钮之间切换焦点，Enter/Space 出招；鼠标与触屏按下走同一入口。
 func _unhandled_input(event: InputEvent) -> void:
-	if not visible or _finished:
+	if not is_visible_in_tree() or _finished:
 		return
 	if not event is InputEventKey or not event.pressed or event.echo:
 		return

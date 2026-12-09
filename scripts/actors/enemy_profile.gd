@@ -13,6 +13,7 @@ extends RefCounted
 ##   body_size             Vector2    外形尺寸；给出后接触/受击基准框同步为该矩形
 ##   body_color            Color
 ##   outline_color         Color      给出才显示边框
+##   phase2_outline_color  Color      Boss 半血后的边框色
 ##   outline_margin        float      边框相对外形的外扩像素（默认 2）
 ##   patch_color           Color      给出才显示拼合部件
 ##   patch_size            Vector2    默认 14×14
@@ -23,7 +24,7 @@ extends RefCounted
 ##   contact_damage        int
 ##   contact_inset_pixels  int
 ##   hurtbox_outset_pixels int
-##   charge_telegraph      bool       冲锋精英是否启用 A+B 组合预警（默认 true）
+##   charge_telegraph      bool       是否启用 A+B 组合预警（精英默认开，Boss 默认关）
 ##   attack                Dictionary 攻击时序 / 弹道参数，见 ATTACK_* 表
 ##
 ## 判定框同步规则：给出 `body_size` 时，朝右的接触/受击基准框都取外形矩形；
@@ -36,6 +37,7 @@ const FIELDS: Array[String] = [
 	"body_size",
 	"body_color",
 	"outline_color",
+	"phase2_outline_color",
 	"outline_margin",
 	"patch_color",
 	"patch_size",
@@ -66,6 +68,7 @@ const REAL_FIELDS: Array[String] = [
 const COLOR_FIELDS: Array[String] = [
 	"body_color",
 	"outline_color",
+	"phase2_outline_color",
 	"patch_color",
 ]
 
@@ -90,6 +93,7 @@ const ATTACK_INTEGER_FIELDS := {
 const ATTACK_REAL_FIELDS: Array[String] = [
 	"charge_speed",
 	"projectile_speed",
+	"phase2_projectile_speed",
 	"stand_min_distance",
 	"stand_max_distance",
 ]

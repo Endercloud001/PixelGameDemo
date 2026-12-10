@@ -98,6 +98,7 @@ position = Vector2(1120, 318)
 [node name="Player" parent="." instance=ExtResource("1_player")]
 position = Vector2(64, 314)
 disable_mode = 2
+use_catgirl_sprite = true
 
 [node name="IdleEnemies" type="Node2D" parent="."]
 visible = false

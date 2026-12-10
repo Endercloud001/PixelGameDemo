@@ -119,6 +119,15 @@ func is_debug_paused() -> bool:
 	return _debug_paused
 
 
+func _unhandled_input(event: InputEvent) -> void:
+	if _node_mode or is_equal_approx(world_scale, 1.0):
+		return
+	if event is InputEventKey and event.pressed and not event.echo:
+		if (event as InputEventKey).keycode == KEY_W and _player != null and _player.is_catgirl_sprite_enabled():
+			_player.cycle_weapon()
+			get_viewport().set_input_as_handled()
+
+
 func pause_or_step() -> void:
 	if _debug_paused:
 		_debug_steps += 1

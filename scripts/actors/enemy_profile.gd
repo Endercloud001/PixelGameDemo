@@ -53,6 +53,7 @@ const FIELDS: Array[String] = [
 	"contact_box",
 	"hurtbox_rects",
 	"attack_box",
+	"modular_rig_meta",
 ]
 
 const INTEGER_FIELDS := {
@@ -145,6 +146,10 @@ static func validate(profile: Variant) -> String:
 		for r: Variant in rects:
 			if not _is_valid_rect(r):
 				return "hurtbox_rects 元素必须是正尺寸有限 Rect2"
+	if profile.has("modular_rig_meta"):
+		var rig_meta: Variant = profile["modular_rig_meta"]
+		if not (rig_meta is String) or str(rig_meta).strip_edges().is_empty():
+			return "modular_rig_meta 必须是非空 String"
 	if profile.has("attack"):
 		return _validate_attack(profile["attack"])
 	return "" 

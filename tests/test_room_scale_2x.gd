@@ -103,3 +103,45 @@ func test_scale2x_theme_decor_scales_cleanly_and_enemy_bounds_expanded() -> void
 	var enemy := _room.get_enemy()
 	assert_float(enemy.field_min_x).is_equal(36.0)
 	assert_float(enemy.field_max_x).is_equal(1244.0)
+
+
+func test_scale2x_catgirl_player_rig_collision_and_weapon_cycle() -> void:
+	assert_bool(_player.is_catgirl_sprite_enabled()).is_true()
+	assert_vector(_player.body_box.size).is_equal(Vector2(32.0, 56.0))
+	assert_float(_player.body_box.end.y).is_equal(14.0)
+	assert_vector(_player.attack_box.size).is_equal(Vector2(64.0, 48.0))
+
+	var col_shape := (_player.get_node("CollisionShape2D") as CollisionShape2D).shape as RectangleShape2D
+	assert_vector(col_shape.size).is_equal(Vector2(32.0, 56.0))
+
+	assert_str(_player.get_weapon_id()).is_equal("longsword")
+	assert_str(_player.cycle_weapon()).is_equal("dual_blades")
+	assert_str(_player.cycle_weapon()).is_equal("bow")
+	assert_str(_player.cycle_weapon()).is_equal("staff")
+	assert_str(_player.cycle_weapon()).is_equal("longsword")
+
+	var f_run := ActionState.new()
+	f_run.move_axis = 1.0
+	_drive([f_run, f_run, f_run])
+	await _advance(3)
+	assert_str(_player.get_catgirl_animation()).is_equal("run")
+
+	var f_atk := ActionState.new()
+	f_atk.attack_pressed = true
+	_drive([f_atk, ActionState.new()])
+	await _advance(2)
+	assert_str(_player.get_catgirl_animation()).is_equal("attack")
+
+
+func test_scale2x_hitbox_overlay_and_room_theme_tileset_bridge() -> void:
+	var overlay := _room.get_node("HitboxOverlay") as HitboxOverlay
+	overlay.set_enabled(true)
+	overlay.refresh()
+	assert_bool(overlay.get_drawn_hurt_box().has_area()).is_true()
+	assert_int(overlay.get_drawn_enemy_hurt_boxes().size()).is_greater(0)
+	assert_int(overlay.get_drawn_enemy_contact_boxes().size()).is_greater(0)
+	overlay.set_enabled(false)
+
+	var spec := RoomTheme.get_tileset_spec(RoomTheme.FANTASY_BEAST)
+	assert_bool(spec.is_empty()).is_false()
+	assert_bool(str(spec.get("atlas_path", "")).ends_with(".png")).is_true()

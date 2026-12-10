@@ -14,6 +14,9 @@ const TOGGLE_ACTION := "toggle_hitbox_overlay"
 const BUILD_INFO_PATH := "res://BUILD_INFO.txt"
 const HURTBOX_COLOR := Color(0.2, 0.9, 1.0, 1.0)
 const ATTACKBOX_COLOR := Color(1.0, 0.45, 0.1, 1.0)
+const ENEMY_HURTBOX_COLOR := Color(0.25, 0.92, 0.45, 1.0)
+const ENEMY_CONTACT_COLOR := Color(1.0, 0.85, 0.2, 1.0)
+const ENEMY_ATTACK_COLOR := Color(1.0, 0.22, 0.45, 1.0)
 
 @export var player_path: NodePath
 
@@ -21,6 +24,9 @@ var _player: Player
 var _enabled := false
 var _hurt_box := Rect2()
 var _attack_box := Rect2()
+var _enemy_hurt_boxes: Array[Rect2] = []
+var _enemy_contact_boxes: Array[Rect2] = []
+var _enemy_attack_boxes: Array[Rect2] = []
 @onready var _build_label := get_node_or_null("BuildDetails/BuildLabel") as Label
 
 
@@ -49,6 +55,9 @@ func set_enabled(value: bool) -> void:
 	else:
 		_hurt_box = Rect2()
 		_attack_box = Rect2()
+		_enemy_hurt_boxes.clear()
+		_enemy_contact_boxes.clear()
+		_enemy_attack_boxes.clear()
 	# 关闭时只重绘一次以擦掉旧轮廓，之后不再逐帧重绘。
 	queue_redraw()
 
@@ -65,6 +74,18 @@ func get_drawn_hurt_box() -> Rect2:
 ## 最近一次画图使用的攻击框（世界坐标）；非有效帧为空矩形。
 func get_drawn_attack_box() -> Rect2:
 	return _attack_box
+
+
+func get_drawn_enemy_hurt_boxes() -> Array[Rect2]:
+	return _enemy_hurt_boxes.duplicate()
+
+
+func get_drawn_enemy_contact_boxes() -> Array[Rect2]:
+	return _enemy_contact_boxes.duplicate()
+
+
+func get_drawn_enemy_attack_boxes() -> Array[Rect2]:
+	return _enemy_attack_boxes.duplicate()
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -85,10 +106,29 @@ func refresh() -> void:
 
 
 func _refresh_boxes() -> void:
-	if _player == null:
-		return
-	_hurt_box = _player.get_hurt_box()
-	_attack_box = _player.get_attack_box()
+	if _player != null:
+		_hurt_box = _player.get_hurt_box()
+		_attack_box = _player.get_attack_box()
+	_enemy_hurt_boxes.clear()
+	_enemy_contact_boxes.clear()
+	_enemy_attack_boxes.clear()
+	var parent_room := get_parent()
+	if parent_room != null and parent_room.has_method("get_enemies"):
+		for enemy: Variant in parent_room.call("get_enemies"):
+			if not (enemy is Enemy) or not is_instance_valid(enemy):
+				continue
+			var e := enemy as Enemy
+			if not e.is_targetable():
+				continue
+			var cb := e.get_contact_box()
+			if cb.has_area():
+				_enemy_contact_boxes.append(cb)
+			for hb: Rect2 in e.get_hurt_boxes():
+				if hb.has_area():
+					_enemy_hurt_boxes.append(hb)
+			var ab := e.get_attack_box()
+			if ab.has_area():
+				_enemy_attack_boxes.append(ab)
 
 
 func _read_build_label() -> String:
@@ -113,6 +153,12 @@ func _read_build_label() -> String:
 func _draw() -> void:
 	if not _enabled:
 		return
+	for cb: Rect2 in _enemy_contact_boxes:
+		_draw_outline(cb, ENEMY_CONTACT_COLOR)
+	for hb: Rect2 in _enemy_hurt_boxes:
+		_draw_outline(hb, ENEMY_HURTBOX_COLOR)
+	for ab: Rect2 in _enemy_attack_boxes:
+		_draw_outline(ab, ENEMY_ATTACK_COLOR)
 	_draw_outline(_hurt_box, HURTBOX_COLOR)
 	_draw_outline(_attack_box, ATTACKBOX_COLOR)
 

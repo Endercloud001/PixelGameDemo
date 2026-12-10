@@ -370,3 +370,24 @@ func test_attack_box_activates_only_during_charge_and_hits_player() -> void:
 	# 进入冲锋有效帧后 attack_box 激活并命中玩家。
 	await _advance(6)
 	assert_int(_player.get_health()).is_less(hp_before)
+
+
+func test_enemy_profile_modular_rig_attaches_and_resets_cleanly() -> void:
+	assert_str(EnemyProfile.validate({"modular_rig_meta": ""})).is_not_empty()
+	assert_str(EnemyProfile.validate({"modular_rig_meta": 123})).is_not_empty()
+	var valid_meta := "res://assets/sprites/enemies/chimera_boss_parts_meta.json"
+	assert_str(EnemyProfile.validate({"modular_rig_meta": valid_meta})).is_empty()
+
+	var runner := scene_runner(ROOM_SCENE)
+	var room := runner.scene() as BattleRoom
+	var enemy := room.get_enemy()
+	assert_bool(enemy.apply_profile({
+		"id": "chimera_modular_test",
+		"modular_rig_meta": valid_meta,
+	})).is_true()
+	assert_bool(enemy.has_modular_rig()).is_true()
+	assert_bool((enemy.get_node("Visual/Body") as CanvasItem).visible).is_false()
+
+	enemy.set_kind(Enemy.KIND_CHASER)
+	assert_bool(enemy.has_modular_rig()).is_false()
+	assert_bool((enemy.get_node("Visual/Body") as CanvasItem).visible).is_true()

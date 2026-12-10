@@ -226,6 +226,8 @@ var _windup_total_ticks: int = 0
 var _telegraph_active: bool = false
 var _telegraph_progress: float = 0.0
 var _telegraph_direction: int = -1
+var _modular_rig: ModularRigController
+var _modular_rig_meta_path := ""
 const STATUS_CONFIG := "res://data/enemies/status_resistance.json"
 static var _duration_scales := _load_duration_scales()
 var _statuses: Dictionary = {}
@@ -254,6 +256,7 @@ func _ready() -> void:
 func reset_for_spawn() -> void:
 	_kind = KIND_CHASER
 	_profile = {}
+	_clear_modular_rig()
 	_reset_telegraph()
 	_statuses.clear()
 	_status_tick = 0
@@ -278,6 +281,10 @@ func reset_for_spawn() -> void:
 	_death_elapsed_ticks = 0
 	_refresh_visual()
 	_apply_facing()
+	if _modular_rig != null:
+		_modular_rig.set_phase2(_phase_two)
+		_sync_modular_rig_pose()
+		_modular_rig.update_breathing(delta)
 	_update_visual_anchor()
 	_apply_visual_state()
 
@@ -291,6 +298,7 @@ func set_kind(kind: String) -> void:
 		kind = KIND_CHASER
 	_kind = kind
 	_profile = {}
+	_clear_modular_rig()
 	_reset_telegraph()
 	status_duration_scale = _duration_scales.get(_kind, 1.0)
 	_behavior_state = BEHAVIOR_CHASE
@@ -1159,9 +1167,67 @@ func _refresh_visual() -> void:
 
 
 ## 实例外观覆盖：外形尺寸、配色、边框与拼合部件；外形变化同时驱动面部比例。
+func has_modular_rig() -> bool:
+	return _modular_rig != null and is_instance_valid(_modular_rig)
+
+
+func get_modular_rig() -> ModularRigController:
+	return _modular_rig
+
+
+func _clear_modular_rig() -> void:
+	_modular_rig_meta_path = ""
+	if _modular_rig != null and is_instance_valid(_modular_rig):
+		_modular_rig.queue_free()
+	_modular_rig = null
+	if _visual != null:
+		for name: String in ["Body", "EyeLeft", "EyeRight"]:
+			var node := _visual.get_node_or_null(name) as CanvasItem
+			if node != null:
+				node.visible = true
+
+
+func _sync_modular_rig_pose() -> void:
+	if _modular_rig == null:
+		return
+	var target_pose := "idle"
+	if _dying or _hitstun_ticks > 0 or _behavior_state == BEHAVIOR_STUN:
+		target_pose = "hurt"
+	elif _behavior_state == BEHAVIOR_WINDUP:
+		target_pose = "roar"
+	elif _behavior_state == BEHAVIOR_CHARGE:
+		target_pose = "attack_claw"
+	if _modular_rig.get_pose() != target_pose:
+		_modular_rig.set_pose(target_pose)
+
+
 func _apply_profile_visual() -> void:
 	if _visual == null or _profile.is_empty():
 		return
+	if _profile.has("modular_rig_meta"):
+		var rig_path := str(_profile["modular_rig_meta"])
+		if _modular_rig == null or _modular_rig_meta_path != rig_path:
+			_clear_modular_rig()
+			_modular_rig = ModularRigController.new()
+			_modular_rig.name = "ModularRig"
+			# 部件图集默认朝左；置于 _visual(scale.x = _facing) 内时以 scale.x = -1 抵消翻转方向。
+			_modular_rig.scale.x = -1.0
+			_modular_rig.position = Vector2(0.0, BODY_SIZE.y * 0.5)
+			_visual.add_child(_modular_rig)
+			var err := _modular_rig.load_from_meta(rig_path)
+			if err.is_empty():
+				_modular_rig_meta_path = rig_path
+			else:
+				push_warning("敌人部件图集加载失败：%s" % err)
+				_clear_modular_rig()
+		if _modular_rig != null:
+			for name: String in ["Body", "Outline", "Patch", "EyeLeft", "EyeRight"]:
+				var node := _visual.get_node_or_null(name) as CanvasItem
+				if node != null:
+					node.visible = false
+			return
+	else:
+		_clear_modular_rig()
 	var body := _visual.get_node_or_null("Body") as ColorRect
 	if body == null:
 		return
@@ -1350,6 +1416,11 @@ func _apply_visual_state() -> void:
 	_visual_material.set_shader_parameter(SHADER_GRAYSCALE, grayscale)
 	_visual_material.set_shader_parameter(SHADER_ALPHA, alpha)
 	_visual_material.set_shader_parameter(SHADER_TELEGRAPH, telegraph)
+	if _modular_rig != null:
+		_modular_rig.set_flash(flash)
+		_modular_rig.set_grayscale(grayscale)
+		_modular_rig.set_alpha(alpha)
+		_modular_rig.set_telegraph(telegraph)
 
 
 func _shader_parameter(parameter: StringName, fallback: float) -> float:

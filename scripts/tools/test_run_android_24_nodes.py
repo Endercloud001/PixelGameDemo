@@ -565,17 +565,16 @@ class BattleLogParsingTests(unittest.TestCase):
 
 
 class ChargeDodgeTests(unittest.TestCase):
-    """冲锋精英跳躲纯函数：与真实玩家跳躲冲锋同一判定窗口。"""
+    """验证烟测脚本跳躲冲锋精英的提前量。"""
 
     def test_close_charging_enemy_triggers_jump(self):
-        # 敌人在左侧 40 px 向右冲（200 px/s），0.2 s 后撞上。
-        self.assertTrue(subject.should_jump_for_charge(300.0, [[260.0, 200.0, True]]))
-        # 镜像方向：敌人在右侧 40 px 向左冲。
-        self.assertTrue(subject.should_jump_for_charge(300.0, [[340.0, -200.0, True]]))
+        # 恰好相距 96 px，预计撞击仍需 0.60 s，仅距离满足窗口，两侧结果一致。
+        self.assertTrue(subject.should_jump_for_charge(300.0, [[204.0, 160.0, True]]))
+        self.assertTrue(subject.should_jump_for_charge(300.0, [[396.0, -160.0, True]]))
 
     def test_expected_impact_within_reaction_time_triggers_jump(self):
-        # 90 px / 250 px/s = 0.36 s，虽超出 72 px 贴身带仍在 0.38 s 反应窗口内。
-        self.assertTrue(subject.should_jump_for_charge(300.0, [[210.0, 250.0, True]]))
+        # 102 px / 200 px/s = 0.51 s，仅预计撞击时间满足窗口。
+        self.assertTrue(subject.should_jump_for_charge(300.0, [[198.0, 200.0, True]]))
 
     def test_any_threatening_foe_triggers_jump(self):
         foes = [
@@ -597,8 +596,10 @@ class ChargeDodgeTests(unittest.TestCase):
         self.assertFalse(subject.should_jump_for_charge(300.0, None))
 
     def test_distant_charge_does_not_jump(self):
-        # 220 px / 200 px/s = 1.1 s，距离与预计撞击时间都超出跳躲窗口。
-        self.assertFalse(subject.should_jump_for_charge(300.0, [[80.0, 200.0, True]]))
+        # 105 px / 200 px/s = 0.525 s，超过 96 px 和 0.52 s。
+        self.assertFalse(subject.should_jump_for_charge(300.0, [[195.0, 200.0, True]]))
+        # 104 px / 200 px/s = 0.52 s，时间窗口上界不包含等号。
+        self.assertFalse(subject.should_jump_for_charge(300.0, [[196.0, 200.0, True]]))
 
 
 class FpsBucketBoundaryTests(unittest.TestCase):

@@ -30,7 +30,7 @@ const RUNTIME_MANIFEST_PATH := "res://data/runtime_manifest.json"
 const EXCLUDED_RUNTIME_PATHS := [
 	"res://project.godot",
 	"res://tests",
-	"res://tests/test_smoke.gd",
+	"res://tests/test_project_config.gd",
 	"res://reports",
 	"res://reports/demo_shots",
 	"res://addons",

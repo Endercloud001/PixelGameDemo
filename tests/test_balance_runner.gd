@@ -313,6 +313,12 @@ func test_arbitrage_finding_and_denominator_mismatch() -> void:
 	assert_dict(found["arbitrage"]["findings"][0]).contains_keys(
 		["pair", "strategy", "ratio_vs_upper", "valid_sets", "denominators"]
 	)
+	arbitrage["pairs"][0]["conditional"]["computed"] = false
+	arbitrage["pairs"][0]["conditional"]["ratio_vs_upper"] = null
+	arbitrage["pairs"][0]["invariant_failures"] = 1
+	var no_estimate := _evaluate(_valid_paired(), arbitrage)
+	assert_int(no_estimate["arbitrage"]["no_estimate_pairs"]).is_equal(1)
+	assert_int(no_estimate["currency_anomalies"]["arbitrage"]).is_equal(1)
 
 	var mismatch := _valid_arbitrage()
 	mismatch["pairs"][0]["denominators"]["sum"] = QUEUE - 1
@@ -329,6 +335,9 @@ func test_model_dependencies_include_production_inputs() -> void:
 	var dependencies := BalanceRunner._model_dependencies()
 	for path in [
 		"res://scripts/actors/player.gd",
+		"res://scripts/actors/enemy_profile.gd",
+		"res://scripts/actors/enemy_wave_catalog.gd",
+		"res://scripts/rooms/robot_boss_encounter.gd",
 		"res://scripts/combat/hit_stop_table.gd",
 		"res://scripts/run/shop_inventory.gd",
 		"res://scripts/data/economy_rules.gd",
@@ -630,3 +639,112 @@ func test_time_distortion_uses_real_short_tap_proxy() -> void:
 	)
 	assert_array(notes).has_size(1)
 	assert_str(str(notes[0]["note"])).contains("短按")
+
+
+func test_stage5_normal_and_elite_waves_keep_production_roles_and_profiles() -> void:
+	for entry: Array in [[1, "fantasy_beast"], [1, "robot"], [2, ""]]:
+		var floor_idx: int = entry[0]
+		var variant: String = entry[1]
+		for node_type: String in [RouteGenerator.TYPE_COMBAT, RouteGenerator.TYPE_ELITE]:
+			var plan := EnemyWaveCatalog.wave_for(31, floor_idx, 2, node_type, variant)
+			var waves := BalanceRunner._encounter_waves(31, floor_idx, 2, node_type, variant)
+			assert_array(waves).has_size(1)
+			assert_array(waves[0].kinds).is_equal(plan.kinds)
+			assert_array(waves[0].profiles).is_equal(plan.profiles)
+
+
+func test_stage5_boss_profiles_and_robot_batches() -> void:
+	for entry: Array in [[1, "fantasy_beast"], [2, ""]]:
+		var wave := BalanceRunner._encounter_waves(31, entry[0], 7, RouteGenerator.TYPE_BOSS, entry[1])
+		var family := EnemyWaveCatalog.family_for(entry[0], entry[1])
+		assert_array(wave[0].kinds).is_equal([Enemy.KIND_CHIMERA_BOSS])
+		assert_dict(wave[0].profiles[0]).is_equal(EnemyWaveCatalog.profile(family, EnemyWaveCatalog.ROLE_BOSS))
+	var robot_waves := BalanceRunner._encounter_waves(31, 1, 7, RouteGenerator.TYPE_BOSS, "robot")
+	assert_array(robot_waves).has_size(3)
+	var batch_hp := []
+	for wave: Dictionary in robot_waves:
+		var total := 0
+		for profile: Dictionary in wave.profiles:
+			total += int(profile.max_health)
+		batch_hp.append(total)
+	assert_array(batch_hp).is_equal([30, 30, 50])
+	assert_array(robot_waves[2].kinds).is_equal([Enemy.KIND_ELITE, Enemy.KIND_PLANT])
+	var data := BalanceRunner.load_sim_data()
+	var robot_seed := 0
+	while RouteGenerator.node_at(RouteGenerator.generate(robot_seed), 1, 7).variant != "robot":
+		robot_seed += 1
+	var state := RunState.new(robot_seed)
+	var result := BalanceRunner._simulate_battle(state, data, "tag_optimal", 1, 7, RouteGenerator.TYPE_BOSS)
+	assert_bool(result.won).is_true()
+	assert_int(result.actual_damage).is_equal(110)
+
+
+func test_stage5_area_mechanics_hit_secondary_targets(
+	weapon: String, id: String,
+	test_parameters := [
+		["longsword", "longsword_cleave_arc"], ["dual_blades", "dual_blades_whirl_blades"],
+		["bow", "bow_blast_shot"], ["staff", "staff_frost_nova"],
+	]
+) -> void:
+	var data := BalanceRunner.load_sim_data()
+	var state := RunState.new(12, [], weapon)
+	var kinds := [Enemy.KIND_CHASER, Enemy.KIND_CHASER]
+	var ordinary := _mechanic_encounter(state, data, kinds, 36)
+	state.positive_marks.append(data.contracts_by_id[id].mark)
+	var purified := _mechanic_encounter(state, data, kinds, 36)
+	assert_float(purified.seconds).is_less(ordinary.seconds)
+	assert_int(purified.actual_damage).is_equal(72)
+
+
+func test_stage5_execution_and_hunter_mark_improve_purified_single_target_output(
+	weapon: String, id: String,
+	test_parameters := [["longsword", "longsword_execution"], ["bow", "bow_hunter_mark"]]
+) -> void:
+	var data := BalanceRunner.load_sim_data()
+	var state := RunState.new(12, [], weapon)
+	var kinds := [Enemy.KIND_CHIMERA_BOSS]
+	var ordinary := _mechanic_encounter(state, data, kinds, 96)
+	state.positive_marks.append(data.contracts_by_id[id].mark)
+	var purified := _mechanic_encounter(state, data, kinds, 96)
+	assert_float(purified.seconds).is_less(ordinary.seconds)
+
+
+func test_overdrive_self_damage_precedes_hit_and_purification_restores_leech() -> void:
+	var data := BalanceRunner.load_sim_data()
+	var state := RunState.new(12, [], "dual_blades")
+	var contract: Dictionary = data.contracts_by_id["dual_blades_overdrive"]
+	state.positive_marks.append(contract.mark)
+	state.negative_marks.append(contract.negative_mark)
+	state.health = 1
+	state.last_stand_charges = 0
+	var lost := _mechanic_encounter(state, data, [Enemy.KIND_CHASER], 10)
+	assert_bool(lost.won).is_false()
+	assert_int(lost.actual_damage).is_equal(0)
+	state.negative_marks.clear()
+	var purified := _mechanic_encounter(state, data, [Enemy.KIND_CHASER], 10)
+	assert_bool(purified.won).is_true()
+	assert_int(purified.healing_done).is_greater(0)
+
+
+func test_siphon_uses_actual_loss_and_splash_obeys_per_target_cap() -> void:
+	var data := BalanceRunner.load_sim_data()
+	var state := RunState.new(12, [], "staff")
+	var contract: Dictionary = data.contracts_by_id["staff_siphon_orb"]
+	state.positive_marks.append(contract.mark)
+	state.health = 1
+	var res := _mechanic_encounter(state, data, [Enemy.KIND_CHASER], 1)
+	assert_int(res.healing_done).is_equal(roundi(contract.params.heal_ratio))
+	assert_int(res.end_barrier).is_equal(roundi(contract.params.barrier_ratio))
+	var hits: Array[int] = [30]
+	BalanceRunner._append_secondary_hits(hits, 3, {
+		"splash_scale": 10.0, "splash_radius_pixels": 56, "splash_max_targets": 1,
+	}, 10, RunBuild.mechanic_damage_limit(10, RunBuild.MAX_MECHANIC_MULTIPLIER))
+	assert_array(hits).is_equal([30, 30])
+
+
+func _mechanic_encounter(
+	state: RunState, data: BalanceRunner.SimData, kinds: Array, enemy_hp: int
+) -> Dictionary:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 12
+	return BalanceRunner._run_encounter(state, data, "tag_optimal", kinds, enemy_hp, 0, rng)

@@ -92,7 +92,7 @@ func test_scale2x_camera_clamps_within_320_to_960_at_zoom_1() -> void:
 
 
 func test_scale2x_theme_decor_scales_cleanly_and_enemy_bounds_expanded() -> void:
-	_room.set_room_theme(RoomTheme.FANTASY_BEAST)
+	_room.configure_scene_theme(RoomTheme.FANTASY_BEAST)
 	assert_int(_room.get_theme_decor_count()).is_greater(0)
 	var first_decor := _room.get_node("ThemeDecor").get_child(0) as ColorRect
 	var base_theme: Dictionary = RoomTheme.snapshot(RoomTheme.FANTASY_BEAST)

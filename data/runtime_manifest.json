@@ -75,6 +75,7 @@
 		"res://data/economy/economy_rules.json",
 		"res://data/economy/events.json",
 		"res://data/economy/shop_items.json",
-		"res://data/economy/shop_rules.json"
+		"res://data/economy/shop_rules.json",
+		"res://data/art_spec.json"
 	]
 }

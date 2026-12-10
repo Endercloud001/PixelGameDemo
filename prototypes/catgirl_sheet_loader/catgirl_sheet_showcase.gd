@@ -3,8 +3,8 @@ extends Node2D
 ## 按键：1-8 切换动作 | W 切换四把武器 | V 开关武器层验证零长剑残留 | Space 暂停 | 左/右 单帧步进
 
 const META_PATH := "res://assets/sprites/player/catgirl_96_meta.json"
-const ACTION_KEYS := ["idle", "run", "stop", "attack", "jump", "land", "hurt", "knockback"]
-const WEAPONS := ["longsword", "dual_blades", "bow", "staff"]
+const ACTION_KEYS: Array[String] = ["idle", "run", "stop", "attack", "jump", "land", "hurt", "knockback"]
+const WEAPONS: Array[String] = ["longsword", "dual_blades", "bow", "staff"]
 
 var _body_sprite: AnimatedSprite2D
 var _weapon_sprite: AnimatedSprite2D

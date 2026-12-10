@@ -1249,13 +1249,14 @@ func clear_modular_rig() -> void:
 func _sync_modular_rig_pose() -> void:
 	if _modular_rig == null:
 		return
+	# 受击由 Shader 闪白，部件继续显示当前行为的姿势。
 	var target_pose := "idle"
-	if _dying or _hitstun_ticks > 0 or _behavior_state == BEHAVIOR_STUN:
-		target_pose = "hurt"
-	elif _behavior_state == BEHAVIOR_WINDUP:
-		target_pose = "roar"
+	if _behavior_state == BEHAVIOR_WINDUP:
+		target_pose = "windup"
 	elif _behavior_state == BEHAVIOR_CHARGE:
-		target_pose = "attack_claw"
+		target_pose = "claw_slam"
+	elif _volley_windup_ticks > 0:
+		target_pose = "volley_roar"
 	if _modular_rig.get_pose() != target_pose:
 		_modular_rig.set_pose(target_pose)
 

@@ -258,6 +258,58 @@ func test_scale2x_ranged_move_animation_range_limits_and_enemy_size() -> void:
 	assert_float(proj.traveled_distance).is_greater_equal(120.0)
 
 
+func test_scale2x_normal_arrow_uses_charge_from_before_release(held_ticks: int, rearm: bool,
+		test_parameters := [[15, false], [34, true]]) -> void:
+	_room.set_node_mode(true)
+	_room.configure_wave([])
+	await _advance(2)
+	assert_bool(_player.is_grounded()).is_true()
+	assert_bool(_player.set_weapon_id("bow")).is_true()
+	var combat := _room.get_node("RoomCombat") as RoomCombat
+	var kinds: Array[String] = []
+	combat.player_volley_fired.connect(
+		func(_id: int, kind: String, _count: int) -> void: kinds.append(kind)
+	)
+	var frames: Array[ActionState] = []
+	for tick in held_ticks:
+		var held := ActionState.new()
+		held.attack_pressed = tick == 0
+		held.attack_held = true
+		frames.append(held)
+	var release := ActionState.new()
+	release.attack_released = true
+	release.attack_pressed = rearm
+	release.attack_held = rearm
+	frames.append(release)
+	var next := ActionState.new()
+	next.attack_held = rearm
+	frames.append(next)
+	_drive(frames)
+	await _advance(held_ticks)
+	var progress := float(held_ticks) / WeaponActions.BOW_CHARGE_TICKS
+	assert_float(combat.get_bow_preview().charge).is_equal_approx(progress, 0.0001)
+	await _advance(1)
+	assert_array(kinds).is_equal(["charge"])
+	assert_float(combat.get_bow_preview().charge).is_zero()
+	var expected_phase := WeaponActions.BowPhase.CHARGING if rearm else WeaponActions.BowPhase.IDLE
+	assert_int(_player.weapon_actions.bow_phase).is_equal(expected_phase)
+	var shots := combat.get_player_projectiles()
+	assert_array(shots).has_size(1)
+	if shots.is_empty():
+		return
+	var shot := shots[0] as PlayerProjectile
+	assert_float(shot.max_distance).is_equal_approx(lerpf(480.0, 720.0, progress), 0.001)
+	assert_that(shot.color).is_equal(RoomCombat.BOW_ARROW_TAP.lerp(RoomCombat.BOW_ARROW_CHARGE, progress))
+	var gravity := lerpf(48.0, 8.0, progress)
+	assert_float(shot.gravity).is_equal_approx(gravity, 0.001)
+	assert_float(shot.charge_ratio).is_equal_approx(0.4 + progress * 0.5, 0.001)
+	await _advance(1)
+	assert_float(shot.velocity.y).is_equal_approx(gravity / Engine.physics_ticks_per_second, 0.001)
+	var next_progress := 1.0 / WeaponActions.BOW_CHARGE_TICKS if rearm else 0.0
+	assert_float(combat.get_bow_preview().charge).is_equal_approx(next_progress, 0.0001)
+	assert_array(kinds).is_equal(["charge"])
+
+
 func test_scale2x_bow_and_staff_hold_stay_in_attack_pose() -> void:
 	await _advance(2)
 	assert_bool(_player.is_grounded()).is_true()

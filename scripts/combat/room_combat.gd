@@ -307,7 +307,7 @@ func _fire_ranged(attack: WeaponActionsScript.RangedAttack, target: Enemy, origi
 			direction = offset.normalized()
 	var base_damage := _player.get_attack_damage()
 	var scale := _room_world_scale()
-	var charge_p := _player.weapon_actions.bow_progress() if _player != null and _player.weapon_actions != null else 0.0
+	var charge_progress := attack.charge_progress
 	var arrow_color := BOW_ARROW_TAP
 	var arrow_gravity := 32.0 * scale
 	var arrow_charge_ratio := 0.3
@@ -321,13 +321,13 @@ func _fire_ranged(attack: WeaponActionsScript.RangedAttack, target: Enemy, origi
 			arrow_gravity = 18.0 * scale
 			arrow_charge_ratio = 0.85
 		"charge":
-			arrow_color = BOW_ARROW_TAP.lerp(BOW_ARROW_CHARGE, charge_p)
-			arrow_gravity = lerpf(24.0, 4.0, charge_p) * scale
-			arrow_charge_ratio = clampf(0.4 + charge_p * 0.5, 0.4, 0.9)
+			arrow_color = BOW_ARROW_TAP.lerp(BOW_ARROW_CHARGE, charge_progress)
+			arrow_gravity = lerpf(24.0, 4.0, charge_progress) * scale
+			arrow_charge_ratio = clampf(0.4 + charge_progress * 0.5, 0.4, 0.9)
 	var main := {"origin": origin, "velocity": direction * attack.speed,
 		"damage": base_damage * attack.damage_scale, "base_damage": base_damage,
 		"penetration": attack.penetration, "visual_style": "arrow", "color": arrow_color,
-		"max_distance": _bow_max_range(attack.kind, charge_p),
+		"max_distance": _bow_max_range(attack.kind, charge_progress),
 		"gravity": arrow_gravity, "charge_ratio": arrow_charge_ratio}
 	var actions := _player.weapon_actions
 	var perfect := attack.kind == "perfect"

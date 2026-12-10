@@ -27,6 +27,7 @@ class RangedAttack:
 	var speed: float
 	var damage_scale: float
 	var penetration: int
+	var charge_progress := 0.0
 
 	func _init(attack_kind: String, shot_speed: float, scale: float, extra_targets := 0) -> void:
 		kind = attack_kind
@@ -418,10 +419,12 @@ func _release_bow(overloaded: bool) -> RangedAttack:
 	var progress := bow_progress()
 	if progress < 0.12:
 		return _light_arrow()
-	return RangedAttack.new(
+	var shot := RangedAttack.new(
 		"charge", lerpf(310.0, 470.0, progress),
 		lerpf(BOW_CHARGE_DAMAGE_SCALE_MIN, BOW_CHARGE_DAMAGE_SCALE_MAX, progress)
 	)
+	shot.charge_progress = progress
+	return shot
 
 
 func _light_arrow() -> RangedAttack:

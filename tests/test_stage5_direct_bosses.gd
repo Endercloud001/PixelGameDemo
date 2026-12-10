@@ -194,11 +194,29 @@ func _assert_run_boss_geometry(room: BattleRoom, floor_index: int) -> void:
 	assert_vector(boss.get_contact_base_box().size).is_equal(Vector2(106, 128))
 	assert_vector(boss.get_hurt_base_boxes()[0].size).is_equal(Vector2(128, 146))
 	assert_bool(boss.get_attack_box().has_area()).is_false()
-	# 首层先处理开场齐射，再继续尚未走完的冲锋冷却和前摇。
-	var charged := await _wait_until(boss.is_charging, 180)
+	_assert_rig_pose(boss, "idle")
+	var opening_tick := Engine.get_physics_frames()
+	if floor_index == 0:
+		# 首层先处理开场齐射，再继续尚未走完的冲锋冷却和前摇。
+		var volleys := _observe_volleys(boss)
+		assert_bool(await _wait_until(boss.is_telegraphing, 30)).is_true()
+		assert_str(boss.get_behavior_state()).is_equal(Enemy.BEHAVIOR_CHASE)
+		_assert_rig_pose(boss, "volley_roar")
+		assert_bool(boss.get_attack_box().has_area()).is_false()
+		assert_dict(volleys).is_empty()
+		assert_bool(await _wait_until(func() -> bool: return not volleys.is_empty(), 30)).is_true()
+	var windup := await _wait_until(func() -> bool:
+		return boss.get_behavior_state() == Enemy.BEHAVIOR_WINDUP,
+		180 - (Engine.get_physics_frames() - opening_tick)
+	)
+	assert_bool(windup).is_true()
+	_assert_rig_pose(boss, "windup")
+	assert_bool(boss.get_attack_box().has_area()).is_false()
+	var charged := await _wait_until(boss.is_charging, 180 - (Engine.get_physics_frames() - opening_tick))
 	assert_bool(charged).override_failure_message("floor %d boss never charged" % floor_index).is_true()
 	if not charged:
 		return
+	_assert_rig_pose(boss, "claw_slam")
 	assert_vector(boss.get_attack_box().size).is_equal(Vector2(96, 114))
 	assert_bool(HitboxResolver.overlaps(boss.get_contact_box(), boss.get_attack_box())).is_false()
 
@@ -230,7 +248,16 @@ func _assert_run_boss_geometry(room: BattleRoom, floor_index: int) -> void:
 	assert_bool(await _wait_until(func() -> bool: return boss.get_health() < health, 6)) \
 		.override_failure_message("floor %d boss did not take damage in the overlap" % floor_index) \
 		.is_true()
-	for tick in 4:
+	# 等受击后的行为与 Shader 都推进过一个有效 tick，避免只看到顿帧前的部件。
+	for tick in room.get_hit_stop_remaining_ticks() + 1:
+		await get_tree().physics_frame
+	assert_bool(boss.is_flashing()).is_true()
+	var pose_on_hit := "claw_slam" if boss.is_charging() else "idle"
+	var material := _assert_rig_pose(boss, pose_on_hit)
+	assert_object(material).is_not_null()
+	if material != null:
+		assert_float(material.get_shader_parameter("flash")).is_equal(1.0)
+	for tick in 3:
 		await get_tree().physics_frame
 	assert_int(combat.get_hit_count()).is_equal(hit_count + 1)
 	boss.apply_damage(boss.get_health() - boss.get_max_health() / 2, Vector2.ZERO, false)
@@ -245,6 +272,23 @@ func _assert_run_boss_geometry(room: BattleRoom, floor_index: int) -> void:
 	assert_that(replacement).is_same(boss)
 	assert_int(replacement.get_modular_rig().get_instance_id()).is_not_equal(rig_id)
 	assert_bool(replacement.get_modular_rig().is_phase2()).is_false()
+	assert_bool(replacement.get_attack_box().has_area()).is_false()
+	var reset_material := _assert_rig_pose(replacement, "idle")
+	if reset_material != null:
+		assert_float(reset_material.get_shader_parameter("flash")).is_zero()
+
+
+func _assert_rig_pose(boss: Enemy, expected: String) -> ShaderMaterial:
+	var rig := boss.get_modular_rig()
+	assert_str(rig.get_pose()).is_equal(expected)
+	var parts := rig.get_node("PartsRoot")
+	assert_int(parts.get_child_count()).is_greater(0)
+	if parts.get_child_count() == 0:
+		return null
+	var part := parts.get_child(0) as Sprite2D
+	assert_bool(part.is_visible_in_tree()).is_true()
+	assert_object(part.texture).is_not_null()
+	return part.material as ShaderMaterial
 
 
 func _new_room() -> BattleRoom:

@@ -101,9 +101,12 @@ func _capture() -> void:
 		return
 	for sample in [
 		["01-idle.png", MotionBank.Motion.IDLE, 0],
-		["02-run.png", MotionBank.Motion.RUN, 17],
+		["02-run.png", MotionBank.Motion.RUN, 14],
 		["03-stop.png", MotionBank.Motion.STOP, 0],
-		["04-attack.png", MotionBank.Motion.ATTACK, 13],
+		["04-attack.png", MotionBank.Motion.ATTACK, 14],
+		["05-run-other-step.png", MotionBank.Motion.RUN, 0],
+		["06-attack-windup.png", MotionBank.Motion.ATTACK, 0],
+		["07-attack-follow-through.png", MotionBank.Motion.ATTACK, 20],
 	]:
 		select_action(sample[1])
 		_tick = sample[2]

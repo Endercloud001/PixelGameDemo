@@ -43,7 +43,7 @@ func _verify() -> void:
 	scene.free()
 	for failure in failures:
 		push_error(failure)
-	print("NEKO verify %s | 96×96 | 1×, 2×, 3× nearest | exact idle | 16 poses | 4 actions | head preserved" % [
+	print("NEKO verify %s | 96×96 | exact idle | 16 poses | 4 actions | head preserved | run and attack articulation" % [
 		"PASS" if failures.is_empty() else "FAIL",
 	])
 	quit(0 if failures.is_empty() else 1)
@@ -80,8 +80,17 @@ func check_motion(scene: Node, approved: Image, failures: Array[String]) -> void
 		if not scene._buttons[action].button_pressed:
 			failures.append("Keyboard did not select action %d." % action)
 		var used: Dictionary = {}
+		var torso_poses: Dictionary = {}
+		var rear_arm_poses: Dictionary = {}
 		for tick in MotionBank.duration(action):
 			var index := MotionBank.frame_at(action, tick)
+			if not used.has(index):
+				var image := bank.frames[index].get_image()
+				var offset := bank.frame_offsets[index]
+				var torso := Rect2i(Vector2i(40, 51) + offset, Vector2i(10, 15))
+				var rear_arm := Rect2i(Vector2i(26, 52) + offset, Vector2i(14, 12))
+				torso_poses[image.get_region(torso).get_data()] = true
+				rear_arm_poses[image.get_region(rear_arm).get_data()] = true
 			used[index] = true
 			for view: Sprite2D in scene._views:
 				if view.texture != bank.frames[index]:
@@ -90,6 +99,10 @@ func check_motion(scene: Node, approved: Image, failures: Array[String]) -> void
 			scene._physics_process(1.0 / 60.0)
 		if used.size() < 3:
 			failures.append("Action %d does not play multiple unique poses." % action)
+		if action in [MotionBank.Motion.RUN, MotionBank.Motion.ATTACK] and torso_poses.size() < 4:
+			failures.append("Action %d lacks torso articulation after subtracting head translation." % action)
+		if action in [MotionBank.Motion.RUN, MotionBank.Motion.ATTACK] and rear_arm_poses.size() < 4:
+			failures.append("Action %d lacks rear arm articulation after subtracting head translation." % action)
 		var expected_action: int = MotionBank.Motion.IDLE if action >= MotionBank.Motion.STOP else action
 		if scene._action != expected_action or scene._tick != 0:
 			failures.append("Action %d did not loop or return to idle." % action)

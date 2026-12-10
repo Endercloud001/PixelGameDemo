@@ -62,7 +62,7 @@ class TestBakeCatgirlSheet(unittest.TestCase):
         self.assertIsNone(f12_cell.crop((64, 18, 80, 44)).getbbox(), "Body F12 still has sword residue!")
 
     def test_head_integrity_preserved(self) -> None:
-        poses, head_offsets, _, _, _ = baker.build_all_poses(self.source)
+        poses, head_offsets, _, _, _, _ = baker.build_all_poses(self.source)
         spx = self.source.load()
         hx, hy, hw, hh = baker.HEAD_RECT
         ex, ey, ew, eh = baker.EYES_RECT
@@ -87,6 +87,29 @@ class TestBakeCatgirlSheet(unittest.TestCase):
             for fidx in range(27):
                 cell = self.weapon_sheet.crop((fidx * 96, row_idx * 96, (fidx + 1) * 96, (row_idx + 1) * 96))
                 self.assertIsNotNone(cell.getbbox(), f"Weapon {wname} frame F{fidx:02d} is empty")
+
+
+
+
+    def test_dual_blades_has_both_left_and_right_hand_daggers(self) -> None:
+        sheet = Image.open(REPO_ROOT / "assets/sprites/player/catgirl_weapons_96_sheet.png").convert("RGBA")
+        # Row 1 = dual_blades, col 0 = F00 (Idle)
+        cell = sheet.crop((0, 96, 96, 192))
+        px = cell.load()
+        left_pixels = sum(1 for y in range(96) for x in range(16, 37) if px[x, y][3] > 0)
+        right_pixels = sum(1 for y in range(96) for x in range(58, 78) if px[x, y][3] > 0)
+        self.assertGreater(left_pixels, 20, "dual_blades F00 缺少左手副刃像素")
+        self.assertGreater(right_pixels, 20, "dual_blades F00 缺少右手主刃像素")
+
+    def test_staff_attack_casts_forward_without_melee_downswing(self) -> None:
+        sheet = Image.open(REPO_ROOT / "assets/sprites/player/catgirl_weapons_96_sheet.png").convert("RGBA")
+        # Row 3 = staff, col 13 = F13 (Cast release)
+        cell = sheet.crop((13 * 96, 3 * 96, 14 * 96, 4 * 96))
+        px = cell.load()
+        cast_forward = sum(1 for y in range(34, 58) for x in range(74, 95) if px[x, y][3] > 0)
+        low_swing = sum(1 for y in range(70, 96) for x in range(96) if px[x, y][3] > 0)
+        self.assertGreater(cast_forward, 30, "staff F13 缺少前指法阵与魔弹像素")
+        self.assertEqual(low_swing, 0, "staff F13 不得出现低位近战抡杖像素")
 
 
 if __name__ == "__main__":

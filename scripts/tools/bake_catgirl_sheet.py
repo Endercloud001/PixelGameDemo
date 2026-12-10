@@ -450,19 +450,77 @@ def draw_arc_vfx(
                         blend_pixel(canvas, x, y, c_edge)
 
 
+def _draw_dagger(
+    img: Image.Image,
+    p0: Tuple[int, int],
+    p1: Tuple[int, int],
+    guard_a: Tuple[int, int],
+    guard_b: Tuple[int, int],
+    far_hand: bool = False,
+) -> None:
+    """Draw a crisp pixel-art short dagger with dark outline, amber-gold blade, and hilt."""
+    d = ImageDraw.Draw(img)
+    outline = (38, 24, 34, 255)
+    blade = (212, 148, 88, 255) if far_hand else (242, 182, 114, 255)
+    edge = (244, 214, 176, 255) if far_hand else (255, 244, 220, 255)
+    guard = (156, 78, 66, 255) if far_hand else (188, 96, 78, 255)
+    d.line([p0, p1], fill=outline, width=5)
+    d.line([p0, p1], fill=blade, width=3)
+    d.line([p0, p1], fill=edge, width=1)
+    d.line([guard_a, guard_b], fill=outline, width=4)
+    d.line([guard_a, guard_b], fill=guard, width=2)
+
+
+def _draw_staff_prop(img: Image.Image, base: Tuple[int, int], tip: Tuple[int, int], orb_r: int = 4) -> None:
+    """Draw a crisp arcane wooden staff with glowing violet crystal orb at `tip`."""
+    d = ImageDraw.Draw(img)
+    d.line([base, tip], fill=(42, 26, 24, 255), width=4)
+    d.line([base, tip], fill=(154, 108, 76, 255), width=2)
+    tx, ty = tip
+    d.ellipse((tx - orb_r, ty - orb_r, tx + orb_r, ty + orb_r), fill=(176, 108, 244, 255), outline=(44, 24, 58, 255))
+    d.rectangle((tx - 1, ty - 1, tx + 1, ty + 1), fill=(250, 240, 255, 255))
+
+
+def _draw_arcane_star(img: Image.Image, cx: int, cy: int, arm: int = 5) -> None:
+    c_core = (252, 244, 255, 250)
+    c_mid = (200, 134, 252, 225)
+    c_edge = (132, 74, 206, 180)
+    for dx in range(-arm, arm + 1):
+        col = c_core if abs(dx) <= 1 else (c_mid if abs(dx) <= arm - 2 else c_edge)
+        blend_pixel(img, cx + dx, cy, col)
+    for dy in range(-arm, arm + 1):
+        col = c_core if abs(dy) <= 1 else (c_mid if abs(dy) <= arm - 2 else c_edge)
+        blend_pixel(img, cx, cy + dy, col)
+    for sx, sy in ((-2, -2), (2, -2), (-2, 2), (2, 2)):
+        blend_pixel(img, cx + sx, cy + sy, c_mid)
+
+
+def _draw_casting_ring(img: Image.Image, cx: int, cy: int, rx: int, ry: int, bright: bool = True) -> None:
+    """Draw a vertical arcane casting circle in front of the staff tip."""
+    c_core = (252, 244, 255, 240) if bright else (232, 204, 255, 175)
+    c_mid = (196, 128, 250, 215) if bright else (164, 100, 228, 140)
+    for y in range(max(0, cy - ry - 1), min(CELL_H, cy + ry + 2)):
+        for x in range(max(0, cx - rx - 1), min(CELL_W, cx + rx + 2)):
+            nx = (x - cx) / float(max(1, rx))
+            ny = (y - cy) / float(max(1, ry))
+            dist = math.hypot(nx, ny)
+            if 0.72 <= dist <= 1.08:
+                blend_pixel(img, x, y, c_core if 0.84 <= dist <= 0.98 else c_mid)
+
+
 def build_base_weapon_props(longsword_img: Image.Image) -> dict:
-    """Build 96x96 base prop images anchored at the character's right fist (61, 59)."""
-    # 1. Longsword: exact pixels extracted from catgirl_anchor_96.png
+    """Build 96x96 base prop images anchored at the character's right fist (61, 59) and left fist (33, 60)."""
     props = {"longsword": longsword_img}
 
-    # 2. Dual blades: sleek amber-steel short dagger in right hand
-    db = Image.new("RGBA", (CELL_W, CELL_H), (0, 0, 0, 0))
-    d = ImageDraw.Draw(db)
-    d.line([(60, 61), (72, 49)], fill=(38, 24, 34, 255), width=5)
-    d.line([(61, 60), (72, 49)], fill=(238, 178, 112, 255), width=3)
-    d.line([(63, 58), (73, 48)], fill=(255, 242, 218, 255), width=1)
-    d.line([(58, 56), (65, 63)], fill=(184, 96, 78, 255), width=2)
-    props["dual_blades"] = db
+    # 2a. Dual blades — right (front) hand short dagger
+    db_r = Image.new("RGBA", (CELL_W, CELL_H), (0, 0, 0, 0))
+    _draw_dagger(db_r, (60, 61), (72, 49), (58, 56), (65, 63), far_hand=False)
+    props["dual_blades_right"] = db_r
+
+    # 2b. Dual blades — left (rear) hand reverse-grip short dagger
+    db_l = Image.new("RGBA", (CELL_W, CELL_H), (0, 0, 0, 0))
+    _draw_dagger(db_l, (34, 60), (22, 52), (31, 56), (36, 63), far_hand=True)
+    props["dual_blades_left"] = db_l
 
     # 3. Bow: compact recurve wooden bow held in right hand
     bw = Image.new("RGBA", (CELL_W, CELL_H), (0, 0, 0, 0))
@@ -472,13 +530,9 @@ def build_base_weapon_props(longsword_img: Image.Image) -> dict:
     d.line([(62, 44), (60, 57), (62, 70)], fill=(232, 224, 206, 220), width=1)
     props["bow"] = bw
 
-    # 4. Staff: wooden arcane stave with glowing violet crystal tip
+    # 4. Staff: upright wooden arcane stave with glowing violet crystal tip
     st = Image.new("RGBA", (CELL_W, CELL_H), (0, 0, 0, 0))
-    d = ImageDraw.Draw(st)
-    d.line([(53, 72), (71, 41)], fill=(42, 26, 24, 255), width=4)
-    d.line([(54, 71), (70, 42)], fill=(154, 108, 76, 255), width=2)
-    d.ellipse((67, 36, 76, 45), fill=(176, 108, 244, 255), outline=(44, 24, 58, 255))
-    d.rectangle((70, 39, 73, 42), fill=(248, 236, 255, 255))
+    _draw_staff_prop(st, (54, 72), (69, 41), orb_r=4)
     props["staff"] = st
 
     return props
@@ -487,63 +541,105 @@ def build_base_weapon_props(longsword_img: Image.Image) -> dict:
 def bake_weapon_sheet(
     parts: Sequence[Image.Image],
     sword_transforms: Sequence[Tuple[Tuple[int, int], float]],
+    rear_transforms: Sequence[Tuple[Tuple[int, int], float]],
 ) -> Image.Image:
-    """Bake 4x27 (2592x384) decoupled weapon sheet covering ALL 27 poses + attack VFX."""
+    """Bake 4x27 (2592x384) decoupled weapon sheet covering ALL 27 poses + weapon-specific attack choreography."""
     props = build_base_weapon_props(parts[LONGSWORD_PROP])
     sheet = Image.new("RGBA", (CELL_W * POSE_COUNT, CELL_H * len(WEAPON_SLOTS)), (0, 0, 0, 0))
 
     for row_idx, wname in enumerate(WEAPON_SLOTS):
-        prop_list = [props[wname]]
-        for pose_idx, (soff, sang) in enumerate(sword_transforms):
+        for pose_idx, ((soff, sang), (roff, rang)) in enumerate(zip(sword_transforms, rear_transforms)):
             cell = Image.new("RGBA", (CELL_W, CELL_H), (0, 0, 0, 0))
-            if wname == "bow" and pose_idx in (12, 13, 14):
-                # Dedicated drawn/release bow poses on attack frames
-                d = ImageDraw.Draw(cell)
-                pull = 6 if pose_idx == 12 else 0
-                d.arc((54, 38, 72, 68), start=-75, end=75, fill=(46, 28, 24, 255), width=4)
-                d.arc((55, 39, 71, 67), start=-75, end=75, fill=(186, 132, 78, 255), width=2)
-                d.line([(62, 40), (62 - pull, 53), (62, 66)], fill=(238, 232, 214, 220), width=1)
+
+            if wname == "longsword":
+                draw_rotated(cell, [props["longsword"]], 0, SWORD_SHOULDER, soff, sang)
                 if pose_idx == 12:
-                    d.line([(56, 53), (74, 53)], fill=(190, 246, 182, 245), width=2)
-                    d.point((75, 53), fill=(250, 255, 240, 255))
+                    draw_hit_spark(cell, 54, 34)
                 elif pose_idx == 13:
-                    d.line([(64, 52), (94, 52)], fill=(246, 255, 234, 250), width=2)
-                    d.line([(66, 54), (92, 54)], fill=(122, 226, 146, 210), width=1)
+                    draw_arc_vfx(cell, 62, 54, 31, 18, -68, 32,
+                                 (252, 250, 244, 245), (176, 224, 240, 215), (96, 154, 188, 170))
+                elif pose_idx == 14:
+                    draw_arc_vfx(cell, 60, 56, 30, 25, -8, 52,
+                                 (244, 248, 252, 200), (146, 204, 226, 165), (84, 134, 168, 120))
+
+            elif wname == "dual_blades":
+                if pose_idx == 12:
+                    # Dual-blade windup: front dagger raised high, rear dagger poised back-low
+                    _draw_dagger(cell, (33, 59), (21, 66), (30, 56), (35, 62), far_hand=True)
+                    _draw_dagger(cell, (51, 49), (59, 35), (48, 46), (55, 51), far_hand=False)
+                    draw_hit_spark(cell, 60, 34)
+                elif pose_idx == 13:
+                    # Hit 1 (第一段): right-hand downward slash + warm upper-to-lower arc; left hand surges into position
+                    _draw_dagger(cell, (44, 58), (33, 66), (41, 55), (47, 61), far_hand=True)
+                    _draw_dagger(cell, (60, 58), (76, 63), (58, 54), (62, 62), far_hand=False)
+                    draw_arc_vfx(cell, 62, 52, 28, 17, -64, 24,
+                                 (255, 244, 226, 248), (246, 158, 98, 225), (194, 78, 86, 180))
+                elif pose_idx == 14:
+                    # Hit 2 (第二段): left-hand upward reverse X-slash + bright lower-to-upper cross arc
+                    _draw_dagger(cell, (45, 65), (34, 71), (42, 62), (48, 68), far_hand=True)
+                    _draw_dagger(cell, (57, 54), (74, 42), (55, 50), (61, 57), far_hand=False)
+                    # Fading upper trail from Hit 1 + crisp bright upward cross-arc for Hit 2
+                    draw_arc_vfx(cell, 62, 52, 27, 23, -52, 16,
+                                 (242, 158, 98, 155), (194, 78, 86, 120), (156, 56, 70, 90))
+                    draw_arc_vfx(cell, 60, 58, 29, 18, -32, 54,
+                                 (255, 250, 236, 250), (250, 186, 114, 225), (212, 98, 82, 180))
+                elif pose_idx == 15:
+                    # Dual-blade cross recovery stance: both daggers clearly held
+                    _draw_dagger(cell, (36, 60), (24, 52), (33, 56), (38, 63), far_hand=True)
+                    _draw_dagger(cell, (60, 60), (74, 55), (58, 56), (62, 63), far_hand=False)
                 else:
-                    d.line([(74, 53), (95, 53)], fill=(122, 226, 146, 155), width=1)
-            else:
-                draw_rotated(cell, prop_list, 0, SWORD_SHOULDER, soff, sang)
-                # Add weapon-specific attack VFX on F12..F14
-                if wname == "longsword":
+                    # All locomotion/idle/jump/hurt frames: BOTH hands visibly hold twin daggers
+                    draw_rotated(cell, [props["dual_blades_left"]], 0, REAR_SHOULDER, roff, rang)
+                    draw_rotated(cell, [props["dual_blades_right"]], 0, SWORD_SHOULDER, soff, sang)
+
+            elif wname == "bow":
+                if pose_idx in (12, 13, 14):
+                    d = ImageDraw.Draw(cell)
+                    pull = 6 if pose_idx == 12 else 0
+                    d.arc((54, 38, 72, 68), start=-75, end=75, fill=(46, 28, 24, 255), width=4)
+                    d.arc((55, 39, 71, 67), start=-75, end=75, fill=(186, 132, 78, 255), width=2)
+                    d.line([(62, 40), (62 - pull, 53), (62, 66)], fill=(238, 232, 214, 220), width=1)
                     if pose_idx == 12:
-                        draw_hit_spark(cell, 54, 34)
+                        d.line([(56, 53), (74, 53)], fill=(190, 246, 182, 245), width=2)
+                        d.point((75, 53), fill=(250, 255, 240, 255))
                     elif pose_idx == 13:
-                        draw_arc_vfx(cell, 62, 54, 31, 18, -68, 32,
-                                     (252, 250, 244, 245), (176, 224, 240, 215), (96, 154, 188, 170))
-                    elif pose_idx == 14:
-                        draw_arc_vfx(cell, 60, 56, 30, 25, -8, 52,
-                                     (244, 248, 252, 200), (146, 204, 226, 165), (84, 134, 168, 120))
-                elif wname == "dual_blades":
-                    if pose_idx == 12:
-                        draw_arc_vfx(cell, 58, 52, 18, 13, -75, -15,
-                                     (255, 240, 214, 220), (242, 168, 108, 185), (196, 94, 88, 140))
-                    elif pose_idx == 13:
-                        draw_arc_vfx(cell, 62, 50, 26, 17, -60, 25,
-                                     (255, 244, 226, 245), (246, 152, 98, 220), (194, 78, 86, 175))
-                        draw_arc_vfx(cell, 59, 60, 22, 15, -25, 48,
-                                     (255, 244, 226, 235), (246, 152, 98, 205), (194, 78, 86, 160))
-                    elif pose_idx == 14:
-                        draw_arc_vfx(cell, 62, 54, 25, 21, -20, 46,
-                                     (252, 232, 210, 185), (224, 128, 92, 150), (168, 70, 82, 110))
-                elif wname == "staff":
-                    if pose_idx == 12:
-                        draw_hit_spark(cell, 63, 33)
-                    elif pose_idx == 13:
-                        draw_arc_vfx(cell, 74, 48, 18, 11, -75, 75,
-                                     (248, 236, 255, 240), (194, 126, 250, 210), (124, 66, 198, 165))
-                    elif pose_idx == 14:
-                        draw_arc_vfx(cell, 76, 50, 17, 13, -55, 55,
-                                     (236, 216, 255, 175), (168, 102, 232, 145), (108, 56, 176, 105))
+                        d.line([(64, 52), (94, 52)], fill=(246, 255, 234, 250), width=2)
+                        d.line([(66, 54), (92, 54)], fill=(122, 226, 146, 210), width=1)
+                    else:
+                        d.line([(74, 53), (95, 53)], fill=(122, 226, 146, 155), width=1)
+                else:
+                    draw_rotated(cell, [props["bow"]], 0, SWORD_SHOULDER, soff, sang)
+
+            elif wname == "staff":
+                if pose_idx == 12:
+                    # Channel (举杖聚能): upright staff + glowing arcane star at crystal tip
+                    _draw_staff_prop(cell, (51, 74), (62, 34), orb_r=4)
+                    _draw_arcane_star(cell, 62, 33, arm=6)
+                elif pose_idx == 13:
+                    # Cast release (前指施法发射): forward-angled staff + vertical arcane sigil ring + magic bolt
+                    _draw_staff_prop(cell, (47, 62), (71, 46), orb_r=4)
+                    _draw_casting_ring(cell, 76, 46, rx=4, ry=10, bright=True)
+                    d = ImageDraw.Draw(cell)
+                    d.ellipse((81, 42, 91, 50), fill=(196, 128, 250, 245), outline=(252, 244, 255, 255))
+                    d.rectangle((84, 44, 88, 48), fill=(252, 246, 255, 255))
+                    d.line([(77, 46), (82, 46)], fill=(242, 224, 255, 230), width=2)
+                elif pose_idx == 14:
+                    # Projection (魔弹飞出 + 法阵余韵): staff holds forward, bolt streaks right, sigil expands & fades
+                    _draw_staff_prop(cell, (48, 63), (71, 47), orb_r=4)
+                    _draw_casting_ring(cell, 75, 47, rx=5, ry=12, bright=False)
+                    d = ImageDraw.Draw(cell)
+                    d.line([(80, 47), (94, 47)], fill=(196, 128, 250, 220), width=3)
+                    d.line([(85, 47), (95, 47)], fill=(252, 244, 255, 250), width=1)
+                    d.point((82, 44), fill=(242, 224, 255, 220))
+                    d.point((86, 50), fill=(200, 134, 252, 210))
+                elif pose_idx == 15:
+                    # Recovery (收杖余辉): smoothly returns toward upright ready stance
+                    _draw_staff_prop(cell, (53, 71), (69, 43), orb_r=4)
+                    _draw_arcane_star(cell, 69, 43, arm=3)
+                else:
+                    # Non-attack frames: damped upright staff rotation so it never swings like a club
+                    draw_rotated(cell, [props["staff"]], 0, SWORD_SHOULDER, soff, sang * 0.45)
+
             sheet.paste(cell, (pose_idx * CELL_W, row_idx * CELL_H))
     return sheet
 
@@ -600,7 +696,7 @@ def extract_parts(source: Image.Image) -> List[Image.Image]:
 
 def build_all_poses(
     source: Image.Image,
-) -> Tuple[List[Image.Image], List[Tuple[int, int]], List[Tuple[int, int]], List[Tuple[Tuple[int, int], float]], List[Image.Image]]:
+) -> Tuple[List[Image.Image], List[Tuple[int, int]], List[Tuple[int, int]], List[Tuple[Tuple[int, int], float]], List[Tuple[Tuple[int, int], float]], List[Image.Image]]:
     parts = extract_parts(source)
     boot_img = Image.new("RGBA", (CELL_W, CELL_H), (0, 0, 0, 0))
     blend_rect(boot_img, parts[NEAR_LEG], (50, 79, 10, 6), (50, 79))
@@ -609,6 +705,7 @@ def build_all_poses(
     head_offsets: List[Tuple[int, int]] = []
     hand_anchors: List[Tuple[int, int]] = []
     sword_transforms: List[Tuple[Tuple[int, int], float]] = []
+    rear_transforms: List[Tuple[Tuple[int, int], float]] = []
 
     def add_std(
         root: Tuple[int, int],
@@ -631,7 +728,9 @@ def build_all_poses(
         draw_trailing(pose, parts, SCARF, joint_offset(REAR_SHOULDER, root, lean), scarf_cfg[0], scarf_cfg[1], scarf_cfg[2], 33, 12)
         draw_leg(pose, parts, FAR_LEG, joint_offset((39.0, 70.0), root, lean), far_leg[0], far_leg[1])
         draw_leg(pose, parts, NEAR_LEG, joint_offset((53.0, 70.0), root, lean), near_leg[0], near_leg[1])
-        draw_rotated(pose, parts, REAR_ARM, REAR_SHOULDER, joint_offset(REAR_SHOULDER, root, lean), math.radians(arms[0]))
+        rear_off = joint_offset(REAR_SHOULDER, root, lean)
+        rear_ang = math.radians(arms[0])
+        draw_rotated(pose, parts, REAR_ARM, REAR_SHOULDER, rear_off, rear_ang)
         sword_off = joint_offset(SWORD_SHOULDER, root, lean)
         sword_ang = math.radians(arms[1])
         if abs(lean) > 1e-6:
@@ -650,6 +749,7 @@ def build_all_poses(
         hx, hy = rot2d((7.0, 9.0), sword_ang)
         hand_anchors.append((roundi(SWORD_SHOULDER[0] + sword_off[0] + hx), roundi(SWORD_SHOULDER[1] + sword_off[1] + hy)))
         sword_transforms.append((sword_off, sword_ang))
+        rear_transforms.append((rear_off, rear_ang))
         poses.append(pose)
         head_offsets.append(ho)
 
@@ -680,7 +780,9 @@ def build_all_poses(
         draw_trailing(pose, parts, SCARF, joint_offset(REAR_SHOULDER, root, lean), scarf_cfg[0], scarf_cfg[1], scarf_cfg[2], 33, 12)
         draw_run_leg(pose, parts, boot_img, far_hip, far_knee, far_ankle, far_boot_deg, True)
         draw_run_leg(pose, parts, boot_img, near_hip, near_knee, near_ankle, near_boot_deg, False)
-        draw_rotated(pose, parts, REAR_ARM, REAR_SHOULDER, joint_offset(REAR_SHOULDER, root, lean), math.radians(arms[0]))
+        rear_off = joint_offset(REAR_SHOULDER, root, lean)
+        rear_ang = math.radians(arms[0])
+        draw_rotated(pose, parts, REAR_ARM, REAR_SHOULDER, rear_off, rear_ang)
         sword_off = joint_offset(SWORD_SHOULDER, root, lean)
         sword_ang = math.radians(arms[1])
         if abs(lean) > 1e-6:
@@ -693,6 +795,7 @@ def build_all_poses(
         hx, hy = rot2d((7.0, 9.0), sword_ang)
         hand_anchors.append((roundi(SWORD_SHOULDER[0] + sword_off[0] + hx), roundi(SWORD_SHOULDER[1] + sword_off[1] + hy)))
         sword_transforms.append((sword_off, sword_ang))
+        rear_transforms.append((rear_off, rear_ang))
         poses.append(pose)
         head_offsets.append(ho)
 
@@ -739,7 +842,7 @@ def build_all_poses(
     add_art((-6, -3), -22, (1, 0), (-44, -46), (40, 65), (45, 70), (47, 76), -18.0, (43, 65), (50, 69), (53, 74), -24.0, (4.0, 6.0, 0.0), (3.0, 7.0, 0.0))
     add_std((-5, 3), -14, (0, 1), (26, 18), [(-5, 2), (-7, 0)], [(4, 1), (7, 0)], (-3.0, 3.0, 0.0), (-4.0, 4.0, 0.0), dust=[(65, 84, 3, 2), (70, 82, 2, 1), (36, 84, 2, 1)])
 
-    return poses, head_offsets, hand_anchors, sword_transforms, parts
+    return poses, head_offsets, hand_anchors, sword_transforms, rear_transforms, parts
 
 
 def render_contact_sheet(poses: Sequence[Image.Image], weapon_sheet: Image.Image, out_path: Path) -> None:
@@ -760,7 +863,7 @@ def render_contact_sheet(poses: Sequence[Image.Image], weapon_sheet: Image.Image
     h = len(rows_meta) * (ch + pad) + pad + 34
     canvas = Image.new("RGBA", (w, h), (22, 24, 30, 255))
     draw = ImageDraw.Draw(canvas)
-    draw.text((pad, 8), "Catgirl 96x96 Weapon-Free Body Verification: Zero Longsword Residue on Body / Bow / Staff / Dual Blades", fill=(238, 240, 248, 255))
+    draw.text((pad, 8), "Catgirl 96x96 QA: Weapon-Free Body | Dual-Blades 2-Hit Twin Daggers | Staff Ranged Cast", fill=(238, 240, 248, 255))
 
     for ci, lbl in enumerate(labels):
         draw.text((170 + pad + ci * (cw + pad) + 4, 24), lbl, fill=(196, 210, 228, 255))
@@ -788,7 +891,7 @@ def bake(repo_root: Path, contact_sheet_path: Optional[Path] = None) -> dict:
     meta_out = repo_root / "assets/sprites/player/catgirl_96_meta.json"
 
     source = Image.open(anchor_path).convert("RGBA")
-    poses, head_offsets, hand_anchors, sword_transforms, parts = build_all_poses(source)
+    poses, head_offsets, hand_anchors, sword_transforms, rear_transforms, parts = build_all_poses(source)
 
     body_sheet = Image.new("RGBA", (SHEET_COLS * CELL_W, SHEET_ROWS * CELL_H), (0, 0, 0, 0))
     for i, pose in enumerate(poses):
@@ -797,8 +900,8 @@ def bake(repo_root: Path, contact_sheet_path: Optional[Path] = None) -> dict:
         body_sheet.paste(pose, (c * CELL_W, r * CELL_H))
 
     body_bytes = save_indexed_png(body_sheet, body_out, max_colors=254)
-    weapon_sheet = bake_weapon_sheet(parts, sword_transforms)
-    weapon_bytes = save_indexed_png(weapon_sheet, weapon_out, max_colors=15)
+    weapon_sheet = bake_weapon_sheet(parts, sword_transforms, rear_transforms)
+    weapon_bytes = save_indexed_png(weapon_sheet, weapon_out, max_colors=11)
 
     if contact_sheet_path is not None:
         render_contact_sheet(poses, weapon_sheet, contact_sheet_path)

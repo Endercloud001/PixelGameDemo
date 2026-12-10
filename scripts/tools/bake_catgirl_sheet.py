@@ -13,6 +13,8 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import struct
+import zlib
 from pathlib import Path
 from typing import List, Optional, Sequence, Tuple
 
@@ -644,6 +646,33 @@ def bake_weapon_sheet(
     return sheet
 
 
+def _png_chunk(kind: bytes, data: bytes) -> bytes:
+    payload = kind + data
+    return struct.pack(">I", len(data)) + payload + struct.pack(">I", zlib.crc32(payload))
+
+
+def _save_indexed_png_4bit(img: Image.Image, palette: bytes, out_path: Path) -> None:
+    width, height = img.size
+    indices = img.tobytes()
+    scanlines = bytearray()
+    for start in range(0, len(indices), width):
+        row = indices[start:start + width]
+        if width % 2:
+            row += b"\x00"
+        # PNG filter None preserves the long transparent runs in the weapon sheet.
+        scanlines.append(0)
+        scanlines.extend((left << 4) | right for left, right in zip(row[::2], row[1::2]))
+
+    out_path.write_bytes(b"".join((
+        b"\x89PNG\r\n\x1a\n",
+        _png_chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 4, 3, 0, 0, 0)),
+        _png_chunk(b"PLTE", palette),
+        _png_chunk(b"tRNS", b"\x00"),
+        _png_chunk(b"IDAT", zlib.compress(scanlines, level=9)),
+        _png_chunk(b"IEND", b""),
+    )))
+
+
 def save_indexed_png(img: Image.Image, out_path: Path, max_colors: int = 254) -> int:
     out_path.parent.mkdir(parents=True, exist_ok=True)
     rgba = img.convert("RGBA")
@@ -662,7 +691,10 @@ def save_indexed_png(img: Image.Image, out_path: Path, max_colors: int = 254) ->
             if a_px[x, y] >= 96:
                 o_px[x, y] = min(255, q_px[x, y] + 1)
     out.putpalette(shifted_pal)
-    out.save(out_path, format="PNG", transparency=0, optimize=True, compress_level=9)
+    if max_colors <= 15:
+        _save_indexed_png_4bit(out, bytes(shifted_pal), out_path)
+    else:
+        out.save(out_path, format="PNG", transparency=0, optimize=True, compress_level=9)
     return out_path.stat().st_size
 
 

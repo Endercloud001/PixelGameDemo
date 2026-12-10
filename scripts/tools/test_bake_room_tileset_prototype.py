@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -20,20 +21,23 @@ class TestBakeRoomTilesetPrototype(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
         cls.spec = json.loads((REPO_ROOT / "data/art_spec.json").read_text(encoding="utf-8"))
-        cls.meta = baker.bake(REPO_ROOT)
+        output = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(output.cleanup)
+        cls.output_root = Path(output.name)
+        cls.meta = baker.bake(cls.output_root)
 
     def test_all_three_themes_generated_under_budget(self) -> None:
         max_bytes = self.spec["canvas_tiers"]["tile"]["max_bytes_per_theme"]
         for tid in ("default", "fantasy_beast", "robot"):
             info = self.meta["themes"][tid]
-            p = REPO_ROOT / info["path"]
+            p = self.output_root / info["path"]
             self.assertTrue(p.exists(), f"Missing tileset for {tid}")
             self.assertLessEqual(p.stat().st_size, max_bytes)
             im = Image.open(p).convert("RGBA")
             self.assertEqual(im.size, (256, 64))
 
     def test_platform_tile_exact_12px_height(self) -> None:
-        im = Image.open(REPO_ROOT / self.meta["themes"]["default"]["path"]).convert("RGBA")
+        im = Image.open(self.output_root / self.meta["themes"]["default"]["path"]).convert("RGBA")
         c, r = baker.TILE_SLOTS["platform_mid"]
         crop = im.crop((c * 32, r * 32, (c + 1) * 32, (r + 1) * 32))
         bbox = crop.getbbox()

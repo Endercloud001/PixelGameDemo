@@ -4,7 +4,9 @@
 from __future__ import annotations
 
 import json
+import shutil
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -20,10 +22,16 @@ class TestBakeCatgirlSheet(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
         cls.spec = json.loads((REPO_ROOT / "data/art_spec.json").read_text(encoding="utf-8"))
-        cls.meta = baker.bake(REPO_ROOT)
-        cls.source = Image.open(REPO_ROOT / "assets/sprites/player/catgirl_anchor_96.png").convert("RGBA")
-        cls.body_sheet = Image.open(REPO_ROOT / "assets/sprites/player/catgirl_body_96_sheet.png").convert("RGBA")
-        cls.weapon_sheet = Image.open(REPO_ROOT / "assets/sprites/player/catgirl_weapons_96_sheet.png").convert("RGBA")
+        output = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(output.cleanup)
+        cls.output_root = Path(output.name)
+        anchor = Path("assets/sprites/player/catgirl_anchor_96.png")
+        (cls.output_root / anchor.parent).mkdir(parents=True)
+        shutil.copyfile(REPO_ROOT / anchor, cls.output_root / anchor)
+        cls.meta = baker.bake(cls.output_root)
+        cls.source = Image.open(REPO_ROOT / anchor).convert("RGBA")
+        cls.body_sheet = Image.open(cls.output_root / cls.meta["body_sheet"]["path"]).convert("RGBA")
+        cls.weapon_sheet = Image.open(cls.output_root / cls.meta["weapon_sheet"]["path"]).convert("RGBA")
 
     def test_pose_count_and_dimensions(self) -> None:
         self.assertTrue(self.meta["body_is_weapon_free"])
@@ -33,10 +41,15 @@ class TestBakeCatgirlSheet(unittest.TestCase):
 
     def test_apk_byte_budget(self) -> None:
         tier = self.spec["canvas_tiers"]["playable_character"]
-        body_bytes = (REPO_ROOT / "assets/sprites/player/catgirl_body_96_sheet.png").stat().st_size
-        weapon_bytes = (REPO_ROOT / "assets/sprites/player/catgirl_weapons_96_sheet.png").stat().st_size
+        body_bytes = (self.output_root / self.meta["body_sheet"]["path"]).stat().st_size
+        weapon_bytes = (self.output_root / self.meta["weapon_sheet"]["path"]).stat().st_size
         self.assertLessEqual(body_bytes, tier["max_bytes_body_sheet"])
         self.assertLessEqual(weapon_bytes, tier["max_bytes_weapon_sheet"])
+
+    def test_baked_weapon_png_matches_delivered_rgba_pixels(self) -> None:
+        with Image.open(REPO_ROOT / self.meta["weapon_sheet"]["path"]) as delivered:
+            self.assertEqual(self.weapon_sheet.size, delivered.size)
+            self.assertEqual(self.weapon_sheet.tobytes(), delivered.convert("RGBA").tobytes())
 
     def test_all_27_poses_distinct(self) -> None:
         hashes = set()
@@ -92,9 +105,8 @@ class TestBakeCatgirlSheet(unittest.TestCase):
 
 
     def test_dual_blades_has_both_left_and_right_hand_daggers(self) -> None:
-        sheet = Image.open(REPO_ROOT / "assets/sprites/player/catgirl_weapons_96_sheet.png").convert("RGBA")
         # Row 1 = dual_blades, col 0 = F00 (Idle)
-        cell = sheet.crop((0, 96, 96, 192))
+        cell = self.weapon_sheet.crop((0, 96, 96, 192))
         px = cell.load()
         left_pixels = sum(1 for y in range(96) for x in range(16, 37) if px[x, y][3] > 0)
         right_pixels = sum(1 for y in range(96) for x in range(58, 78) if px[x, y][3] > 0)
@@ -102,9 +114,8 @@ class TestBakeCatgirlSheet(unittest.TestCase):
         self.assertGreater(right_pixels, 20, "dual_blades F00 缺少右手主刃像素")
 
     def test_staff_attack_casts_forward_without_melee_downswing(self) -> None:
-        sheet = Image.open(REPO_ROOT / "assets/sprites/player/catgirl_weapons_96_sheet.png").convert("RGBA")
         # Row 3 = staff, col 13 = F13 (Cast release)
-        cell = sheet.crop((13 * 96, 3 * 96, 14 * 96, 4 * 96))
+        cell = self.weapon_sheet.crop((13 * 96, 3 * 96, 14 * 96, 4 * 96))
         px = cell.load()
         cast_forward = sum(1 for y in range(34, 58) for x in range(74, 95) if px[x, y][3] > 0)
         low_swing = sum(1 for y in range(70, 96) for x in range(96) if px[x, y][3] > 0)

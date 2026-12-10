@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -20,13 +21,16 @@ class TestBakeChimeraBossParts(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
         cls.spec = json.loads((REPO_ROOT / "data/art_spec.json").read_text(encoding="utf-8"))
-        cls.meta = baker.bake(REPO_ROOT)
-        cls.atlas = Image.open(REPO_ROOT / "assets/sprites/enemies/chimera_boss_parts.png").convert("RGBA")
+        output = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(output.cleanup)
+        cls.output_root = Path(output.name)
+        cls.meta = baker.bake(cls.output_root)
+        cls.atlas = Image.open(cls.output_root / cls.meta["atlas_path"]).convert("RGBA")
 
     def test_atlas_size_and_apk_budget(self) -> None:
         self.assertEqual(self.atlas.size, (384, 256))
         max_bytes = self.spec["canvas_tiers"]["giant_boss"]["max_bytes_per_boss_atlas"]
-        actual_bytes = (REPO_ROOT / "assets/sprites/enemies/chimera_boss_parts.png").stat().st_size
+        actual_bytes = (self.output_root / self.meta["atlas_path"]).stat().st_size
         self.assertLessEqual(actual_bytes, max_bytes)
 
     def test_all_modular_parts_non_empty(self) -> None:

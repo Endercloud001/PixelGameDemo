@@ -556,6 +556,8 @@ func _reset_enemy(enemy: Enemy) -> void:
 func _create_enemy() -> Enemy:
 	var enemy := ENEMY_SCENE.instantiate() as Enemy
 	enemy.bind_parameters(parameters)
+	if not is_equal_approx(world_scale, 1.0):
+		enemy.set_world_scale(world_scale)
 	return enemy
 
 

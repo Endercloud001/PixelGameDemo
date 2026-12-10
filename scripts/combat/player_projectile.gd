@@ -18,6 +18,11 @@ var bounces: int
 var lifetime_ticks: int
 var color: Color
 var radius: int
+var visual_style: String = "default"
+var max_distance: float = 0.0
+var traveled_distance: float = 0.0
+var gravity: float = 0.0
+var charge_ratio: float = 1.0
 var _hit_spawns: Array[int] = []
 
 
@@ -35,11 +40,18 @@ func launch(spec: Dictionary, id: int, damage_multiplier: float) -> void:
 	lifetime_ticks = clampi(int(spec.get("lifetime_ticks", 90)), 1, MAX_LIFETIME_TICKS)
 	color = spec.get("color", Color(0.67, 0.91, 1.0))
 	radius = spec.get("radius", 0)
+	visual_style = str(spec.get("visual_style", "default"))
+	max_distance = float(spec.get("max_distance", 0.0))
+	traveled_distance = 0.0
+	gravity = float(spec.get("gravity", 0.0))
+	charge_ratio = clampf(float(spec.get("charge_ratio", 1.0)), 0.0, 1.0)
 	_hit_spawns.clear()
 
 
 ## 返回下一 tick 是否仍在飞。每一段先取墙与受击框交点中最早的一处。
 func advance(delta: float, enemies: Array[Enemy], wall_ray: Callable, hit_enemy: Callable) -> bool:
+	if gravity != 0.0:
+		velocity.y += gravity * delta
 	var remaining := delta
 	var reflections := 0
 	while remaining > 0.0 and not velocity.is_zero_approx():
@@ -66,7 +78,9 @@ func advance(delta: float, enemies: Array[Enemy], wall_ray: Callable, hit_enemy:
 
 		if target != null:
 			var source := position
-			position = position.lerp(end, target_fraction)
+			var next_pos := position.lerp(end, target_fraction)
+			traveled_distance += position.distance_to(next_pos)
+			position = next_pos
 			remaining *= 1.0 - target_fraction
 			_hit_spawns.append(target.get_spawn_id())
 			if hit_enemy.call(target, self, source):
@@ -79,14 +93,19 @@ func advance(delta: float, enemies: Array[Enemy], wall_ray: Callable, hit_enemy:
 				return false
 			bounces -= 1
 			reflections += 1
-			position = wall["position"] + normal * WALL_CLEARANCE
+			var bounce_pos: Vector2 = wall["position"] + normal * WALL_CLEARANCE
+			traveled_distance += position.distance_to(wall["position"])
+			position = bounce_pos
 			velocity = velocity.bounce(normal)
 			remaining *= 1.0 - wall_fraction
 			if reflections >= MAX_BOUNCES_PER_TICK:
 				break
 		else:
+			traveled_distance += position.distance_to(end)
 			position = end
 			break
+	if max_distance > 0.0 and traveled_distance >= max_distance:
+		return false
 	lifetime_ticks -= 1
 	return lifetime_ticks > 0
 

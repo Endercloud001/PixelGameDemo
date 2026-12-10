@@ -147,3 +147,40 @@ func test_scale2x_hitbox_overlay_and_room_theme_tileset_bridge() -> void:
 	assert_bool(str(spec.get("path", "")).ends_with(".png")).is_true()
 	assert_object(RoomTheme.load_tileset_texture(RoomTheme.FANTASY_BEAST)).is_not_null()
 	assert_vector(_player.get_ranged_origin()).is_equal(_player.get_visual_anchor() + Vector2(14.0 * float(_player.facing), -14.0))
+
+
+func test_scale2x_ranged_move_animation_range_limits_and_enemy_size() -> void:
+	var enemy := _room.get_enemy()
+	var enemy_shape := (enemy.get_node("CollisionShape2D") as CollisionShape2D).shape as RectangleShape2D
+	assert_vector(enemy_shape.size).is_equal(Vector2(40.0, 40.0))
+	assert_vector((enemy.get_node("Visual/Body") as ColorRect).size).is_equal(Vector2(40.0, 40.0))
+
+	# 弓长按蓄力同时移动时，必须播放 run 而非立绘平移的 attack。
+	assert_bool(_player.set_weapon_id("bow")).is_true()
+	var f_hold_move := ActionState.new()
+	f_hold_move.move_axis = 1.0
+	f_hold_move.attack_pressed = true
+	f_hold_move.attack_held = true
+	var f_cont := ActionState.new()
+	f_cont.move_axis = 1.0
+	f_cont.attack_held = true
+	_drive([f_hold_move, f_cont, f_cont, f_cont])
+	await _advance(4)
+	assert_str(_player.get_catgirl_animation()).is_equal("run")
+
+	# 射程限制：PlayerProjectile 超出 max_distance 后必须消散。
+	var proj := PlayerProjectile.new()
+	proj.launch({
+		"origin": Vector2(64.0, 300.0),
+		"velocity": Vector2(400.0, 0.0),
+		"damage": 5,
+		"max_distance": 120.0,
+		"visual_style": "arrow",
+	}, 1, 1.0)
+	var alive := true
+	for _i in 30:
+		alive = proj.advance(1.0 / 60.0, [], func(_a: Vector2, _b: Vector2) -> Dictionary: return {}, func(_e: Enemy, _p: PlayerProjectile, _s: Vector2) -> bool: return false)
+		if not alive:
+			break
+	assert_bool(alive).is_false()
+	assert_float(proj.traveled_distance).is_greater_equal(120.0)

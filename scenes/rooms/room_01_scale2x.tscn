@@ -93,7 +93,7 @@ position = Vector2(64, 314)
 
 [node name="EnemySpawn" type="Marker2D" parent="."]
 script = ExtResource("7_enemy_spawn")
-position = Vector2(1120, 318)
+position = Vector2(1120, 308)
 
 [node name="Player" parent="." instance=ExtResource("1_player")]
 position = Vector2(64, 314)

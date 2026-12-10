@@ -81,6 +81,9 @@ static func apply_to_room(room: BattleRoom, scale: float = SCALE_FACTOR) -> bool
 		player.sync_collision_shape_to_body_box()
 		if scale >= 2.0 and not player.is_catgirl_sprite_enabled():
 			player.enable_catgirl_sprite()
+	for enemy: Enemy in room.get_enemies():
+		if is_instance_valid(enemy):
+			enemy.set_world_scale(scale)
 	var camera := room.get_node_or_null("Camera") as FollowCamera
 	if camera != null:
 		camera.zoom = Vector2.ONE

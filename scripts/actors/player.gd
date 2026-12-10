@@ -1025,15 +1025,17 @@ func _update_catgirl_animation(move_axis: float, landed_this_tick: bool) -> void
 		_catgirl_ranged_attack_ticks -= 1
 
 	var grounded := is_grounded()
-	var is_ranged_firing := (
-		(w_id == WeaponActionsScript.BOW and (weapon_actions.bow_phase != WeaponActionsScript.BowPhase.IDLE or _catgirl_ranged_attack_ticks > 0))
-		or (w_id == WeaponActionsScript.STAFF and (weapon_actions.staff_holding(_ranged_input.attack_held) or _catgirl_ranged_attack_ticks > 0))
+	var is_ranged_holding := (
+		(w_id == WeaponActionsScript.BOW and weapon_actions.bow_phase != WeaponActionsScript.BowPhase.IDLE)
+		or (w_id == WeaponActionsScript.STAFF and weapon_actions.staff_holding(_ranged_input.attack_held))
 	)
+	var is_ranged_firing := is_ranged_holding or _catgirl_ranged_attack_ticks > 0
+	var is_moving := absf(velocity.x) > 12.0
 	var target_anim := "idle"
 	var force_restart := false
 	if _hitstun_ticks > 0:
 		target_anim = "knockback" if (not grounded or absf(_knockback_velocity_x) > 10.0) else "hurt"
-	elif is_slashing() or is_ranged_firing:
+	elif is_slashing():
 		target_anim = "attack"
 		if weapon_actions.is_second_slash and not _catgirl_prev_second_slash:
 			force_restart = true
@@ -1041,10 +1043,13 @@ func _update_catgirl_animation(move_axis: float, landed_this_tick: bool) -> void
 		target_anim = "jump"
 		if _jumps_used > _catgirl_prev_jumps_used and _jumps_used > 1:
 			force_restart = true
+	elif is_moving:
+		# 弓/法杖边长按边移动时保持跑动/急停腿部动画，避免立绘平移。
+		target_anim = "stop" if absf(move_axis) < 0.1 and absf(velocity.x) > 20.0 else "run"
+	elif is_ranged_firing:
+		target_anim = "attack"
 	elif _catgirl_land_ticks > 0 and absf(move_axis) < 0.1:
 		target_anim = "land"
-	elif absf(velocity.x) > 12.0:
-		target_anim = "stop" if absf(move_axis) < 0.1 and absf(velocity.x) > 20.0 else "run"
 	else:
 		target_anim = "idle"
 

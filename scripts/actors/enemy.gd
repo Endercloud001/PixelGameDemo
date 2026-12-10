@@ -228,12 +228,14 @@ var _telegraph_progress: float = 0.0
 var _telegraph_direction: int = -1
 var _modular_rig: ModularRigController
 var _modular_rig_meta_path := ""
+var _world_scale := 1.0
 const STATUS_CONFIG := "res://data/enemies/status_resistance.json"
 static var _duration_scales := _load_duration_scales()
 var _statuses: Dictionary = {}
 var _status_tick := 0
 var status_duration_scale := 1.0
 
+@onready var _collision_shape: CollisionShape2D = $CollisionShape2D
 @onready var _visual: Node2D = $Visual
 
 
@@ -1099,6 +1101,27 @@ func _post_behavior_move() -> void:
 
 
 ## 原型外观：体型、配色、边框与拼合部件都在同一份占位场景上切换。
+func set_world_scale(scale: float) -> void:
+	_world_scale = maxf(1.0, scale)
+	_refresh_visual()
+
+
+func get_world_scale() -> float:
+	return _world_scale
+
+
+func _sync_collision_shape_size(target_size: Vector2) -> void:
+	if _collision_shape == null or _collision_shape.shape == null:
+		return
+	if not (_collision_shape.shape is RectangleShape2D):
+		return
+	var rect_shape := _collision_shape.shape as RectangleShape2D
+	if rect_shape.size != target_size:
+		var cloned := rect_shape.duplicate() as RectangleShape2D
+		cloned.size = target_size
+		_collision_shape.shape = cloned
+
+
 func _apply_kind_visual() -> void:
 	if _visual == null:
 		return
@@ -1109,48 +1132,50 @@ func _apply_kind_visual() -> void:
 	var eye_right := _visual.get_node_or_null("EyeRight") as ColorRect
 	if body == null:
 		return
+	var s := _world_scale
 	match _kind:
 		KIND_PLANT:
-			body.size = Vector2(18.0, 24.0)
-			body.position = Vector2(-9.0, -12.0)
+			body.size = Vector2(18.0, 24.0) * s
+			body.position = Vector2(-9.0, -12.0) * s
 			body.color = Color(0.28, 0.68, 0.32, 1.0)
-			_set_eye(eye_left, Rect2(-6.0, -7.0, 3.0, 3.0))
-			_set_eye(eye_right, Rect2(3.0, -7.0, 3.0, 3.0))
+			_set_eye(eye_left, Rect2(Vector2(-6.0, -7.0) * s, Vector2(3.0, 3.0) * s))
+			_set_eye(eye_right, Rect2(Vector2(3.0, -7.0) * s, Vector2(3.0, 3.0) * s))
 			_set_outline(outline, Rect2(), false, Color.WHITE)
 			if patch != null:
 				patch.visible = false
 		KIND_ELITE:
-			body.size = Vector2(26.0, 26.0)
-			body.position = Vector2(-13.0, -13.0)
+			body.size = Vector2(26.0, 26.0) * s
+			body.position = Vector2(-13.0, -13.0) * s
 			body.color = Color(0.85, 0.4, 0.16, 1.0)
-			_set_eye(eye_left, Rect2(-8.0, -7.0, 4.0, 5.0))
-			_set_eye(eye_right, Rect2(4.0, -7.0, 4.0, 5.0))
-			_set_outline(outline, Rect2(-15.0, -15.0, 30.0, 30.0), true,
+			_set_eye(eye_left, Rect2(Vector2(-8.0, -7.0) * s, Vector2(4.0, 5.0) * s))
+			_set_eye(eye_right, Rect2(Vector2(4.0, -7.0) * s, Vector2(4.0, 5.0) * s))
+			_set_outline(outline, Rect2(Vector2(-15.0, -15.0) * s, Vector2(30.0, 30.0) * s), true,
 					Color(1.0, 0.82, 0.25, 1.0))
 			if patch != null:
 				patch.visible = false
 		KIND_CHIMERA_BOSS:
-			body.size = Vector2(34.0, 34.0)
-			body.position = Vector2(-17.0, -17.0)
+			body.size = Vector2(34.0, 34.0) * s
+			body.position = Vector2(-17.0, -17.0) * s
 			body.color = Color(0.55, 0.22, 0.7, 1.0)
-			_set_eye(eye_left, Rect2(-10.0, -9.0, 5.0, 6.0))
-			_set_eye(eye_right, Rect2(5.0, -9.0, 5.0, 6.0))
-			_set_outline(outline, Rect2(-19.0, -19.0, 38.0, 38.0), true,
+			_set_eye(eye_left, Rect2(Vector2(-10.0, -9.0) * s, Vector2(5.0, 6.0) * s))
+			_set_eye(eye_right, Rect2(Vector2(5.0, -9.0) * s, Vector2(5.0, 6.0) * s))
+			_set_outline(outline, Rect2(Vector2(-19.0, -19.0) * s, Vector2(38.0, 38.0) * s), true,
 					Color(0.95, 0.8, 0.3, 1.0))
 			if patch != null:
 				patch.visible = true
-				patch.position = Vector2(9.0, -17.0)
-				patch.size = Vector2(14.0, 14.0)
+				patch.position = Vector2(9.0, -17.0) * s
+				patch.size = Vector2(14.0, 14.0) * s
 				patch.color = Color(0.28, 0.68, 0.32, 1.0)
 		_:
-			body.size = Vector2(20.0, 20.0)
-			body.position = Vector2(-10.0, -10.0)
+			body.size = Vector2(20.0, 20.0) * s
+			body.position = Vector2(-10.0, -10.0) * s
 			body.color = PLACEHOLDER_COLOR
-			_set_eye(eye_left, Rect2(-6.0, -5.0, 3.0, 4.0))
-			_set_eye(eye_right, Rect2(3.0, -5.0, 3.0, 4.0))
+			_set_eye(eye_left, Rect2(Vector2(-6.0, -5.0) * s, Vector2(3.0, 4.0) * s))
+			_set_eye(eye_right, Rect2(Vector2(3.0, -5.0) * s, Vector2(3.0, 4.0) * s))
 			_set_outline(outline, Rect2(), false, Color.WHITE)
 			if patch != null:
 				patch.visible = false
+	_sync_collision_shape_size(body.size)
 
 
 func _set_eye(eye: ColorRect, rect: Rect2) -> void:

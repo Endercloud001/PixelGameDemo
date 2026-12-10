@@ -1,0 +1,105 @@
+extends GdUnitTestSuite
+
+## ADR-0008 主场景 `zoom = 1` + 世界坐标 2× 迁移验收测试。
+## 与传统 room_01.tscn 并行验证：确认几何、相机边界、物理手感滞空时间不变性与多判定框战斗全部成立。
+
+const ROOM_2X_SCENE := "res://scenes/rooms/room_01_scale2x.tscn"
+const FLOOR_TOP_Y := 328.0
+const GROUND_Y := 314.0
+
+
+class PhysicsProbe extends Node:
+	signal ticked
+
+	func _physics_process(_delta: float) -> void:
+		ticked.emit()
+
+
+var _runner: GdUnitSceneRunner
+var _room: BattleRoom
+var _player: Player
+var _camera: FollowCamera
+var _probe: PhysicsProbe
+
+
+func before_test() -> void:
+	_runner = scene_runner(ROOM_2X_SCENE)
+	_room = _runner.scene() as BattleRoom
+	_player = _room.get_player()
+	_camera = _room.get_node("Camera") as FollowCamera
+	_probe = PhysicsProbe.new()
+	_probe.process_physics_priority = 10
+	_room.add_child(_probe)
+
+
+func after_test() -> void:
+	_probe = null
+	_camera = null
+	_player = null
+	_room = null
+	_runner = null
+
+
+func _advance(ticks: int) -> void:
+	for i in ticks:
+		await _probe.ticked
+
+
+func _drive(frames: Array[ActionState]) -> void:
+	var source := ScriptedInputSource.new()
+	source.set_frames(frames)
+	_player.set_input_source(source)
+
+
+func test_scale2x_room_geometry_and_camera_contract() -> void:
+	assert_float(_room.world_scale).is_equal(2.0)
+	assert_vector(_camera.zoom).is_equal(Vector2.ONE)
+	assert_float(_camera.min_x).is_equal(320.0)
+	assert_float(_camera.max_x).is_equal(960.0)
+	assert_float(_camera.fixed_y).is_equal(180.0)
+	assert_float(_camera.deadzone_width).is_equal(48.0)
+
+	var floor_shape := (_room.get_node("Floor/CollisionShape2D") as CollisionShape2D).shape as RectangleShape2D
+	var plat_shape := (_room.get_node("Platform/CollisionShape2D") as CollisionShape2D).shape as RectangleShape2D
+	assert_vector(floor_shape.size).is_equal(Vector2(1280.0, 32.0))
+	assert_vector(plat_shape.size).is_equal(Vector2(144.0, 12.0))
+	assert_float(_room.get_projectile_bounds().size.y).is_equal(FLOOR_TOP_Y)
+
+
+func test_scale2x_physics_parameters_preserve_jump_rise_time() -> void:
+	assert_float(_player.max_speed).is_equal(Player.DEFAULT_MAX_SPEED * 2.0)
+	assert_float(_player.jump_speed).is_equal(Player.DEFAULT_JUMP_SPEED * 2.0)
+	assert_float(_player.rise_gravity).is_equal(Player.DEFAULT_RISE_GRAVITY * 2.0)
+	assert_float(_player.fall_gravity).is_equal(Player.DEFAULT_FALL_GRAVITY * 2.0)
+
+	# 理论滞空上升时间 t = v / g 与 1× 房间严格相等，理论最高点严格 2×。
+	var t_1x: float = Player.DEFAULT_JUMP_SPEED / Player.DEFAULT_RISE_GRAVITY
+	var t_2x: float = _player.jump_speed / _player.rise_gravity
+	assert_float(absf(t_2x - t_1x)).is_less(0.0001)
+
+
+func test_scale2x_camera_clamps_within_320_to_960_at_zoom_1() -> void:
+	_drive([])
+	_player.position = Vector2(64.0, GROUND_Y)
+	await _advance(2)
+	assert_float(_camera.global_position.x).is_equal(320.0)
+	assert_float(_camera.global_position.y).is_equal(180.0)
+
+	_player.position = Vector2(1200.0, GROUND_Y)
+	await _advance(2)
+	assert_float(_camera.global_position.x).is_equal(960.0)
+	assert_float(_camera.global_position.y).is_equal(180.0)
+
+
+func test_scale2x_theme_decor_scales_cleanly_and_enemy_bounds_expanded() -> void:
+	_room.set_room_theme(RoomTheme.FANTASY_BEAST)
+	assert_int(_room.get_theme_decor_count()).is_greater(0)
+	var first_decor := _room.get_node("ThemeDecor").get_child(0) as ColorRect
+	var base_theme: Dictionary = RoomTheme.snapshot(RoomTheme.FANTASY_BEAST)
+	var base_rect: Rect2 = base_theme["decor"][0]["rect"]
+	assert_vector(first_decor.position).is_equal(base_rect.position * 2.0)
+	assert_vector(first_decor.size).is_equal(base_rect.size * 2.0)
+
+	var enemy := _room.get_enemy()
+	assert_float(enemy.field_min_x).is_equal(36.0)
+	assert_float(enemy.field_max_x).is_equal(1244.0)

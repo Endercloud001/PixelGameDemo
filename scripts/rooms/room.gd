@@ -56,6 +56,9 @@ class PoolParameters extends FeelParameters:
 				return false
 		return super.restore(candidate)
 
+## 世界坐标缩放倍率：默认 1.0（传统 room_01.tscn，zoom=2），2.0 对应 ADR-0008（room_01_scale2x.tscn，zoom=1）。
+@export var world_scale: float = 1.0
+
 @onready var _spawn_point: EnemySpawnPoint = $EnemySpawn
 @onready var _player_spawn: Marker2D = $SpawnPoint
 @onready var _player: Player = $Player
@@ -253,6 +256,8 @@ func _ready() -> void:
 			parameters.read("pool.enemy.initial_capacity"), ENEMY_POOL_LIMIT,
 			ObjectPool.Overflow.REJECT, parameters.read("pool.enemy.allow_growth") == 1, _discard_enemy)
 	_enemy_pool.prewarm()
+	if not is_equal_approx(world_scale, 1.0):
+		WorldScale2x.apply_to_room(self, world_scale)
 	_projectile_pool = ObjectPool.new(_create_projectile, _reset_projectile, _park_projectile,
 			PROJECTILE_POOL_CAPACITY, PROJECTILE_POOL_CAPACITY,
 			ObjectPool.Overflow.REJECT, false, _discard_projectile)
@@ -474,8 +479,8 @@ func _apply_room_theme() -> void:
 		var rect: Rect2 = entry["rect"]
 		var decor := ColorRect.new()
 		decor.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		decor.position = rect.position
-		decor.size = rect.size
+		decor.position = rect.position * world_scale
+		decor.size = rect.size * world_scale
 		decor.color = entry["color"]
 		_theme_decor.add_child(decor)
 
@@ -645,7 +650,7 @@ func get_active_projectiles() -> Array:
 func get_projectile_bounds() -> Rect2:
 	var min_x := float(parameters.read("enemy.field_min_x"))
 	var max_x := float(parameters.read("enemy.field_max_x"))
-	return Rect2(min_x, 0.0, maxi(max_x - min_x, 0.0), PROJECTILE_FLOOR_Y)
+	return Rect2(min_x, 0.0, maxi(max_x - min_x, 0.0), PROJECTILE_FLOOR_Y * world_scale)
 
 
 func _create_projectile() -> EnemyProjectile:

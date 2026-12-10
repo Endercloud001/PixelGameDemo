@@ -5,6 +5,7 @@ const Rebuild := preload("res://prototypes/d4_cat_v2/reference_reconstruction.gd
 const MotionBank := preload("res://prototypes/d4_cat_v2/cat_motion.gd")
 const HEAD := Rect2i(24, 9, 42, 34)
 const EYES := [Rect2i(41, 32, 9, 6), Rect2i(54, 32, 5, 6)]
+const EXPECTED_POSES := 27
 
 
 func _initialize() -> void:
@@ -43,16 +44,18 @@ func _verify() -> void:
 	scene.free()
 	for failure in failures:
 		push_error(failure)
-	print("NEKO verify %s | 96×96 | exact idle | 16 poses | 4 actions | head preserved | run and attack articulation" % [
+	print("NEKO verify %s | 96×96 | exact idle | %d poses | %d actions | head preserved | articulation" % [
 		"PASS" if failures.is_empty() else "FAIL",
+		EXPECTED_POSES,
+		MotionBank.Motion.size(),
 	])
 	quit(0 if failures.is_empty() else 1)
 
 
 func check_motion(scene: Node, approved: Image, failures: Array[String]) -> void:
 	var bank: MotionBank = scene._motion
-	if bank.frames.size() != 16 or bank.frames[0] != scene.ART:
-		failures.append("A pose was dropped or idle no longer uses the original asset.")
+	if bank.frames.size() != EXPECTED_POSES or bank.frames[0] != scene.ART:
+		failures.append("Unexpected pose count or idle no longer uses the original asset.")
 	var distinct: Dictionary = {}
 	for i in bank.frames.size():
 		var actual := bank.frames[i].get_image()

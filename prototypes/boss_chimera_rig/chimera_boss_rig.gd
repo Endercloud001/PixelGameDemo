@@ -12,7 +12,8 @@ var _meta: Dictionary = {}
 var _atlas_tex: Texture2D
 var _boss_root: Node2D
 var _catgirl_sprite: Sprite2D
-var _status_label: Label
+var _status_line1: Label
+var _status_line2: Label
 var _current_pose := "idle"
 var _phase2 := false
 var _show_hitboxes := true
@@ -38,9 +39,12 @@ func _ready() -> void:
 	_catgirl_sprite.position = Vector2(150 - 48, 328 - 86)
 	add_child(_catgirl_sprite)
 
-	_status_label = Label.new()
-	_status_label.position = Vector2(12, 10)
-	add_child(_status_label)
+	_status_line1 = Label.new()
+	_status_line1.position = Vector2(10, 4)
+	add_child(_status_line1)
+	_status_line2 = Label.new()
+	_status_line2.position = Vector2(10, 21)
+	add_child(_status_line2)
 
 	_rebuild_pose(_current_pose)
 	_update_status()
@@ -136,7 +140,8 @@ func _draw_box(arr: Array, origin: Vector2, col: Color) -> void:
 
 
 func _update_status() -> void:
-	_status_label.text = "Chimera Boss 部件原型 | 姿态: %s | 二阶段: %s | [1-4]姿态 [5]二阶段 [H]判定框 [C]猫娘对照" % [
+	_status_line1.text = "Chimera Boss 结构原型 | 姿态: %s | 二阶段: %s" % [
 		_current_pose.to_upper(),
 		"开" if _phase2 else "关",
 	]
+	_status_line2.text = "[1-4]姿态  [5]二阶段  [H]判定框  [C]猫娘对照"

@@ -2,12 +2,21 @@
   "schema_version": "1.0.0",
   "adr_ref": "docs/ADRs/0008-art-pipeline-96px-and-modular-boss.md",
   "display": {
-    "logical_viewport": [640, 360],
-    "desktop_window": [1280, 720],
+    "logical_viewport": [
+      640,
+      360
+    ],
+    "desktop_window": [
+      1280,
+      720
+    ],
     "stretch_mode": "viewport",
     "scale_mode": "integer",
     "texture_filter": "nearest",
-    "camera_zoom": [1, 1],
+    "camera_zoom": [
+      1,
+      1
+    ],
     "texel_density": 1,
     "world_scale_migration_factor": 2,
     "hud_top_margin_px": 40,
@@ -17,34 +26,76 @@
   "pivot_standard": "bottom_center",
   "canvas_tiers": {
     "tile": {
-      "cell_sizes": [[16, 16], [32, 32]],
+      "cell_sizes": [
+        [
+          16,
+          16
+        ],
+        [
+          32,
+          32
+        ]
+      ],
       "animation_mode": "static_or_minimal_loop",
       "max_bytes_per_theme": 25600
     },
     "playable_character": {
-      "cell_size": [96, 96],
-      "visible_height_range_px": [68, 82],
-      "pivot_in_cell": [48, 86],
+      "cell_size": [
+        96,
+        96
+      ],
+      "visible_height_range_px": [
+        68,
+        82
+      ],
+      "pivot_in_cell": [
+        48,
+        86
+      ],
       "animation_mode": "offline_baked_spritesheet",
       "weapon_layer_decoupled": true,
       "max_bytes_body_sheet": 30720,
       "max_bytes_weapon_sheet": 12288
     },
     "regular_enemy": {
-      "cell_sizes": [[64, 64], [96, 96]],
-      "visible_height_range_px": [44, 76],
+      "cell_sizes": [
+        [
+          64,
+          64
+        ],
+        [
+          96,
+          96
+        ]
+      ],
+      "visible_height_range_px": [
+        44,
+        76
+      ],
       "animation_mode": "offline_baked_spritesheet",
       "max_bytes_per_enemy": 18432
     },
     "elite_enemy": {
-      "cell_size": [128, 128],
-      "visible_height_range_px": [96, 115],
+      "cell_size": [
+        128,
+        128
+      ],
+      "visible_height_range_px": [
+        96,
+        115
+      ],
       "animation_mode": "compact_spritesheet_or_modular",
       "max_bytes_per_enemy": 28672
     },
     "giant_boss": {
-      "target_footprint_range_px": [192, 256],
-      "visible_height_range_px": [160, 220],
+      "target_footprint_range_px": [
+        192,
+        256
+      ],
+      "visible_height_range_px": [
+        160,
+        220
+      ],
       "min_overhead_clearance_px": 68,
       "animation_mode": "modular_parts_integer_rig",
       "allow_runtime_large_part_rotation": false,
@@ -72,16 +123,86 @@
     "weapon_sheet_png": "assets/sprites/player/catgirl_weapons_96_sheet.png",
     "meta_json": "assets/sprites/player/catgirl_96_meta.json",
     "pose_count": 27,
-    "weapon_slots": ["longsword", "dual_blades", "bow", "staff"],
+    "weapon_slots": [
+      "longsword",
+      "dual_blades",
+      "bow",
+      "staff"
+    ],
     "actions": {
-      "idle": {"frames": [0, 1, 2, 1], "loop": true},
-      "run": {"frames": [3, 4, 5, 6, 7, 8], "loop": true},
-      "stop": {"frames": [9, 10, 11], "loop": false},
-      "attack": {"frames": [12, 13, 14, 15], "loop": false},
-      "jump": {"frames": [16, 17, 18, 19, 20, 21], "loop": false},
-      "land": {"frames": [19, 20, 21], "loop": false},
-      "hurt": {"frames": [22, 23, 24], "loop": false},
-      "knockback": {"frames": [22, 25, 26, 24], "loop": false}
+      "idle": {
+        "frames": [
+          0,
+          1,
+          2,
+          1
+        ],
+        "loop": true
+      },
+      "run": {
+        "frames": [
+          3,
+          4,
+          5,
+          6,
+          7,
+          8
+        ],
+        "loop": true
+      },
+      "stop": {
+        "frames": [
+          9,
+          10,
+          11
+        ],
+        "loop": false
+      },
+      "attack": {
+        "frames": [
+          12,
+          13,
+          14,
+          15
+        ],
+        "loop": false
+      },
+      "jump": {
+        "frames": [
+          16,
+          17,
+          18,
+          19,
+          20,
+          21
+        ],
+        "loop": false
+      },
+      "land": {
+        "frames": [
+          19,
+          20,
+          21
+        ],
+        "loop": false
+      },
+      "hurt": {
+        "frames": [
+          22,
+          23,
+          24
+        ],
+        "loop": false
+      },
+      "knockback": {
+        "frames": [
+          22,
+          25,
+          26,
+          24
+        ],
+        "loop": false
+      }
     }
   },
   "boss_prototypes": {
@@ -89,8 +210,26 @@
       "atlas_png": "assets/sprites/enemies/chimera_boss_parts.png",
       "meta_json": "assets/sprites/enemies/chimera_boss_parts_meta.json",
       "prototype_dir": "prototypes/boss_chimera_rig",
-      "target_visual_size_px": [208, 206],
-      "parts": ["rear_leg", "tail", "torso", "botanical_patch", "head_idle", "head_roar", "front_arm_idle", "front_arm_slam", "claw_smear"]
+      "target_visual_size_px": [
+        208,
+        206
+      ],
+      "parts": [
+        "rear_leg",
+        "tail",
+        "torso",
+        "botanical_patch",
+        "head_idle",
+        "head_roar",
+        "front_arm_idle",
+        "front_arm_slam",
+        "claw_smear"
+      ]
     }
+  },
+  "art_direction_gate": {
+    "current_assets_status": "prototype_structural_only",
+    "require_user_art_grilling_before_final": true,
+    "note": "当前仓库中的精灵与 Boss 部件仅用于验证 1:1 比例、锚点、部件驱动、多判定框与 APK 字节预算；全部敌人、场景与 UI 的最终视觉形象须待独立美术定案访谈后再投入正式绘制。"
   }
 }

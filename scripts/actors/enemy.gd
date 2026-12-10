@@ -258,7 +258,7 @@ func _ready() -> void:
 func reset_for_spawn() -> void:
 	_kind = KIND_CHASER
 	_profile = {}
-	_clear_modular_rig()
+	clear_modular_rig()
 	_reset_telegraph()
 	_statuses.clear()
 	_status_tick = 0
@@ -296,7 +296,7 @@ func set_kind(kind: String) -> void:
 		kind = KIND_CHASER
 	_kind = kind
 	_profile = {}
-	_clear_modular_rig()
+	clear_modular_rig()
 	_reset_telegraph()
 	status_duration_scale = _duration_scales.get(_kind, 1.0)
 	_behavior_state = BEHAVIOR_CHASE
@@ -343,11 +343,9 @@ func get_kind() -> String:
 ## 当前实例的绘制外形尺寸：实例配置优先，否则为 KIND 默认外形。
 func get_body_size() -> Vector2:
 	if _profile.has("body_size"):
-		return _profile["body_size"]
-	if _visual == null:
-		return BODY_SIZE
-	var body: ColorRect = _visual.get_node_or_null("Body") as ColorRect
-	return body.size if body != null else BODY_SIZE
+		var canonical_size: Vector2 = _profile["body_size"]
+		return canonical_size * _world_scale
+	return _kind_body_size() * _world_scale
 
 
 
@@ -481,19 +479,37 @@ func get_facing() -> int:
 ## 渲染与判定共用的整像素视觉锚点（与玩家同一套规则）。
 func get_visual_anchor() -> Vector2:
 	var anchor := global_position.round()
-	if _kind == KIND_CHIMERA_BOSS and _profile.has("body_size"):
+	if _kind == KIND_CHIMERA_BOSS and _profile.has("body_size") and not _uses_rig_geometry():
 		# 大体型 Boss 的脚跟随共享 20×20 地形碰撞体，绘制和战斗判定框一起上移。
-		var body_size: Vector2 = _profile["body_size"]
-		anchor.y -= roundf((body_size.y - BODY_SIZE.y) * 0.5)
+		anchor.y -= roundf((get_body_size().y - BODY_SIZE.y * _world_scale) * 0.5)
 	return anchor
+
+
+func _uses_rig_geometry() -> bool:
+	return _modular_rig != null and _world_scale >= ModularRigController.NATIVE_WORLD_SCALE
+
+
+func _rig_foot_height() -> float:
+	return _kind_body_size().y * _world_scale * 0.5
+
+
+func _rig_box_in_world_scale(base: Rect2) -> Rect2:
+	var ratio := _world_scale / ModularRigController.NATIVE_WORLD_SCALE
+	return Rect2(base.position * ratio + Vector2(0.0, _rig_foot_height()), base.size * ratio)
+
+
+func _profile_box_in_world_scale(base: Rect2) -> Rect2:
+	return Rect2(base.position * _world_scale, base.size * _world_scale)
 
 
 ## 未偏移、朝右的接触基准框。优先级：实例显式 `contact_box` > `body_size` > 共享默认框。
 func get_contact_base_box() -> Rect2:
 	if _profile.has("contact_box"):
-		return EnemyProfile.resolve_contact_box(_profile, BODY_SIZE)
+		return _profile_box_in_world_scale(EnemyProfile.resolve_contact_box(_profile, BODY_SIZE))
+	if _uses_rig_geometry():
+		return _rig_box_in_world_scale(_modular_rig.get_combat_contact_box())
 	if _profile.has("body_size"):
-		return EnemyProfile.body_box(_profile["body_size"])
+		return EnemyProfile.body_box(get_body_size())
 	return contact_box
 
 
@@ -510,17 +526,23 @@ func get_contact_box() -> Rect2:
 ## 未偏移、朝右的受击基准框：与 20×20 占位身体一致；配置实例外形时同步外形。
 func get_hurt_base_box() -> Rect2:
 	if _profile.has("body_size"):
-		return EnemyProfile.body_box(_profile["body_size"])
+		return EnemyProfile.body_box(get_body_size())
 	return hurt_box
 
 
 ## 未偏移、朝右的多受击基准框列表：实例显式配置 `hurtbox_rects` 时返回多部位矩形，
 ## 否则回落单矩形 `get_hurt_base_box()`。
 func get_hurt_base_boxes() -> Array[Rect2]:
+	var boxes: Array[Rect2] = []
 	if _profile.has("hurtbox_rects"):
-		return EnemyProfile.resolve_hurtboxes(_profile, BODY_SIZE)
-	var single: Array[Rect2] = [get_hurt_base_box()]
-	return single
+		for rect: Rect2 in EnemyProfile.resolve_hurtboxes(_profile, BODY_SIZE):
+			boxes.append(_profile_box_in_world_scale(rect))
+	elif _uses_rig_geometry():
+		for rect: Rect2 in _modular_rig.get_combat_hurtboxes():
+			boxes.append(_rig_box_in_world_scale(rect))
+	if boxes.is_empty():
+		boxes.append(get_hurt_base_box())
+	return boxes
 
 
 ## 实际多受击框（世界整数像素）：每个基准框每边扩张 hurtbox_outset_pixels。
@@ -546,7 +568,11 @@ func get_hurt_box() -> Rect2:
 
 ## 未偏移、朝右的独立攻击基准框；未配置时返回空 Rect2()。
 func get_attack_base_box() -> Rect2:
-	return EnemyProfile.resolve_attack_box(_profile)
+	if _profile.has("attack_box"):
+		return _profile_box_in_world_scale(EnemyProfile.resolve_attack_box(_profile))
+	if _uses_rig_geometry():
+		return _rig_box_in_world_scale(_modular_rig.get_combat_attack_box())
+	return Rect2()
 
 
 ## 实际独立攻击框（世界整数像素）：仅在存活且处于主动冲锋/攻击有效帧（BEHAVIOR_CHARGE）时激活。
@@ -560,21 +586,21 @@ func get_attack_box() -> Rect2:
 
 
 func get_contact_inset_pixels() -> int:
-	return int(_profile.get("contact_inset_pixels", contact_inset_pixels))
+	return roundi(float(_profile["contact_inset_pixels"]) * _world_scale) if _profile.has("contact_inset_pixels") else contact_inset_pixels
 
 
 func get_hurtbox_outset_pixels() -> int:
-	return int(_profile.get("hurtbox_outset_pixels", hurtbox_outset_pixels))
+	return roundi(float(_profile["hurtbox_outset_pixels"]) * _world_scale) if _profile.has("hurtbox_outset_pixels") else hurtbox_outset_pixels
 
 
 ## 实例配置优先的移动速度；未配置时回落到房间共享参数。
 func get_move_speed() -> float:
-	return float(_profile.get("move_speed", move_speed))
+	return float(_profile["move_speed"]) * _world_scale if _profile.has("move_speed") else move_speed
 
 
 ## 实例配置优先的停步距离；未配置时回落到房间共享参数。
 func get_stop_distance() -> float:
-	return float(_profile.get("stop_distance", stop_distance))
+	return float(_profile["stop_distance"]) * _world_scale if _profile.has("stop_distance") else stop_distance
 
 
 func get_contact_damage() -> int:
@@ -812,8 +838,8 @@ func _attack_float(key: String, fallback: float) -> float:
 
 func _attack_size(key: String, fallback: Vector2) -> Vector2:
 	var attack: Dictionary = _profile.get("attack", {})
-	var value: Variant = attack.get(key, fallback)
-	return value if value is Vector2 else fallback
+	var value: Vector2 = attack.get(key, fallback)
+	return value * _world_scale
 
 
 ## 冲锋撞墙后的暴露窗口按原型取用实例配置或常量。
@@ -850,9 +876,9 @@ func _update_plant_positioning() -> void:
 	if is_zero_approx(delta_x):
 		return
 	var direction := 1.0 if delta_x > 0.0 else -1.0
-	if distance < _attack_float("stand_min_distance", PLANT_STAND_MIN_DISTANCE):
+	if distance < _attack_float("stand_min_distance", PLANT_STAND_MIN_DISTANCE) * _world_scale:
 		velocity.x = -direction * get_move_speed()
-	elif distance > _attack_float("stand_max_distance", PLANT_STAND_MAX_DISTANCE):
+	elif distance > _attack_float("stand_max_distance", PLANT_STAND_MAX_DISTANCE) * _world_scale:
 		velocity.x = direction * get_move_speed() * 0.5
 
 
@@ -889,8 +915,8 @@ func _fire_projectile_at_target(speed: float, damage: int, size: Vector2) -> voi
 	var direction := signf(_target_x() - global_position.x)
 	if is_zero_approx(direction):
 		direction = float(_facing)
-	var origin := get_visual_anchor() + Vector2(direction * 12.0, -2.0)
-	projectile_requested.emit(origin, Vector2(direction * speed, 0.0), damage, size)
+	var origin := get_visual_anchor() + Vector2(direction * 12.0, -2.0) * _world_scale
+	projectile_requested.emit(origin, Vector2(direction * speed * _world_scale, 0.0), damage, size)
 
 
 func _update_elite_behavior() -> void:
@@ -993,13 +1019,13 @@ func _advance_charge_windup(charge_ticks: int, charge_speed: float) -> void:
 	_behavior_state = BEHAVIOR_CHARGE
 	_charge_direction = _facing
 	_state_ticks = charge_ticks
-	velocity.x = float(_charge_direction) * charge_speed
+	velocity.x = float(_charge_direction) * charge_speed * _world_scale
 
 
 ## 共享的冲撞状态推进；撞墙由 `_post_behavior_move()` 立即转入暴露窗口。
 func _advance_charge(charge_speed: float, stun_ticks: int) -> void:
 	_moving_toward_target = false
-	velocity.x = float(_charge_direction) * charge_speed
+	velocity.x = float(_charge_direction) * charge_speed * _world_scale
 	_state_ticks -= 1
 	if _state_ticks <= 0:
 		_enter_stun(stun_ticks)
@@ -1065,10 +1091,10 @@ func _fire_volley() -> void:
 			offsets = [-10.0, 0.0, 10.0]
 	for offset: float in offsets:
 		# 齐射保持在地面玩家的起跳范围内，高个 Boss 仍从身体下部水平发弹。
-		var origin := global_position.round() + Vector2(direction * muzzle_x, offset)
+		var origin := global_position.round() + Vector2(direction * muzzle_x, offset) * _world_scale
 		projectile_requested.emit(
 			origin,
-			Vector2(direction * projectile_speed, 0.0),
+			Vector2(direction * projectile_speed * _world_scale, 0.0),
 			_attack_int("projectile_damage", BOSS_PROJECTILE_DAMAGE),
 			_attack_size("projectile_size", BOSS_PROJECTILE_SIZE)
 		)
@@ -1088,9 +1114,9 @@ func _post_behavior_move() -> void:
 	if _behavior_state != BEHAVIOR_CHARGE:
 		return
 	var hit_wall := false
-	if _charge_direction < 0 and global_position.x <= field_min_x + 0.5:
+	if _charge_direction < 0 and global_position.x <= field_min_x + 0.5 * _world_scale:
 		hit_wall = true
-	elif _charge_direction > 0 and global_position.x >= field_max_x - 0.5:
+	elif _charge_direction > 0 and global_position.x >= field_max_x - 0.5 * _world_scale:
 		hit_wall = true
 	elif is_on_wall():
 		hit_wall = true
@@ -1109,6 +1135,18 @@ func set_world_scale(scale: float) -> void:
 
 func get_world_scale() -> float:
 	return _world_scale
+
+
+func _kind_body_size() -> Vector2:
+	match _kind:
+		KIND_PLANT:
+			return Vector2(18.0, 24.0)
+		KIND_ELITE:
+			return Vector2(26.0, 26.0)
+		KIND_CHIMERA_BOSS:
+			return Vector2(34.0, 34.0)
+		_:
+			return BODY_SIZE
 
 
 func _sync_collision_shape_size(target_size: Vector2) -> void:
@@ -1134,10 +1172,10 @@ func _apply_kind_visual() -> void:
 	if body == null:
 		return
 	var s := _world_scale
+	body.size = _kind_body_size() * s
+	body.position = -body.size * 0.5
 	match _kind:
 		KIND_PLANT:
-			body.size = Vector2(18.0, 24.0) * s
-			body.position = Vector2(-9.0, -12.0) * s
 			body.color = Color(0.28, 0.68, 0.32, 1.0)
 			_set_eye(eye_left, Rect2(Vector2(-6.0, -7.0) * s, Vector2(3.0, 3.0) * s))
 			_set_eye(eye_right, Rect2(Vector2(3.0, -7.0) * s, Vector2(3.0, 3.0) * s))
@@ -1145,8 +1183,6 @@ func _apply_kind_visual() -> void:
 			if patch != null:
 				patch.visible = false
 		KIND_ELITE:
-			body.size = Vector2(26.0, 26.0) * s
-			body.position = Vector2(-13.0, -13.0) * s
 			body.color = Color(0.85, 0.4, 0.16, 1.0)
 			_set_eye(eye_left, Rect2(Vector2(-8.0, -7.0) * s, Vector2(4.0, 5.0) * s))
 			_set_eye(eye_right, Rect2(Vector2(4.0, -7.0) * s, Vector2(4.0, 5.0) * s))
@@ -1155,8 +1191,6 @@ func _apply_kind_visual() -> void:
 			if patch != null:
 				patch.visible = false
 		KIND_CHIMERA_BOSS:
-			body.size = Vector2(34.0, 34.0) * s
-			body.position = Vector2(-17.0, -17.0) * s
 			body.color = Color(0.55, 0.22, 0.7, 1.0)
 			_set_eye(eye_left, Rect2(Vector2(-10.0, -9.0) * s, Vector2(5.0, 6.0) * s))
 			_set_eye(eye_right, Rect2(Vector2(5.0, -9.0) * s, Vector2(5.0, 6.0) * s))
@@ -1168,8 +1202,6 @@ func _apply_kind_visual() -> void:
 				patch.size = Vector2(14.0, 14.0) * s
 				patch.color = Color(0.28, 0.68, 0.32, 1.0)
 		_:
-			body.size = Vector2(20.0, 20.0) * s
-			body.position = Vector2(-10.0, -10.0) * s
 			body.color = PLACEHOLDER_COLOR
 			_set_eye(eye_left, Rect2(Vector2(-6.0, -5.0) * s, Vector2(3.0, 4.0) * s))
 			_set_eye(eye_right, Rect2(Vector2(3.0, -5.0) * s, Vector2(3.0, 4.0) * s))
@@ -1201,9 +1233,10 @@ func get_modular_rig() -> ModularRigController:
 	return _modular_rig
 
 
-func _clear_modular_rig() -> void:
+func clear_modular_rig() -> void:
 	_modular_rig_meta_path = ""
 	if _modular_rig != null and is_instance_valid(_modular_rig):
+		_visual.remove_child(_modular_rig)
 		_modular_rig.queue_free()
 	_modular_rig = null
 	if _visual != null:
@@ -1233,45 +1266,47 @@ func _apply_profile_visual() -> void:
 	if _profile.has("modular_rig_meta"):
 		var rig_path := str(_profile["modular_rig_meta"])
 		if _modular_rig == null or _modular_rig_meta_path != rig_path:
-			_clear_modular_rig()
+			clear_modular_rig()
 			_modular_rig = ModularRigController.new()
 			_modular_rig.name = "ModularRig"
-			# 部件图集默认朝左；置于 _visual(scale.x = _facing) 内时以 scale.x = -1 抵消翻转方向。
-			_modular_rig.scale.x = -1.0
-			_modular_rig.position = Vector2(0.0, BODY_SIZE.y * 0.5)
 			_visual.add_child(_modular_rig)
 			var err := _modular_rig.load_from_meta(rig_path)
 			if err.is_empty():
 				_modular_rig_meta_path = rig_path
 			else:
 				push_warning("敌人部件图集加载失败：%s" % err)
-				_clear_modular_rig()
+				clear_modular_rig()
 		if _modular_rig != null:
+			# 图集朝左且已按 2× 制作，父节点负责最终朝向。
+			_modular_rig.scale = Vector2(-1.0, 1.0)
+			_modular_rig.position = Vector2(0.0, BODY_SIZE.y * 0.5)
+			if _uses_rig_geometry():
+				_modular_rig.scale *= _world_scale / ModularRigController.NATIVE_WORLD_SCALE
+				_modular_rig.position.y = _rig_foot_height()
 			for name: String in ["Body", "Outline", "Patch", "EyeLeft", "EyeRight"]:
 				var node := _visual.get_node_or_null(name) as CanvasItem
 				if node != null:
 					node.visible = false
 			return
 	else:
-		_clear_modular_rig()
+		clear_modular_rig()
 	var body := _visual.get_node_or_null("Body") as ColorRect
 	if body == null:
 		return
 	var outline := _visual.get_node_or_null("Outline") as ColorRect
 	var patch := _visual.get_node_or_null("Patch") as ColorRect
-	var body_size: Variant = _profile.get("body_size")
-	var size_changed := body_size is Vector2
+	var size_changed := _profile.has("body_size")
 	if size_changed:
-		body.size = body_size
-		body.position = -body_size * 0.5
-		_apply_profile_eyes(body_size)
+		body.size = get_body_size()
+		body.position = -body.size * 0.5
+		_apply_profile_eyes(body.size)
 	if _profile.has("body_color"):
 		body.color = _profile["body_color"]
 	# 边框统一按当前外形重算：外形变化时跟随，单独配置 outline_margin / outline_color
 	# 也生效（例如 {"outline_margin": 0.0} 必须把边框收起）。
 	var outline_configured := _profile.has("outline_color") or _profile.has("outline_margin")
 	if outline != null and (size_changed or outline_configured):
-		var outline_margin := float(_profile.get("outline_margin", 2.0))
+		var outline_margin := float(_profile.get("outline_margin", 2.0)) * _world_scale
 		var outline_shown := (outline.visible or outline_configured) and outline_margin > 0.0
 		var outline_color: Color = outline.color
 		if _profile.has("outline_color") and _profile["outline_color"] is Color:
@@ -1293,8 +1328,10 @@ func _apply_profile_visual() -> void:
 			if patch_color is Color:
 				patch.visible = true
 				patch.color = patch_color
-				patch.size = _profile.get("patch_size", Vector2(14.0, 14.0))
-				patch.position = _profile.get("patch_offset", Vector2(9.0, -17.0))
+				var patch_size: Vector2 = _profile.get("patch_size", Vector2(14.0, 14.0))
+				var patch_offset: Vector2 = _profile.get("patch_offset", Vector2(9.0, -17.0))
+				patch.size = patch_size * _world_scale
+				patch.position = patch_offset * _world_scale
 			else:
 				patch.visible = false
 
@@ -1364,7 +1401,7 @@ func _sync_telegraph() -> void:
 	if not _telegraph_active:
 		_telegraph.hide_telegraph()
 		return
-	_telegraph.show_telegraph(global_position.round(), _telegraph_direction, field_min_x, field_max_x)
+	_telegraph.show_telegraph(global_position.round(), _telegraph_direction, field_min_x, field_max_x, _world_scale)
 	_telegraph.set_progress(_telegraph_progress)
 
 
@@ -1405,7 +1442,7 @@ func _update_visual_anchor() -> void:
 		return
 	# B 通道：沿冲锋轴拉伸 + 垂直压缩 + 反向小幅后撤，全部只作用于 Visual。
 	var stretch := _telegraph_progress if _telegraph_active else 0.0
-	var recoil := -float(_telegraph_direction) * TELEGRAPH_RECOIL_PIXELS * stretch
+	var recoil := -float(_telegraph_direction) * TELEGRAPH_RECOIL_PIXELS * stretch * _world_scale
 	var anchor := get_visual_anchor()
 	_visual.position = anchor - global_position + Vector2(recoil, 0.0)
 	_visual.scale = Vector2(

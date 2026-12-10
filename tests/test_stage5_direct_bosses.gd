@@ -143,11 +143,13 @@ func test_direct_boss_wins_unlock_weapon_reselect_and_terminal_summary() -> void
 				assert_bool(run.submit_node_option_leave()).is_true()
 				continue
 			var room := run.get_current_room()
+			assert_float(room.world_scale).is_equal(2.0)
 			room.parameters.edit("enemy.death_fade_ticks", 2)
 			if node_type == BOSS:
 				assert_array(room.get_enemy_kinds()).is_equal([Enemy.KIND_CHIMERA_BOSS])
 				assert_str(room.get_enemy().get_profile().get("id", "")) \
 					.is_equal(expected_profiles[floor_index])
+				await _assert_run_boss_geometry(room, floor_index)
 			await get_tree().physics_frame
 			assert_bool(await BattleSettlement.win_node(room, run, node_type, floor_index)).is_true()
 			if node_type != BOSS:
@@ -165,6 +167,84 @@ func test_direct_boss_wins_unlock_weapon_reselect_and_terminal_summary() -> void
 	assert_bool(run.is_awaiting_weapon_reselect()).is_false()
 	assert_bool(run.get_run_state().is_run_completed()).is_true()
 	assert_int(run.get_run_state().floors_cleared).is_equal(3)
+
+
+func _assert_run_boss_geometry(room: BattleRoom, floor_index: int) -> void:
+	var boss := room.get_enemy()
+	var camera := room.get_node("Camera") as FollowCamera
+	assert_vector(camera.zoom).is_equal(Vector2.ONE)
+	assert_float(camera.min_x).is_equal(320.0)
+	assert_float(camera.max_x).is_equal(960.0)
+	if floor_index == 2:
+		assert_bool(boss.has_modular_rig()).is_false()
+		assert_vector(boss.get_body_size()).is_equal(Vector2(60, 96))
+		var volleys := _observe_volleys(boss)
+		assert_bool(await _wait_until(func() -> bool: return not volleys.is_empty(), 45)).is_true()
+		if not volleys.is_empty():
+			_assert_horizontal_volley(volleys.values()[0], 1, 280.0)
+		boss.apply_damage(boss.get_max_health() / 2, Vector2.ZERO, false)
+		assert_bool(await _wait_until(boss.is_phase_two, 5)).is_true()
+		assert_bool(await _wait_until(func() -> bool: return volleys.size() == 2, 130)).is_true()
+		if volleys.size() == 2:
+			_assert_horizontal_volley(volleys.values()[1], 3, 334.0)
+		return
+
+	assert_bool(boss.has_modular_rig()).is_true()
+	assert_array(boss.get_hurt_boxes()).has_size(2)
+	assert_vector(boss.get_contact_base_box().size).is_equal(Vector2(106, 128))
+	assert_vector(boss.get_hurt_base_boxes()[0].size).is_equal(Vector2(128, 146))
+	assert_bool(boss.get_attack_box().has_area()).is_false()
+	# 首层先处理开场齐射，再继续尚未走完的冲锋冷却和前摇。
+	var charged := await _wait_until(boss.is_charging, 180)
+	assert_bool(charged).override_failure_message("floor %d boss never charged" % floor_index).is_true()
+	if not charged:
+		return
+	assert_vector(boss.get_attack_box().size).is_equal(Vector2(96, 114))
+	assert_bool(HitboxResolver.overlaps(boss.get_contact_box(), boss.get_attack_box())).is_false()
+
+	var combat := room.get_node("RoomCombat") as RoomCombat
+	var player := room.get_player()
+	var player_position := player.global_position
+	var player_health := player.get_health()
+	player.global_position += boss.get_attack_box().get_center() - player.get_hurt_box().get_center()
+	assert_bool(HitboxResolver.overlaps(player.get_hurt_box(), boss.get_contact_box())).is_false()
+	var contacts := combat.get_contact_hit_count()
+	assert_bool(await _wait_until(func() -> bool: return combat.get_contact_hit_count() > contacts, 4)) \
+		.override_failure_message("floor %d claw did not settle contact outside the core" % floor_index) \
+		.is_true()
+	player.reset_for_room(player_position)
+	player.set_health(player_health)
+
+	# 让一枚弹道穿过躯干和头部的重叠带。真实 RoomCombat 只能结算一次。
+	var overlap := boss.get_hurt_boxes()[0].intersection(boss.get_hurt_boxes()[1])
+	assert_bool(overlap.has_area()).is_true()
+	var hit_count := combat.get_hit_count()
+	var source := overlap.get_center()
+	var health := boss.get_health()
+	assert_int(combat.request_player_volley([{
+		"origin": source,
+		"velocity": Vector2(1440, 0),
+		"damage": 3,
+		"penetration": 2,
+	}])).is_greater(0)
+	assert_bool(await _wait_until(func() -> bool: return boss.get_health() < health, 6)) \
+		.override_failure_message("floor %d boss did not take damage in the overlap" % floor_index) \
+		.is_true()
+	for tick in 4:
+		await get_tree().physics_frame
+	assert_int(combat.get_hit_count()).is_equal(hit_count + 1)
+	boss.apply_damage(boss.get_health() - boss.get_max_health() / 2, Vector2.ZERO, false)
+	assert_bool(await _wait_until(boss.is_phase_two, 12)) \
+		.override_failure_message("floor %d boss did not enter phase two" % floor_index).is_true()
+	assert_bool(boss.get_modular_rig().is_phase2()).is_true()
+	var rig_id := boss.get_modular_rig().get_instance_id()
+	room.request_room_reset()
+	for tick in 3:
+		await get_tree().physics_frame
+	var replacement := room.get_enemy()
+	assert_that(replacement).is_same(boss)
+	assert_int(replacement.get_modular_rig().get_instance_id()).is_not_equal(rig_id)
+	assert_bool(replacement.get_modular_rig().is_phase2()).is_false()
 
 
 func _new_room() -> BattleRoom:

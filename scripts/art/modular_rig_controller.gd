@@ -9,6 +9,7 @@ extends Node2D
 ## - 提供与画布外框解耦的接触框、受击框数组与攻击框查询接口。
 
 const ENEMY_SHADER_PATH := "res://scripts/actors/enemy_visual.gdshader"
+const NATIVE_WORLD_SCALE := 2.0
 
 var _meta: Dictionary = {}
 var _atlas_tex: Texture2D
@@ -142,16 +143,36 @@ func get_attack_box(key: String = "attack_claw_box") -> Rect2:
 	return _resolve_box(key)
 
 
-func _resolve_box(key: String) -> Rect2:
+## 战斗基准框以脚底为原点，使用朝右定义，独立于显示朝向与呼吸位移。
+func get_combat_contact_box() -> Rect2:
+	return _resolve_box("contact_box", false)
+
+
+func get_combat_hurtboxes() -> Array[Rect2]:
+	var boxes: Array[Rect2] = []
+	var hitboxes: Dictionary = _meta.get("hitboxes", {})
+	for key: String in hitboxes:
+		if key.begins_with("hurtbox"):
+			boxes.append(_resolve_box(key, false))
+	return boxes
+
+
+func get_combat_attack_box() -> Rect2:
+	return _resolve_box("attack_claw_box", false)
+
+
+func _resolve_box(key: String, preview := true) -> Rect2:
 	var hb: Dictionary = _meta.get("hitboxes", {})
 	var arr: Array = hb.get(key, [])
 	if arr.size() != 4:
 		return Rect2()
 	var rx := float(arr[0])
-	var ry := float(arr[1]) + float(get_breath_offset_y())
+	var ry := float(arr[1])
+	if preview:
+		ry += float(get_breath_offset_y())
 	var rw := float(arr[2])
 	var rh := float(arr[3])
-	if not _facing_left:
+	if not preview or not _facing_left:
 		rx = -(rx + rw)
 	return Rect2(rx, ry, rw, rh)
 
@@ -160,6 +181,7 @@ func _rebuild_parts() -> void:
 	if _parts_root == null:
 		return
 	for child in _parts_root.get_children():
+		_parts_root.remove_child(child)
 		child.queue_free()
 	if _atlas_tex == null or _meta.is_empty():
 		return

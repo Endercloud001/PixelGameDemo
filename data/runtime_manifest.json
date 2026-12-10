@@ -43,6 +43,7 @@
 		"res://assets/fonts/chill-bitmap-16px-ui.ttf",
 		"res://assets/fonts/chill-bitmap-OFL.txt",
 		"res://scenes/rooms/room_01.tscn",
+		"res://scenes/rooms/room_01_scale2x.tscn",
 		"res://scenes/actors/player.tscn",
 		"res://scenes/actors/enemy.tscn",
 		"res://scenes/ui/health_hud.tscn",

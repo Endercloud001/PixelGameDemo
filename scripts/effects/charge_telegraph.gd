@@ -28,17 +28,19 @@ var _direction := -1
 var _field_min_x := 0.0
 var _field_max_x := 0.0
 var _progress := 0.0
+var _world_scale := 1.0
 
 
 ## 打开地面带。origin 为敌人视觉锚点；field bounds 与敌人共用同一份参数。
-func show_telegraph(origin: Vector2, direction: int, field_min_x: float, field_max_x: float) -> void:
+func show_telegraph(origin: Vector2, direction: int, field_min_x: float, field_max_x: float,
+		world_scale := 1.0) -> void:
 	var next_direction := -1 if direction < 0 else 1
-	var next_ground_y := origin.y + BAND_GROUND_OFFSET
+	var next_ground_y := origin.y + BAND_GROUND_OFFSET * world_scale
 	if _active and is_equal_approx(_origin_x, origin.x) \
 			and _direction == next_direction \
 			and is_equal_approx(_field_min_x, field_min_x) \
 			and is_equal_approx(_field_max_x, field_max_x) \
-			and is_equal_approx(_ground_y, next_ground_y):
+			and is_equal_approx(_ground_y, next_ground_y) and is_equal_approx(_world_scale, world_scale):
 		return
 	_active = true
 	_origin_x = origin.x
@@ -46,6 +48,7 @@ func show_telegraph(origin: Vector2, direction: int, field_min_x: float, field_m
 	_direction = next_direction
 	_field_min_x = field_min_x
 	_field_max_x = field_max_x
+	_world_scale = world_scale
 	queue_redraw()
 
 
@@ -83,7 +86,7 @@ func get_band_rect() -> Rect2:
 		return Rect2()
 	var end_x := _field_max_x if _direction > 0 else _field_min_x
 	var left := minf(_origin_x, end_x)
-	return Rect2(left, _ground_y, absf(end_x - _origin_x), BAND_HEIGHT)
+	return Rect2(left, _ground_y, absf(end_x - _origin_x), BAND_HEIGHT * _world_scale)
 
 
 ## 预警带内由敌人一侧向终点推进的亮色填充（世界矩形，进度 0 时为空）。
@@ -109,8 +112,8 @@ func get_arrow_points() -> PackedVector2Array:
 		return points
 	var band := get_band_rect()
 	var end_x := _field_max_x if _direction > 0 else _field_min_x
-	var base_x := end_x - float(_direction) * ARROW_LENGTH
-	var tip_x := end_x + float(_direction) * ARROW_TIP_OVERSHOOT
+	var base_x := end_x - float(_direction) * ARROW_LENGTH * _world_scale
+	var tip_x := end_x + float(_direction) * ARROW_TIP_OVERSHOOT * _world_scale
 	var top := band.position.y
 	var bottom := band.end.y
 	var middle := band.position.y + band.size.y * 0.5
@@ -134,24 +137,25 @@ func _draw() -> void:
 		fill.position += local_offset
 		draw_rect(fill, FILL_COLOR)
 
-	var hatch_x := band.position.x + 4.0
+	var hatch_width := 4.0 * _world_scale
+	var hatch_x := band.position.x + hatch_width
 	while hatch_x < band.end.x:
 		draw_line(
 			Vector2(hatch_x, band.position.y),
-			Vector2(hatch_x - 4.0, band.end.y),
-			HATCH_COLOR, 1.0
+			Vector2(hatch_x - hatch_width, band.end.y),
+			HATCH_COLOR, _world_scale
 		)
-		hatch_x += 8.0
+		hatch_x += hatch_width * 2.0
 
 	draw_line(
 		band.position,
 		Vector2(band.end.x, band.position.y),
-		OUTLINE_COLOR, 1.0
+		OUTLINE_COLOR, _world_scale
 	)
 	draw_line(
 		Vector2(band.position.x, band.end.y),
 		band.end,
-		OUTLINE_COLOR, 1.0
+		OUTLINE_COLOR, _world_scale
 	)
 
 	var arrow := get_arrow_points()

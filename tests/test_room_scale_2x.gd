@@ -164,6 +164,49 @@ func test_scale2x_enemy_keeps_rig_parts_during_steady_physics_ticks() -> void:
 	assert_int(parts.get_child(0).get_instance_id()).is_equal(first_part_id)
 
 
+func test_scale2x_family_roles_scale_motion_volley_and_charge_once() -> void:
+	_room.set_node_mode(true)
+	_drive([])
+	for family: String in EnemyWaveCatalog.FAMILIES:
+		var chase := EnemyWaveCatalog.profile(family, EnemyWaveCatalog.ROLE_CHASE)
+		var ranged := EnemyWaveCatalog.profile(family, EnemyWaveCatalog.ROLE_RANGED)
+		var elite := EnemyWaveCatalog.profile(family, EnemyWaveCatalog.ROLE_ELITE)
+		_room.configure_wave(
+			[Enemy.KIND_CHASER, Enemy.KIND_PLANT, Enemy.KIND_ELITE],
+			[410.0, 480.0, 540.0], [chase, ranged, elite]
+		)
+		var enemies := _room.get_enemies()
+		assert_array(enemies.map(func(enemy: Enemy) -> float: return enemy.position.x)) \
+			.is_equal([820.0, 960.0, 1080.0])
+		await _advance(1)
+		assert_float(absf(enemies[0].velocity.x)).is_equal(float(chase.move_speed) * 2.0)
+		assert_float(absf(enemies[1].velocity.x)).is_equal(float(ranged.move_speed))
+		assert_float(absf(enemies[2].velocity.x)).is_equal(float(elite.move_speed) * 2.0)
+
+		var shots := []
+		enemies[1].projectile_requested.connect(
+			func(origin: Vector2, motion: Vector2, damage: int, size: Vector2) -> void:
+				shots.append([origin, motion, damage, size]),
+			CONNECT_ONE_SHOT
+		)
+		var fired := false
+		for ticks in 100:
+			if not fired and not shots.is_empty():
+				assert_float(absf(shots[0][1].x)).is_equal(float(ranged.attack.projectile_speed) * 2.0)
+				assert_vector(shots[0][3]).is_equal(ranged.attack.projectile_size * 2.0)
+				assert_int(shots[0][2]).is_equal(ranged.attack.projectile_damage)
+				fired = true
+			if enemies[2].is_charging():
+				assert_float(absf(enemies[2].velocity.x)).is_equal(float(elite.attack.charge_speed) * 2.0)
+				break
+			await _advance(1)
+		assert_bool(fired).is_true()
+		assert_bool(enemies[2].is_charging()).is_true()
+		_room.clear_pools()
+	assert_int(_room.get_active_projectile_count()).is_equal(0)
+	assert_that(_room.get_projectile_bounds()).is_equal(Rect2(36, 0, 1208, 328))
+
+
 func test_scale2x_ranged_move_animation_range_limits_and_enemy_size() -> void:
 	var enemy := _room.get_enemy()
 	var enemy_shape := (enemy.get_node("CollisionShape2D") as CollisionShape2D).shape as RectangleShape2D

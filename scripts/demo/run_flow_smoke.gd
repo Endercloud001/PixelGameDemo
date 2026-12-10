@@ -193,10 +193,25 @@ func _run_smoke() -> void:
 				if room == null:
 					_fail("null room at (%d, %d)" % [f, n])
 					return
+				var state_in_battle := _run.get_run_state()
+				var player := room.get_player()
+				var camera := room.get_node("Camera") as FollowCamera
+				if room.world_scale != 2.0 or camera.zoom != Vector2.ONE:
+					_fail("normal run did not enter the 2x room")
+					return
+				if player.get_benedictions() != state_in_battle.owned_benedictions \
+						or player.get_run_multipliers() != RunBuild.multipliers(
+							RunBuild.merge([], state_in_battle.all_marks())
+						):
+					_fail("battle did not install the run benedictions or marks")
+					return
+				print("SMOKE_RUN battle floor=%d node=%d type=%s scale=%.0f kinds=%s marks=%d benedictions=%s" % [
+					f, n, node_type, room.world_scale, room.get_enemy_kinds(),
+					state_in_battle.all_marks().size(), state_in_battle.owned_benedictions,
+				])
 				room.parameters.edit("enemy.death_fade_ticks", 2)
 				await get_tree().physics_frame
 				if not took_first_damage:
-					var player := room.get_player()
 					var enemies := room.get_enemies()
 					if enemies.is_empty():
 						_fail("no enemies to damage player at (%d, %d)" % [f, n])
@@ -221,7 +236,11 @@ func _run_smoke() -> void:
 				var shop_view := _run.get_shop_view()
 				var shop_state := _run.get_run_state()
 				var bought_slot := -1
-				for slot_index in shop_state.shop_slots().size():
+				var order := range(shop_state.shop_slots().size())
+				if shop_state.owned_benedictions.is_empty() and order.has(ShopInventory.BENEDICTION_SLOT):
+					order.erase(ShopInventory.BENEDICTION_SLOT)
+					order.push_front(ShopInventory.BENEDICTION_SLOT)
+				for slot_index in order:
 					if not shop_state.can_buy_shop_slot(slot_index):
 						continue
 					if not _run.submit_shop_purchase(slot_index):
@@ -235,6 +254,9 @@ func _run_smoke() -> void:
 				if bought_slot < 0:
 					_fail("no affordable shop slot at (%d, %d)" % [f, n])
 					return
+				print("SMOKE_RUN purchase floor=%d node=%d slot=%d item=%s" % [
+					f, n, bought_slot, shop_state.shop_slots()[bought_slot]["item_id"],
+				])
 				# 购买后必须仍驻留商店、当前节点未结算且地图不可见；只有显式离开才开放下一节点。
 				if not _run.is_awaiting_shop() or not shop_view.visible or shop_state.is_node_settled():
 					_fail("shop did not stay resident after purchase at (%d, %d)" % [f, n])
@@ -271,12 +293,16 @@ func _run_smoke() -> void:
 					return
 				if not _assert_map_after_leave(_run.get_event_view(), node_type, f, n):
 					return
+			print("SMOKE_RUN node_settled floor=%d node=%d type=%s" % [f, n, node_type])
 
 	if not healed_at_rest:
 		_fail("never healed at rest node during 24-node run")
 		return
 
 	var state := _run.get_run_state()
+	if state.owned_benedictions.is_empty():
+		_fail("24-node run did not purchase a benediction")
+		return
 	if state.seen_event_ids.size() != 6:
 		_fail("expected six unique events during the 24-node run")
 		return

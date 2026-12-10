@@ -8,7 +8,8 @@ signal terminal_receipt_saved(save_record: Dictionary)
 ## 每场战斗都实例化新的房间；切换界面或房间时清掉旧触点与鼠标攻击按住，
 ## 菜单点击不会变成战斗里的攻击按下沿。
 
-const ROOM_SCENE := preload("res://scenes/rooms/room_01.tscn")
+const ROOM_SCENE := preload("res://scenes/rooms/room_01_scale2x.tscn")
+const CHIMERA_RIG_META := "res://assets/sprites/enemies/chimera_boss_parts_meta.json"
 const PLAYABLE_TYPES: Array = [
 	RouteGenerator.TYPE_COMBAT,
 	RouteGenerator.TYPE_ELITE,
@@ -1133,6 +1134,10 @@ func _enter_battle(node_type: String = RouteGenerator.TYPE_COMBAT) -> void:
 		var profiles := battle_wave_profiles(
 			_run_state.seed_value, floor_index, node_index, node_type, route_variant
 		)
+		if node_type == RouteGenerator.TYPE_BOSS and floor_index < RouteGenerator.FLOOR_COUNT - 1:
+			if profiles.is_empty():
+				profiles.append({})
+			profiles[0]["modular_rig_meta"] = CHIMERA_RIG_META
 		_room.configure_wave(kinds, [], profiles)
 	_room_slot.add_child(_room)
 	_room.parameters.edit(

@@ -245,13 +245,16 @@ func _apply_room_reset() -> void:
 	cancel_hit_stop()
 	_combat_tick_frozen = false
 	clear_pools()
-	if _robot_boss_configured:
+	if _node_mode:
 		reset_battle_state()
+	_player.reset_for_room(_player_spawn.global_position)
+	if _robot_boss_configured:
 		_start_robot_boss()
+	elif _node_mode:
+		_spawn_wave(_wave_kinds, _wave_spawn_x, _wave_profiles)
 	else:
 		_spawn_enemy()
 	_camera.reset_for_room()
-	_player.reset_for_room(_player_spawn.global_position)
 	$HitboxOverlay.refresh()
 	_reset_queued = false
 	if not _debug_paused:
@@ -343,6 +346,7 @@ func get_player() -> Player:
 ## `profiles` 与 `kinds` 槽位对齐：每个槽位可带一份 `EnemyProfile` 结构的实例
 ## 外观 / 参数配置，空字典或缺失的槽位走 KIND 默认。对象池借还与复位会清空
 ## 上一场的实例配置，因此同一节点不会串用外观或参数。
+## 显式出生 X 使用 1× 房间坐标，进场时按 world_scale 换算。
 func configure_wave(kinds: Array, spawn_xs: Array = [], profiles: Array = []) -> void:
 	if _robot_boss_configured:
 		_robot_boss_configured = false
@@ -379,30 +383,33 @@ func configure_robot_boss() -> void:
 func _start_robot_boss() -> void:
 	_robot_boss = RobotBossEncounter.new()
 	_robot_boss.name = "RobotBossEncounter"
-	_robot_boss.position = RobotBossEncounter.POSITION
+	_robot_boss.position = RobotBossEncounter.POSITION * world_scale
+	_robot_boss.scale = Vector2.ONE * world_scale
 	add_child(_robot_boss)
 	_spawn_robot_batch()
 
 
 func _spawn_robot_batch() -> void:
 	var roles := _robot_boss.get_batch_roles()
-	var default_anchor := _spawn_point.global_position.x - 40.0
-	var min_anchor := ROBOT_SPAWN_MIN_X + (roles.size() - 1) * WAVE_SPAWN_GAP
+	var gap := WAVE_SPAWN_GAP * world_scale
+	var clearance := ROBOT_SPAWN_PLAYER_CLEARANCE * world_scale
+	var default_anchor := _spawn_point.global_position.x - 40.0 * world_scale
+	var min_anchor := to_global(Vector2(ROBOT_SPAWN_MIN_X * world_scale, 0.0)).x + (roles.size() - 1) * gap
 	if default_anchor < min_anchor:
 		return
 	var anchor := default_anchor
 	var player_x := _player.global_position.x
 	for index in roles.size():
-		var spawn_x := default_anchor - index * WAVE_SPAWN_GAP
-		if absf(spawn_x - player_x) < ROBOT_SPAWN_PLAYER_CLEARANCE:
+		var spawn_x := default_anchor - index * gap
+		if absf(spawn_x - player_x) < clearance:
 			# 整批移到玩家左侧，保留召唤物之间的间距。
-			anchor = clampf(player_x - ROBOT_SPAWN_FALLBACK_DISTANCE, min_anchor, default_anchor)
-			if player_x - anchor < ROBOT_SPAWN_PLAYER_CLEARANCE:
+			anchor = clampf(player_x - ROBOT_SPAWN_FALLBACK_DISTANCE * world_scale, min_anchor, default_anchor)
+			if player_x - anchor < clearance:
 				return
 			break
 	for index in roles.size():
 		var role: String = roles[index]
-		var spawn_x := anchor - index * WAVE_SPAWN_GAP
+		var spawn_x := anchor - index * gap
 		_acquire_enemy(EnemyWaveCatalog.kind_for_role(role), spawn_x,
 			RobotBossEncounter.summon_profile(role))
 
@@ -510,9 +517,9 @@ func _spawn_wave(
 		return
 	var base_x := _spawn_point.global_position.x
 	for index in kinds.size():
-		var spawn_x := base_x - float(index) * WAVE_SPAWN_GAP
+		var spawn_x := base_x - float(index) * WAVE_SPAWN_GAP * world_scale
 		if index < spawn_xs.size():
-			spawn_x = spawn_xs[index]
+			spawn_x = to_global(Vector2(spawn_xs[index] * world_scale, 0.0)).x
 		var profile: Dictionary = profiles[index] if index < profiles.size() else {}
 		_acquire_enemy(kinds[index], spawn_x, profile)
 
@@ -571,6 +578,7 @@ func _park_enemy(enemy: Enemy) -> void:
 	if enemy.get_parent() == _enemies:
 		_enemies.remove_child(enemy)
 	enemy.set_target(null)
+	enemy.clear_modular_rig()
 	enemy.on_death_fade_finished = Callable()
 	enemy.disable_mode = CollisionObject2D.DISABLE_MODE_REMOVE
 	_idle_enemies.add_child(enemy)

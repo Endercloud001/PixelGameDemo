@@ -59,6 +59,8 @@ static func build_scaled_parameters(base_snapshot: Dictionary, scale: float = SC
 	_set_if_present(result, "enemy.stop_distance", Enemy.DEFAULT_STOP_DISTANCE * scale)
 	_set_if_present(result, "enemy.fall_gravity", Enemy.DEFAULT_FALL_GRAVITY * scale)
 	_set_if_present(result, "enemy.knockback_speed", Enemy.DEFAULT_KNOCKBACK_SPEED * scale)
+	_set_if_present(result, "enemy.contact_inset_pixels", roundi(Enemy.DEFAULT_CONTACT_INSET_PIXELS * scale))
+	_set_if_present(result, "enemy.hurtbox_outset_pixels", roundi(Enemy.DEFAULT_HURTBOX_OUTSET_PIXELS * scale))
 	_set_if_present(result, "enemy.field_min_x", Enemy.DEFAULT_FIELD_MIN_X * scale)
 	_set_if_present(result, "enemy.field_max_x", Enemy.DEFAULT_FIELD_MAX_X * scale)
 

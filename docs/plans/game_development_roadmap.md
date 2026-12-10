@@ -43,7 +43,7 @@
 
 **「现在在哪」不从本文读，从 GitHub 读：** 实时阶段进度、开放事项与验收证据以 GitHub Issues / PR 为准，本文只保留阶段定义、闸门、归档索引与进入标准（[Issues](https://github.com/Endercloud001/PixelGameDemo/issues) · [Pull Requests](https://github.com/Endercloud001/PixelGameDemo/pulls)）。阶段编号与里程碑口径见 §6.2，闸门见 §3.2，进入 `/to-spec` 的判定见 §11；阶段收口后按 §3.2 的文档约定冻结规格与工单，并把只读入口记入下表。需要随每次 PR 手动改写的状态句一律不写。
 
-**历史归档索引（阶段 1–4 与阶段 3.5，只读）**
+**历史归档索引（阶段 1–5 与阶段 3.5，只读）**
 
 | 阶段 | 归档规格、工单与验收映射 | 复盘、决策与原型指针 |
 | --- | --- | --- |
@@ -52,6 +52,7 @@
 | 阶段 3（持久化，Issues `#62–#66`） | [`../archived/stage-3/`](../archived/stage-3/) | [阶段 3 复盘](../retro/retro_%2362-%2366_stage3_persistence.md) · [ADR-0004](../ADRs/0004-persistence-partition-and-atomic-save.md) |
 | 阶段 3.5（`640×360` 逻辑视口与 `ChillBitmap 16px` 单字库专项） | [阶段 3.5 决策计划](phase3.5-resolution-decision-plan.md) | [访谈纪要](../grilling/2026-12-09-phase3.5-resolution-grilling.md) · [ADR-0005](../ADRs/0005-logical-resolution-and-ui-font.md) · 原型指针 `origin/prototype/ui-clarity@0615e82`（不合入 `main`） |
 | 阶段 4（武器与构筑广度，Issues `#75–#81`） | [`../archived/stage-4/`](../archived/stage-4/) | [G8 复盘](../retro/retro_%2375-%2381_stage4_weapons_and_build.md) · [ADR-0006](../ADRs/0006-four-weapons-and-build-carryover.md) |
+| 阶段 5（内容广度，Issues `#93–#104`） | [`../archived/stage-5/`](../archived/stage-5/) | [G8 复盘](../retro/retro_%2393-%23104_stage5_content_breadth.md) · [ADR-0007](../ADRs/0007-stage5-content-breadth-architecture.md) · 原型指针 `origin/prototype/t5-5-telegraph@e3e296a`、`origin/prototype/d4-cat@fad574e`（不合入 `main`） |
 
 表中的 PR 编号只作历史追溯，不代表当前状态；`docs/archived/` 由归档只读守卫保护，内容不再更新。
 

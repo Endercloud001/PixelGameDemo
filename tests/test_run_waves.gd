@@ -110,24 +110,26 @@ func _assert_room_wave_matches(
 	assert_array(room.get_enemy_kinds()).is_equal(expected_kinds)
 	var enemies := room.get_enemies()
 	assert_int(enemies.size()).is_equal(expected_kinds.size())
+	assert_float(room.world_scale).is_equal(2.0)
 	for index in enemies.size():
 		var enemy := enemies[index]
 		var profile: Dictionary = expected_profiles[index]
 		assert_str(enemy.get_kind()).is_equal(expected_kinds[index])
 		assert_dict(enemy.get_profile()).is_equal(profile)
 		assert_bool(str(profile["id"]).begins_with(family)).is_true()
-		var body_size: Vector2 = profile["body_size"]
+		var canonical_size: Vector2 = profile["body_size"]
+		var body_size := canonical_size * 2.0
 		assert_vector(enemy.get_body_size()).is_equal(body_size)
 		# 接触 / 受击基准框随实例外形同步，再由共享收缩/外扩像素派生实际判定框。
 		assert_vector(enemy.get_contact_base_box().size).is_equal(body_size)
 		assert_vector(enemy.get_hurt_base_box().size).is_equal(body_size)
-		assert_vector(enemy.get_contact_box().size).is_equal(body_size - Vector2(4.0, 4.0))
-		assert_vector(enemy.get_hurt_box().size).is_equal(body_size + Vector2(4.0, 4.0))
+		assert_vector(enemy.get_contact_box().size).is_equal(body_size - Vector2(8.0, 8.0))
+		assert_vector(enemy.get_hurt_box().size).is_equal(body_size + Vector2(8.0, 8.0))
 		assert_int(enemy.get_max_health()).is_equal(int(profile["max_health"]))
 		assert_int(enemy.get_health()).is_equal(int(profile["max_health"]))
 		assert_int(enemy.get_contact_damage()).is_equal(int(profile["contact_damage"]))
-		assert_float(enemy.get_move_speed()).is_equal(float(profile["move_speed"]))
-		assert_float(enemy.get_stop_distance()).is_equal(float(profile["stop_distance"]))
+		assert_float(enemy.get_move_speed()).is_equal(2.0 * float(profile["move_speed"]))
+		assert_float(enemy.get_stop_distance()).is_equal(2.0 * float(profile["stop_distance"]))
 
 
 func test_floor1_normal_wave_is_one_or_two_chasers_and_plants() -> void:
@@ -150,9 +152,8 @@ func test_floor1_normal_wave_is_one_or_two_chasers_and_plants() -> void:
 		assert_int(enemy.get_contact_damage()).is_equal(10)
 		assert_bool(enemy.get_profile().is_empty()).is_true()
 	if expected.size() == 2:
-		assert_bool(is_equal_approx(
-			room.get_enemies()[0].position.x, room.get_enemies()[1].position.x
-		)).is_false()
+		assert_float(room.get_enemies()[0].position.x - room.get_enemies()[1].position.x) \
+			.is_equal(160.0)
 
 
 func test_same_seed_replays_the_same_first_wave() -> void:

@@ -17,6 +17,7 @@ const FANTASY_BEAST := "fantasy_beast"
 const ROBOT := "robot"
 
 const IDS: Array[String] = [DEFAULT, FANTASY_BEAST, ROBOT]
+const TILESET_META_PATH := "res://assets/sprites/tiles/room_tileset_32_meta.json"
 
 const THEMES := {
 	DEFAULT: {
@@ -92,3 +93,27 @@ static func colors(theme_id: String) -> Dictionary:
 	var theme := snapshot(theme_id)
 	theme.erase("decor")
 	return theme
+
+
+## 读取主题对应的 32×32 灰盒图集元数据（若文件或主题条目缺失则返回空字典）。
+static func get_tileset_spec(theme_id: String, meta_path: String = TILESET_META_PATH) -> Dictionary:
+	var file := FileAccess.open(meta_path, FileAccess.READ)
+	if file == null:
+		return {}
+	var parsed: Variant = JSON.parse_string(file.get_as_text())
+	if not (parsed is Dictionary):
+		return {}
+	var themes: Dictionary = (parsed as Dictionary).get("themes", {})
+	var normalized := normalize(theme_id)
+	var entry: Variant = themes.get(normalized, {})
+	return (entry as Dictionary).duplicate(true) if entry is Dictionary else {}
+
+
+## 加载主题对应的 32×32 索引色 TileSet 图集纹理。
+static func load_tileset_texture(theme_id: String, meta_path: String = TILESET_META_PATH) -> Texture2D:
+	var spec := get_tileset_spec(theme_id, meta_path)
+	var rel_path: String = str(spec.get("path", spec.get("atlas_path", "")))
+	if rel_path.is_empty():
+		return null
+	var res_path := rel_path if rel_path.begins_with("res://") else "res://" + rel_path
+	return load(res_path) as Texture2D

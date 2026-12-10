@@ -70,7 +70,7 @@ func _battle(floor_index: int, node_type: String, inspect: bool) -> void:
 			assert_array(room.get_enemy_kinds()).contains_exactly_in_any_order([
 				Enemy.KIND_CHASER, Enemy.KIND_PLANT,
 			])
-			player.position.x = 225.0
+			player.position.x = 225.0 * room.world_scale
 			assert_bool(await _wait_for(func(): return room.get_active_projectile_count() > 0)).is_true()
 			var projectile := room.get_active_projectiles()[0] as EnemyProjectile
 			assert_int(projectile.damage).is_equal(Enemy.PLANT_PROJECTILE_DAMAGE)
@@ -91,9 +91,13 @@ func _battle(floor_index: int, node_type: String, inspect: bool) -> void:
 			assert_bool(boss.take_damage(45, player.global_position)).is_true()
 			assert_int(boss.get_health()).is_equal(45)
 			assert_bool(await _wait_for(boss.is_phase_two, 12)).is_true()
-			# 半血后仍可被真实挥砍命中。固定站位，避免冲撞把 Boss 拉出剑程。
+			# 半血后仍可被真实挥砍命中；固定在接触核心之外，避免把这一刀误测成碰伤。
 			boss.set_physics_process(false)
-			boss.position = player.position + Vector2(32, 4)
+			boss.global_position = player.global_position + Vector2(0.0, 4.0 * room.world_scale)
+			var player_hurt := player.get_hurt_box()
+			boss.global_position.x += player_hurt.end.x - boss.get_contact_box().position.x + 4.0 * room.world_scale
+			assert_bool(HitboxResolver.overlaps(player_hurt, boss.get_contact_box())).is_false()
+			var player_health := player.get_health()
 			var slash := ActionState.of_axis(0.0)
 			slash.attack_pressed = true
 			var input := ScriptedInputSource.new()
@@ -102,6 +106,7 @@ func _battle(floor_index: int, node_type: String, inspect: bool) -> void:
 			var combat := room.get_node("RoomCombat") as RoomCombat
 			assert_bool(await _wait_for(func(): return combat.get_hit_count() == 1, 20)).is_true()
 			assert_int(boss.get_health()).is_less(45)
+			assert_int(player.get_health()).is_equal(player_health)
 			boss.set_physics_process(true)
 
 	for index in enemies.size():

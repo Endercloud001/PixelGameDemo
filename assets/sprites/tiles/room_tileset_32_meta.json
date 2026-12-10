@@ -1,0 +1,102 @@
+{
+  "schema_version": "1.0.0",
+  "asset_status": "prototype_structural_only",
+  "tile_size": 32,
+  "floor_thickness_px": 32,
+  "platform_thickness_px": 12,
+  "slots": {
+    "floor_left": [
+      0,
+      0
+    ],
+    "floor_mid": [
+      1,
+      0
+    ],
+    "floor_right": [
+      2,
+      0
+    ],
+    "floor_sub": [
+      3,
+      0
+    ],
+    "wall_left": [
+      4,
+      0
+    ],
+    "wall_right": [
+      5,
+      0
+    ],
+    "wall_cap": [
+      6,
+      0
+    ],
+    "pillar_bg": [
+      7,
+      0
+    ],
+    "platform_left": [
+      0,
+      1
+    ],
+    "platform_mid": [
+      1,
+      1
+    ],
+    "platform_right": [
+      2,
+      1
+    ],
+    "trim_accent": [
+      3,
+      1
+    ],
+    "grid_marker": [
+      4,
+      1
+    ]
+  },
+  "themes": {
+    "default": {
+      "path": "assets/sprites/tiles/room_theme_default_32_proto.png",
+      "atlas_size": [
+        256,
+        64
+      ],
+      "file_size_bytes": 1088,
+      "background_rgb": [
+        24,
+        26,
+        36
+      ]
+    },
+    "fantasy_beast": {
+      "path": "assets/sprites/tiles/room_theme_fantasy_beast_32_proto.png",
+      "atlas_size": [
+        256,
+        64
+      ],
+      "file_size_bytes": 1088,
+      "background_rgb": [
+        19,
+        32,
+        25
+      ]
+    },
+    "robot": {
+      "path": "assets/sprites/tiles/room_theme_robot_32_proto.png",
+      "atlas_size": [
+        256,
+        64
+      ],
+      "file_size_bytes": 1083,
+      "background_rgb": [
+        16,
+        24,
+        40
+      ]
+    }
+  }
+}

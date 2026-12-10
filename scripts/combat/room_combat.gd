@@ -19,6 +19,16 @@ const PLAYER_PROJECTILE_CAPACITY := 8
 const BOW_GOLD := Color(1.0, 0.78, 0.26)
 const BOW_LINE := Color(0.65, 0.88, 0.98, 0.76)
 const BOW_DIM := Color(0.65, 0.88, 0.98, 0.28)
+const STAFF_ORB_OUTER := Color(0.58, 0.34, 0.96, 0.68)
+const STAFF_ORB_CORE := Color(0.88, 0.78, 1.0, 1.0)
+const BOW_ARROW_TAP := Color(0.76, 0.88, 0.96, 1.0)
+const BOW_ARROW_CHARGE := Color(0.95, 0.86, 0.54, 1.0)
+const BOW_ARROW_OVERLOAD := Color(0.96, 0.42, 0.28, 1.0)
+const BOW_RANGE_TAP := 240.0
+const BOW_RANGE_CHARGE_MAX := 360.0
+const BOW_RANGE_PERFECT := 440.0
+const BOW_RANGE_OVERLOAD := 300.0
+const STAFF_RANGE_BASE := 260.0
 const STAFF_RAY_WIDTH := 2.0
 const STAFF_BEAM_WIDTH := 8.0
 const SNOWBALL_RADIUS := 6
@@ -219,7 +229,11 @@ func _physics_process(delta: float) -> void:
 	for enemy in _enemies.duplicate():
 		if not is_instance_valid(enemy) or not enemy.can_contact_attack():
 			continue
-		if HitboxResolver.overlaps(_player.get_hurt_box(), enemy.get_contact_box()):
+		var player_hurt := _player.get_hurt_box()
+		var hit_contact := HitboxResolver.overlaps(player_hurt, enemy.get_contact_box())
+		var enemy_attack: Rect2 = enemy.get_attack_box()
+		var hit_attack := enemy_attack.size.x > 0.0 and HitboxResolver.overlaps(player_hurt, enemy_attack)
+		if hit_contact or hit_attack:
 			if _settle_damage(_player, enemy):
 				return
 
@@ -239,7 +253,7 @@ func _advance_ranged() -> void:
 	actions.staff_hold_ticks = staff_hold_ticks
 	actions.staff_repeat_ticks = staff_repeat_ticks
 
-	var origin := _player.get_visual_anchor()
+	var origin := _player.get_ranged_origin()
 	if bow:
 		var idle := actions.bow_phase == WeaponActionsScript.BowPhase.IDLE
 		var lost_target := _aim_spawn_serial != -1 and not _valid_lock()
@@ -261,6 +275,30 @@ func _advance_ranged() -> void:
 		_select_bow_target(origin)
 
 
+func _room_world_scale() -> float:
+	var parent := get_parent()
+	if parent != null and "world_scale" in parent:
+		return maxf(1.0, float(parent.get("world_scale")))
+	return 1.0
+
+
+func _bow_max_range(attack_kind: String, progress: float) -> float:
+	var scale := _room_world_scale()
+	match attack_kind:
+		"perfect":
+			return BOW_RANGE_PERFECT * scale
+		"overload":
+			return BOW_RANGE_OVERLOAD * scale
+		"charge":
+			return lerpf(BOW_RANGE_TAP, BOW_RANGE_CHARGE_MAX, clampf(progress, 0.0, 1.0)) * scale
+		_:
+			return BOW_RANGE_TAP * scale
+
+
+func _staff_max_range() -> float:
+	return STAFF_RANGE_BASE * _room_world_scale()
+
+
 func _fire_ranged(attack: WeaponActionsScript.RangedAttack, target: Enemy, origin: Vector2) -> void:
 	var direction := Vector2(float(_player.facing), 0)
 	if is_instance_valid(target):
@@ -268,9 +306,29 @@ func _fire_ranged(attack: WeaponActionsScript.RangedAttack, target: Enemy, origi
 		if not offset.is_zero_approx():
 			direction = offset.normalized()
 	var base_damage := _player.get_attack_damage()
+	var scale := _room_world_scale()
+	var charge_progress := attack.charge_progress
+	var arrow_color := BOW_ARROW_TAP
+	var arrow_gravity := 32.0 * scale
+	var arrow_charge_ratio := 0.3
+	match attack.kind:
+		"perfect":
+			arrow_color = BOW_GOLD
+			arrow_gravity = 0.0
+			arrow_charge_ratio = 1.0
+		"overload":
+			arrow_color = BOW_ARROW_OVERLOAD
+			arrow_gravity = 18.0 * scale
+			arrow_charge_ratio = 0.85
+		"charge":
+			arrow_color = BOW_ARROW_TAP.lerp(BOW_ARROW_CHARGE, charge_progress)
+			arrow_gravity = lerpf(24.0, 4.0, charge_progress) * scale
+			arrow_charge_ratio = clampf(0.4 + charge_progress * 0.5, 0.4, 0.9)
 	var main := {"origin": origin, "velocity": direction * attack.speed,
 		"damage": base_damage * attack.damage_scale, "base_damage": base_damage,
-		"penetration": attack.penetration, "color": Color(0.67, 0.91, 1.0)}
+		"penetration": attack.penetration, "visual_style": "arrow", "color": arrow_color,
+		"max_distance": _bow_max_range(attack.kind, charge_progress),
+		"gravity": arrow_gravity, "charge_ratio": arrow_charge_ratio}
 	var actions := _player.weapon_actions
 	var perfect := attack.kind == "perfect"
 	var airborne := not _player.is_grounded()
@@ -333,7 +391,7 @@ func _fire_staff(attack: WeaponActionsScript.RangedAttack, origin: Vector2) -> v
 						and origin.distance_squared_to(enemy.get_visual_anchor()) <= pow(params.radius_pixels, 2):
 					enemy.apply_status(&"petrification", &"petrify", 1.0, int(params.petrify_ticks))
 			return
-	var target := _find_target(origin)
+	var target := _find_target(origin, _staff_max_range())
 	var direction := Vector2(_player.facing, 0)
 	if target != null and target.get_visual_anchor() != origin:
 		direction = origin.direction_to(target.get_visual_anchor())
@@ -348,7 +406,8 @@ func _fire_staff(attack: WeaponActionsScript.RangedAttack, origin: Vector2) -> v
 	var tap := attack.kind != "hold"
 	var spec := {"origin": origin, "velocity": direction * attack.speed,
 		"damage": base * attack.damage_scale, "base_damage": base, "penetration": attack.penetration,
-		"source_kind": "tap" if tap else "hold", "hit_effects": {"staff_intent": "tap" if tap else "hold"}}
+		"source_kind": "tap" if tap else "hold", "hit_effects": {"staff_intent": "tap" if tap else "hold"},
+		"visual_style": "orb", "color": STAFF_ORB_CORE, "max_distance": _staff_max_range()}
 	if attack.kind == "snowball":
 		spec["radius"] = SNOWBALL_RADIUS
 		spec.hit_effects["ice_slow"] = actions.mechanic("ice_lance").permanent_slow_ratio
@@ -383,7 +442,9 @@ func _fire_staff_ray(attack: WeaponActionsScript.RangedAttack, origin: Vector2,
 	for enemy in _enemies.duplicate():
 		if not is_instance_valid(enemy) or not enemy.is_targetable():
 			continue
-		var fraction := PlayerProjectileScript.entry_fraction(origin, end, enemy.get_hurt_box().grow(width / 2.0))
+		var fraction := INF
+		for box: Rect2 in enemy.get_hurt_boxes():
+			fraction = minf(fraction, PlayerProjectileScript.entry_fraction(origin, end, box.grow(width / 2.0)))
 		if fraction < 1.0 and _solid_wall_hit(origin, enemy.get_visual_anchor()).is_empty():
 			_apply_damage(enemy, attack_id, base * attack.damage_scale, origin, base, "beam",
 				0.0, true, "super_beam" if beam else "hold")
@@ -431,7 +492,7 @@ func _valid_lock() -> bool:
 
 
 func _select_bow_target(origin: Vector2) -> void:
-	_aim_target = _find_target(origin)
+	_aim_target = _find_target(origin, BOW_RANGE_PERFECT * _room_world_scale())
 	_aim_blocked = false
 	_aim_spawn_serial = _aim_target.spawn_serial if _aim_target != null else -1
 
@@ -524,11 +585,15 @@ func _advance_burn_zones() -> void:
 		if not is_instance_valid(enemy) or not enemy.is_targetable():
 			continue
 		var strongest: BurnZone
-		var box := enemy.get_hurt_box()
+		var hurt_boxes := enemy.get_hurt_boxes()
 		for zone: BurnZone in zones:
-			var nearest := zone.center.clamp(box.position, box.end)
-			if zone.center.distance_squared_to(nearest) <= pow(zone.params.zone_radius_pixels, 2) \
-					and (strongest == null or int(zone.params.burn_damage) > int(strongest.params.burn_damage)):
+			var in_zone := false
+			for box: Rect2 in hurt_boxes:
+				var nearest := zone.center.clamp(box.position, box.end)
+				if zone.center.distance_squared_to(nearest) <= pow(zone.params.zone_radius_pixels, 2):
+					in_zone = true
+					break
+			if in_zone and (strongest == null or int(zone.params.burn_damage) > int(strongest.params.burn_damage)):
 				strongest = zone
 		if strongest == null:
 			if _burn_targets.has(enemy.get_spawn_id()):
@@ -643,7 +708,7 @@ func _sweep_melee(actions: WeaponActionsScript, params: Dictionary) -> void:
 	for enemy in _enemies.duplicate():
 		if not is_instance_valid(enemy) or not enemy.is_targetable():
 			continue
-		if HitboxResolver.overlaps(box, enemy.get_hurt_box()):
+		if _overlaps_any_hurtbox(box, enemy):
 			continue
 		var point: Vector2 = enemy.get_visual_anchor()
 		if origin.distance_squared_to(point) > radius * radius:
@@ -660,7 +725,7 @@ func _sweep_melee(actions: WeaponActionsScript, params: Dictionary) -> void:
 func _settle_player_attack(enemy: Enemy, actions: WeaponActionsScript, mechanics: Dictionary) -> void:
 	if not _player.has_attack_box() or not enemy.is_targetable() or _player.is_attack_target_resolved(enemy):
 		return
-	if not HitboxResolver.overlaps(_player.get_attack_box(), enemy.get_hurt_box()):
+	if not _overlaps_any_hurtbox(_player.get_attack_box(), enemy):
 		return
 	var origin := _player.get_visual_anchor()
 	var base_damage := _melee_base_damage
@@ -893,8 +958,28 @@ func _draw() -> void:
 	for item in _projectile_pool.active_items():
 		var projectile := item as PlayerProjectileScript
 		var point := to_local(projectile.position).round()
-		if projectile.radius > 0:
-			draw_circle(point, projectile.radius, projectile.color)
+		if projectile.visual_style == "arrow":
+			var dir := projectile.velocity.normalized() if not projectile.velocity.is_zero_approx() else Vector2(1.0, 0.0)
+			var perp := dir.orthogonal()
+			var shaft_len := lerpf(9.0, 15.0, projectile.charge_ratio)
+			var tail := (point - dir * shaft_len).round()
+			draw_line(tail, point, projectile.color, 2.0 if projectile.charge_ratio >= 0.85 else 1.5)
+			var tip := PackedVector2Array([
+				(point + dir * 4.0).round(),
+				(point - dir * 2.0 + perp * 3.0).round(),
+				(point - dir * 2.0 - perp * 3.0).round(),
+			])
+			draw_colored_polygon(tip, Color(1.0, 0.98, 0.88, 1.0) if projectile.charge_ratio >= 0.85 else projectile.color)
+			var fletch_a := (tail - dir * 2.0 + perp * 2.5).round()
+			var fletch_b := (tail - dir * 2.0 - perp * 2.5).round()
+			draw_line(tail + dir * 2.0, fletch_a, Color(0.92, 0.38, 0.32, 0.95), 1.0)
+			draw_line(tail + dir * 2.0, fletch_b, Color(0.92, 0.38, 0.32, 0.95), 1.0)
+		elif projectile.visual_style == "orb" or projectile.radius > 0:
+			var orb_r := maxf(4.0, float(projectile.radius))
+			draw_circle(point, orb_r + 1.5, STAFF_ORB_OUTER)
+			draw_circle(point, orb_r * 0.6, projectile.color)
+			var dir_orb := projectile.velocity.normalized() if not projectile.velocity.is_zero_approx() else Vector2(1.0, 0.0)
+			draw_circle((point - dir_orb * (orb_r + 2.5)).round(), 1.5, STAFF_ORB_OUTER)
 		else:
 			var tail := (point - projectile.velocity.normalized() * 5.0).round()
 			draw_line(point, tail, projectile.color, 2.0)
@@ -968,7 +1053,7 @@ func _has_bow_preview() -> bool:
 
 func _draw_bow() -> void:
 	var actions := _player.weapon_actions
-	var origin := to_local(_player.get_visual_anchor())
+	var origin := to_local(_player.get_ranged_origin())
 	var target := origin + Vector2(40.0 * _player.facing, 0.0)
 	var locked := _valid_lock()
 	if locked:
@@ -981,7 +1066,7 @@ func _draw_bow() -> void:
 		draw_rect(Rect2(target - Vector2(3, 3), Vector2(6, 6)), tint, false, 1.0)
 	if not actions.allows_bow_charge() or actions.bow_phase == WeaponActionsScript.BowPhase.IDLE:
 		return
-	var bar := origin + Vector2(-16, -20)
+	var bar := (to_local(_player.get_visual_anchor()) + Vector2(-16, -60)) if _player.is_catgirl_sprite_enabled() else (origin + Vector2(-16, -20))
 	draw_rect(Rect2(bar, Vector2(32, 4)), Color(0.10, 0.14, 0.18))
 	var fill := BOW_GOLD if actions.bow_progress() >= bow_perfect_start and actions.bow_progress() < bow_perfect_end else BOW_LINE
 	if actions.bow_phase == WeaponActionsScript.BowPhase.WAIT_RELEASE:
@@ -1011,5 +1096,14 @@ func _play_perfect_cue() -> void:
 		stream.data = pcm
 		_cue_player = AudioStreamPlayer.new()
 		_cue_player.stream = stream
+		_cue_player.volume_db = linear_to_db(0.5)
 		add_child(_cue_player)
+	_cue_player.volume_db = linear_to_db(0.5)
 	_cue_player.play()
+
+
+func _overlaps_any_hurtbox(query_box: Rect2, enemy: Enemy) -> bool:
+	for hurt_box: Rect2 in enemy.get_hurt_boxes():
+		if HitboxResolver.overlaps(query_box, hurt_box):
+			return true
+	return false

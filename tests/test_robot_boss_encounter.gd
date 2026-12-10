@@ -259,6 +259,13 @@ func test_robot_boss_resume_rolls_back_battle_and_preserves_weapon_reselect() ->
 	assert_bool(is_instance_valid(computer)).is_true()
 	if computer == null:
 		return
+	assert_float(room.world_scale).is_equal(2.0)
+	assert_vector((computer as Node2D).position).is_equal(Vector2(1168, 328))
+	assert_vector((computer as Node2D).scale).is_equal(Vector2(2, 2))
+	var first_batch := room.get_enemies()
+	assert_float(first_batch[0].position.x).is_equal(1040.0)
+	assert_float(first_batch[1].position.x).is_equal(880.0)
+	assert_float(first_batch[0].get_move_speed()).is_equal(92.0)
 	Settlement.defeat_all(room)
 	assert_int(_segments(room)).is_equal(2)
 	assert_dict(store.read().envelope).is_equal(boundary)

@@ -42,6 +42,9 @@ jobs:
       - name: Check portable agent dispatch
         run: python -B -m unittest discover -s scripts/hooks -v
 
+      - name: Install sprite baking test dependency
+        run: python -m pip install Pillow==12.2.0
+
       - name: Check offline Android evidence tooling
         run: python -B -m unittest discover -s scripts/tools -v
 

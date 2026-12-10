@@ -285,3 +285,109 @@ func test_invalid_instance_profile_is_rejected_without_mutating_the_enemy() -> v
 	})).is_false()
 	assert_vector(enemy.get_body_size()).is_equal(Vector2(20.0, 20.0))
 	assert_bool(enemy.get_profile().is_empty()).is_true()
+
+
+func test_custom_contact_box_overrides_body_box_and_prevents_air_hit() -> void:
+	var profile := {
+		"id": "giant_tight_contact",
+		"body_size": Vector2(80.0, 80.0),
+		"contact_box": Rect2(-10.0, -10.0, 20.0, 20.0),
+		"contact_inset_pixels": 0,
+		"move_speed": 0.0,
+	}
+	_arm_wave([Enemy.KIND_CHASER], [400.0], [profile])
+	var giant := _room.get_enemy()
+	assert_that(giant.get_contact_base_box()).is_equal(Rect2(-10.0, -10.0, 20.0, 20.0))
+
+	# 玩家站在 80x80 外形内但在 20x20 接触框外：不得触发空气接触伤害。
+	_player.position = Vector2(372.0, GROUND_Y)
+	_drive([])
+	var hp_before := _player.get_health()
+	await _advance(3)
+	assert_int(_player.get_health()).is_equal(hp_before)
+
+
+func test_multi_hurtbox_rects_support_disjoint_parts_and_projectile_hits() -> void:
+	var profile := {
+		"id": "boss_two_part_hurtbox",
+		"hurtbox_rects": [
+			Rect2(-12.0, -12.0, 24.0, 24.0),
+			Rect2(-10.0, -56.0, 20.0, 18.0),
+		],
+		"hurtbox_outset_pixels": 0,
+		"move_speed": 0.0,
+	}
+	_arm_wave([Enemy.KIND_CHASER], [400.0], [profile])
+	var boss := _room.get_enemy()
+	await _advance(1)
+	var boxes: Array[Rect2] = boss.get_hurt_boxes()
+	assert_int(boxes.size()).is_equal(2)
+
+	# 向上方头部受击框发射一枚水平弹体：应命中扣血。
+	var head_center := boxes[1].get_center()
+	var combat := _room.get_node("RoomCombat") as RoomCombat
+	var hp_before := boss.get_health()
+	combat.request_player_volley([{
+		"origin": Vector2(head_center.x - 40.0, head_center.y),
+		"velocity": Vector2(480.0, 0.0),
+		"damage": 10,
+	}])
+	await _advance(12)
+	assert_int(boss.get_health()).is_less(hp_before)
+
+	# 归还对象池后必须恢复为单受击框且清空攻击框。
+	_room.configure_wave([Enemy.KIND_CHASER], [420.0])
+	var reused := _room.get_enemy()
+	assert_int(reused.get_hurt_boxes().size()).is_equal(1)
+	assert_that(reused.get_attack_base_box()).is_equal(Rect2())
+
+
+func test_attack_box_activates_only_during_charge_and_hits_player() -> void:
+	var profile := {
+		"id": "boss_attack_box",
+		"contact_box": Rect2(-6.0, -6.0, 12.0, 12.0),
+		"contact_inset_pixels": 0,
+		"attack_box": Rect2(8.0, -14.0, 36.0, 28.0),
+		"attack": {
+			"opening_cooldown_ticks": 0,
+			"windup_ticks": 4,
+			"charge_speed": 10.0,
+		},
+	}
+	_arm_wave([Enemy.KIND_ELITE], [400.0], [profile])
+	var elite := _room.get_enemy()
+	# 玩家位于精英左侧 26 px：在 contact_box 外，但落入朝左镜像后的 attack_box 内。
+	_player.position = Vector2(374.0, GROUND_Y)
+	_drive([])
+	var hp_before := _player.get_health()
+
+	# 蓄力前摇期间 attack_box 必须为空，不得伤人。
+	await _advance(2)
+	assert_str(elite.get_behavior_state()).is_equal(Enemy.BEHAVIOR_WINDUP)
+	assert_that(elite.get_attack_box()).is_equal(Rect2())
+	assert_int(_player.get_health()).is_equal(hp_before)
+
+	# 进入冲锋有效帧后 attack_box 激活并命中玩家。
+	await _advance(6)
+	assert_int(_player.get_health()).is_less(hp_before)
+
+
+func test_enemy_profile_modular_rig_attaches_and_resets_cleanly() -> void:
+	assert_str(EnemyProfile.validate({"modular_rig_meta": ""})).is_not_empty()
+	assert_str(EnemyProfile.validate({"modular_rig_meta": 123})).is_not_empty()
+	var valid_meta := "res://assets/sprites/enemies/chimera_boss_parts_meta.json"
+	assert_str(EnemyProfile.validate({"modular_rig_meta": valid_meta})).is_empty()
+
+	var runner := scene_runner(ROOM_SCENE)
+	var room := runner.scene() as BattleRoom
+	var enemy := room.get_enemy()
+	assert_bool(enemy.apply_profile({
+		"id": "chimera_modular_test",
+		"modular_rig_meta": valid_meta,
+	})).is_true()
+	assert_bool(enemy.has_modular_rig()).is_true()
+	assert_bool((enemy.get_node("Visual/Body") as CanvasItem).visible).is_false()
+
+	enemy.set_kind(Enemy.KIND_CHASER)
+	assert_bool(enemy.has_modular_rig()).is_false()
+	assert_bool((enemy.get_node("Visual/Body") as CanvasItem).visible).is_true()

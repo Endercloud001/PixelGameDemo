@@ -118,12 +118,18 @@ SEED_CONFIRM_FILL = (128.0, 256.0, 304.0, 300.0)
 WEAPON_IDS = ("longsword", "dual_blades", "bow", "staff")
 START_WEAPON = "longsword"
 BOSS_SWAP_WEAPONS = ("bow", "staff")
-# 长剑沿用原站位，弓和法杖在冲锋起跳窗口外开火。
-WEAPON_ATTACK_RANGES = {"longsword": 48, "bow": 150, "staff": 150}
+# RunController 的房间日志是 2× 世界坐标。战斗决策用 1× 单位，触屏仍用视口坐标。
+BATTLE_WORLD_SCALE = 2.0
+# 弓提前站定蓄力，并在冲锋抵达前放箭。320 px 仍在完美箭的 440 px 基准射程内。
+WEAPON_ATTACK_RANGES = {"longsword": 48, "bow": 320, "staff": 150}
+# 终局迎击时留在平台，待目标进入法杖的 260 px 基准射程再出手。
+HUMANOID_STAFF_RANGE = 220
 # 跳躲冲锋精英：水平距离进入该像素带，或按当前速度预计撞击时间进入该秒数
 # 窗口时起跳；与跳躲敌弹共用 fight() 的同一个跳跃入口。
 CHARGE_JUMP_NEAR_PIXELS = 80.0
 CHARGE_JUMP_REACTION_SECONDS = 0.48
+RANGED_CHARGE_JUMP_NEAR_PIXELS = 55.0
+RANGED_CHARGE_JUMP_REACTION_SECONDS = 0.28
 FORCE_STOP_STEPS = ("non_combat_checkpoint", "battle_rollback")
 FORCE_STOP_ROUTE_INDEX = 1
 
@@ -1440,12 +1446,15 @@ def read_battle_log(process: subprocess.Popen, messages: queue.Queue, evidence: 
                 messages.put(line.strip())
 
 
-def should_jump_for_charge(player_x: float, foes) -> bool:
+def should_jump_for_charge(
+    player_x: float, foes, *, near_pixels: float = CHARGE_JUMP_NEAR_PIXELS,
+    reaction_seconds: float = CHARGE_JUMP_REACTION_SECONDS,
+) -> bool:
     """纯函数：是否已有冲锋精英进入必须起跳躲避的窗口。
 
     `foes` 为 `RUN_BATTLE_STATE` 的 `[x, velocity_x, charging]` 列表。仅当敌人
-    处于冲锋状态、速度方向朝向玩家，且水平距离 `<= 80 px` 或按当前速度
-    预计 `< 0.48 s` 撞上玩家时为真。提前量留给模拟器的 ADB/uinput 延迟
+    处于冲锋状态、速度方向朝向玩家，且水平距离进入窗口或按当前速度
+    即将撞上玩家时为真。提前量留给模拟器的 ADB/uinput 延迟
     和玩家起跳升高。普通追击、背向冲锋与过远目标都不会触发。
     """
     for foe in foes or ():
@@ -1455,11 +1464,60 @@ def should_jump_for_charge(player_x: float, foes) -> bool:
         gap = player_x - enemy_x
         if velocity * gap <= 0:
             continue
-        if abs(gap) <= CHARGE_JUMP_NEAR_PIXELS:
+        if abs(gap) <= near_pixels:
             return True
-        if abs(velocity) > 0 and abs(gap) / abs(velocity) < CHARGE_JUMP_REACTION_SECONDS:
+        if abs(gap) / abs(velocity) < reaction_seconds:
             return True
     return False
+
+
+def should_jump_for_projectile(state: dict, direction: int) -> bool:
+    player_vx = direction * 80 if direction else state["vx"] / BATTLE_WORLD_SCALE
+    for x, y, vx in state["shots"]:
+        closing = vx / BATTLE_WORLD_SCALE - player_vx
+        if closing and abs(y - state["y"]) / BATTLE_WORLD_SCALE < 22:
+            gap = (state["x"] - x) / BATTLE_WORLD_SCALE
+            if 0 < gap / closing < 0.26:
+                return True
+    return False
+
+
+def climb_platform(player_x: float, grounded: bool, can_jump: bool) -> tuple[int, bool]:
+    # 2× 场景的平台中心 x=280，横跨 x=208–352。
+    direction = 1 if player_x < 140 else -1 if player_x > 145 else 0
+    return direction, grounded and can_jump and 96 <= player_x <= 155
+
+
+class ChimeraOpening:
+    """首层用房间的单向平台跨过开场冲锋，落到 Boss 身后再追击。"""
+
+    def __init__(self) -> None:
+        self.phase = "platform"
+        self.crossing_direction = 0
+
+    def advance(
+        self, player_x: float, player_y: float, grounded: bool, can_jump: bool, foe,
+    ) -> tuple[int, bool] | None:
+        enemy_x, enemy_vx, charging = foe
+        if self.phase == "platform":
+            if grounded and player_y < 130:
+                self.phase = "perch"
+            else:
+                return climb_platform(player_x, grounded, can_jump)
+        if self.phase == "perch":
+            gap = enemy_x - player_x
+            toward = 1 if gap > 0 else -1
+            # 爪尖在 Boss 中心前方 168 世界像素。靠近前从平台向 Boss 起跳。
+            if charging and enemy_vx * toward < 0 and abs(gap) <= 124 and grounded:
+                self.crossing_direction = toward
+                self.phase = "crossing"
+                return toward, True
+            return 0, False
+        if self.phase == "crossing":
+            if charging and (enemy_x - player_x) * self.crossing_direction >= -36:
+                return self.crossing_direction, False
+            self.phase = "done"
+        return None
 
 
 def fight(
@@ -1471,9 +1529,17 @@ def fight(
     facing = 1
     attacks = 0
     attack_at = jump_at = 0.0
-    attack_range = WEAPON_ATTACK_RANGES[weapon_id]
+    humanoid_boss = (floor, node) == (2, 7) and weapon_id == "staff"
+    perched = False
+    attack_range = HUMANOID_STAFF_RANGE if humanoid_boss else WEAPON_ATTACK_RANGES[weapon_id]
+    ranged = weapon_id in BOSS_SWAP_WEAPONS
     charge_bow = keyboard is not None and weapon_id == "bow"
     attack_interval, hold_time = (0.92, 0.76) if charge_bow else (0.31, 0.10)
+    # 远程命中会击退冲锋目标。按剩余距离再起跳，避免在目标重新逼近时落地。
+    charge_near = RANGED_CHARGE_JUMP_NEAR_PIXELS if ranged else CHARGE_JUMP_NEAR_PIXELS
+    charge_reaction = RANGED_CHARGE_JUMP_REACTION_SECONDS if ranged else CHARGE_JUMP_REACTION_SECONDS
+    jump_hold = 0.24 if ranged else 0.18
+    opening = ChimeraOpening() if (floor, node) == (0, 7) else None
     try:
         while time.monotonic() < deadline:
             try:
@@ -1490,34 +1556,51 @@ def fight(
             if (state["floor"], state["node"]) != (floor, node):
                 continue
             now = time.monotonic()
-            player_x = state["x"]
+            player_x = state["x"] / BATTLE_WORLD_SCALE
+            foes = [
+                (x / BATTLE_WORLD_SCALE, vx / BATTLE_WORLD_SCALE, charging)
+                for x, vx, charging in state["foes"]
+            ]
+            grounded = state["grounded"]
+            can_jump = now - jump_at > 0.45
+            opening_move = opening.advance(
+                player_x, state["y"] / BATTLE_WORLD_SCALE, grounded, can_jump, foes[0],
+            ) if opening is not None and foes else None
+            if humanoid_boss:
+                # 地面起跳只有顶点附近能越过接触框，留在平台给跳躲预留高度。
+                if grounded:
+                    perched = state["y"] / BATTLE_WORLD_SCALE < 130
+                if not perched:
+                    opening_move = climb_platform(player_x, grounded, can_jump)
             direction = 0
-            if state["foes"]:
-                target, velocity, charging = min(state["foes"], key=lambda foe: abs(foe[0] - player_x))
-                distance = target - player_x
-                toward = 1 if distance > 0 else -1
-                closing_range = attack_range
-                if charging and velocity * toward < 0:
-                    closing_range += 18
-                if abs(distance) > closing_range or facing != toward:
-                    direction = toward
-                    facing = direction
-                elif now - attack_at >= attack_interval:
-                    attack_at = now
-                    attacks += 1
-            if state["grounded"] and now - jump_at > 0.45:
-                if weapon_id in BOSS_SWAP_WEAPONS and should_jump_for_charge(player_x, state["foes"]):
-                    # 第 2/3 层远程站桩武器遇到冲锋精英进入反应窗口时起跳躲避；
-                    # 首层近战长剑保留原有贴脸压制节奏，避免对 Boss 反复空挥耗死。
+            if opening_move is not None:
+                direction, jump = opening_move
+                if jump:
                     jump_at = now
-                else:
-                    for x, y, vx in state["shots"]:
-                        closing = vx - (direction * 80 if direction else state["vx"])
-                        if closing and abs(y - state["y"]) < 22 and 0 < (player_x - x) / closing < 0.26:
-                            jump_at = now
-                            break
+            else:
+                if foes:
+                    target, velocity, charging = min(foes, key=lambda foe: abs(foe[0] - player_x))
+                    distance = target - player_x
+                    toward = 1 if distance > 0 else -1
+                    closing_range = attack_range + (18 if charging and velocity * toward < 0 else 0)
+                    if abs(distance) > closing_range:
+                        if not perched:
+                            direction = toward
+                    elif facing != toward:
+                        direction = toward
+                    elif now - attack_at >= attack_interval:
+                        attack_at = now
+                        attacks += 1
+                if grounded and can_jump and (
+                    should_jump_for_charge(
+                        player_x, foes, near_pixels=charge_near, reaction_seconds=charge_reaction,
+                    ) or should_jump_for_projectile(state, direction)
+                ):
+                    jump_at = now
+            if direction:
+                facing = direction
             if keyboard:
-                keyboard.update(direction, now - jump_at < 0.18, now - attack_at < hold_time)
+                keyboard.update(direction, now - jump_at < jump_hold, now - attack_at < hold_time)
             else:
                 if now == jump_at:
                     tap_viewport(adb, mapping, 488, 294)

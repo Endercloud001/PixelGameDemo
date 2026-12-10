@@ -1,0 +1,282 @@
+{
+  "schema_version": "1.0.0",
+  "enemy_id": "chimera_boss",
+  "atlas_path": "assets/sprites/enemies/chimera_boss_parts.png",
+  "atlas_size": [
+    384,
+    256
+  ],
+  "file_size_bytes": 4882,
+  "pivot_standard": "bottom_center",
+  "assembled_idle_visual_size": [
+    201,
+    165
+  ],
+  "parts": {
+    "torso": [
+      0,
+      0,
+      128,
+      128
+    ],
+    "rear_leg": [
+      128,
+      0,
+      64,
+      96
+    ],
+    "botanical_patch": [
+      192,
+      0,
+      64,
+      64
+    ],
+    "head_idle": [
+      256,
+      0,
+      96,
+      80
+    ],
+    "head_roar": [
+      256,
+      80,
+      96,
+      80
+    ],
+    "front_arm_idle": [
+      0,
+      128,
+      80,
+      96
+    ],
+    "front_arm_slam": [
+      80,
+      128,
+      96,
+      96
+    ],
+    "claw_smear": [
+      176,
+      128,
+      96,
+      96
+    ],
+    "tail": [
+      272,
+      160,
+      96,
+      80
+    ]
+  },
+  "hitboxes": {
+    "contact_box": [
+      -54,
+      -138,
+      106,
+      128
+    ],
+    "hurtbox_body": [
+      -66,
+      -152,
+      128,
+      146
+    ],
+    "hurtbox_head": [
+      -86,
+      -168,
+      68,
+      52
+    ],
+    "attack_claw_box": [
+      -168,
+      -118,
+      96,
+      114
+    ]
+  },
+  "poses": {
+    "idle": [
+      {
+        "part": "tail",
+        "offset": [
+          26,
+          -118
+        ]
+      },
+      {
+        "part": "rear_leg",
+        "offset": [
+          14,
+          -96
+        ]
+      },
+      {
+        "part": "torso",
+        "offset": [
+          -64,
+          -136
+        ]
+      },
+      {
+        "part": "botanical_patch",
+        "offset": [
+          4,
+          -150
+        ]
+      },
+      {
+        "part": "head_idle",
+        "offset": [
+          -94,
+          -170
+        ]
+      },
+      {
+        "part": "front_arm_idle",
+        "offset": [
+          -82,
+          -114
+        ]
+      }
+    ],
+    "windup": [
+      {
+        "part": "tail",
+        "offset": [
+          34,
+          -124
+        ]
+      },
+      {
+        "part": "rear_leg",
+        "offset": [
+          18,
+          -96
+        ]
+      },
+      {
+        "part": "torso",
+        "offset": [
+          -52,
+          -142
+        ]
+      },
+      {
+        "part": "botanical_patch",
+        "offset": [
+          16,
+          -156
+        ]
+      },
+      {
+        "part": "head_idle",
+        "offset": [
+          -82,
+          -176
+        ]
+      },
+      {
+        "part": "front_arm_idle",
+        "offset": [
+          -64,
+          -134
+        ]
+      }
+    ],
+    "claw_slam": [
+      {
+        "part": "tail",
+        "offset": [
+          20,
+          -112
+        ]
+      },
+      {
+        "part": "rear_leg",
+        "offset": [
+          12,
+          -96
+        ]
+      },
+      {
+        "part": "torso",
+        "offset": [
+          -76,
+          -128
+        ]
+      },
+      {
+        "part": "botanical_patch",
+        "offset": [
+          -6,
+          -142
+        ]
+      },
+      {
+        "part": "head_roar",
+        "offset": [
+          -104,
+          -158
+        ]
+      },
+      {
+        "part": "front_arm_slam",
+        "offset": [
+          -152,
+          -102
+        ]
+      },
+      {
+        "part": "claw_smear",
+        "offset": [
+          -174,
+          -116
+        ]
+      }
+    ],
+    "volley_roar": [
+      {
+        "part": "tail",
+        "offset": [
+          30,
+          -128
+        ]
+      },
+      {
+        "part": "rear_leg",
+        "offset": [
+          14,
+          -96
+        ]
+      },
+      {
+        "part": "torso",
+        "offset": [
+          -60,
+          -144
+        ]
+      },
+      {
+        "part": "botanical_patch",
+        "offset": [
+          8,
+          -158
+        ]
+      },
+      {
+        "part": "head_roar",
+        "offset": [
+          -92,
+          -178
+        ]
+      },
+      {
+        "part": "front_arm_idle",
+        "offset": [
+          -76,
+          -124
+        ]
+      }
+    ]
+  }
+}

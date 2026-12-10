@@ -27,6 +27,7 @@ class RangedAttack:
 	var speed: float
 	var damage_scale: float
 	var penetration: int
+	var charge_progress := 0.0
 
 	func _init(attack_kind: String, shot_speed: float, scale: float, extra_targets := 0) -> void:
 		kind = attack_kind
@@ -226,6 +227,14 @@ func move_scale(held: bool, pressed: bool) -> float:
 
 
 ## 角色移动早于房间武器结算，需要包含本 tick 跨过长按门槛的输入。
+func is_staff_started() -> bool:
+	return _staff_started
+
+
+func staff_hold_elapsed() -> int:
+	return _staff_elapsed
+
+
 func staff_holding(held: bool) -> bool:
 	return weapon_id == STAFF and held and _staff_started and _staff_elapsed + 1 >= staff_hold_ticks
 
@@ -410,10 +419,12 @@ func _release_bow(overloaded: bool) -> RangedAttack:
 	var progress := bow_progress()
 	if progress < 0.12:
 		return _light_arrow()
-	return RangedAttack.new(
+	var shot := RangedAttack.new(
 		"charge", lerpf(310.0, 470.0, progress),
 		lerpf(BOW_CHARGE_DAMAGE_SCALE_MIN, BOW_CHARGE_DAMAGE_SCALE_MAX, progress)
 	)
+	shot.charge_progress = progress
+	return shot
 
 
 func _light_arrow() -> RangedAttack:

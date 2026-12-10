@@ -198,6 +198,11 @@ var _parameters_bound := false
 	set(value): _edit_parameter("player.last_stand_invulnerability_ticks", value)
 
 @export_enum("longsword", "dual_blades", "bow", "staff") var starting_weapon := WeaponActionsScript.LONGSWORD
+@export var use_catgirl_sprite: bool = false
+@export var restrict_ranged_while_moving_or_airborne: bool = false
+
+const CATGIRL_META_PATH := "res://assets/sprites/player/catgirl_96_meta.json"
+const CATGIRL_WEAPON_ORDER: Array[String] = ["longsword", "dual_blades", "bow", "staff"]
 
 var facing: int = 1
 var aim_mode := TouchSettings.CONE_60
@@ -255,6 +260,22 @@ var _effective_invulnerability_ticks: int = DEFAULT_INVULNERABILITY_TICKS
 var _effective_max_health: int = DEFAULT_MAX_HEALTH
 var _crit_rng := RandomNumberGenerator.new()
 
+var _catgirl_enabled := false
+var _catgirl_root: Node2D
+var _catgirl_body: AnimatedSprite2D
+var _catgirl_weapon: AnimatedSprite2D
+var _catgirl_weapon_frames: Dictionary = {}
+var _catgirl_weapon_id := ""
+var _catgirl_anim := ""
+var _catgirl_land_ticks := 0
+var _catgirl_ranged_attack_ticks := 0
+var _catgirl_prev_jumps_used := 0
+var _catgirl_prev_second_slash := false
+var _catgirl_prev_move_axis := 0.0
+var _catgirl_prev_bow_phase := 0
+var _catgirl_frame_locked := false
+
+@onready var _collision_shape: CollisionShape2D = $CollisionShape2D
 @onready var _visual: Node2D = $Visual
 @onready var _slash_visual: ColorRect = $Visual/Slash
 @onready var _combat_simulation := get_parent() as CombatSimulation
@@ -285,6 +306,9 @@ func _ready() -> void:
 	_crit_rng.seed = 0
 	_health = get_max_health()
 	_first_damage_guard = true
+	sync_collision_shape_to_body_box()
+	if use_catgirl_sprite:
+		enable_catgirl_sprite()
 	_update_visual_anchor()
 	_update_slash_visual()
 
@@ -333,6 +357,14 @@ func reset_for_room(spawn_position: Vector2) -> void:
 	_crit_rng.seed = 0
 	_health = maxi(get_max_health(), 0)
 	_first_damage_guard = true
+	_catgirl_land_ticks = 0
+	_catgirl_ranged_attack_ticks = 0
+	_catgirl_prev_jumps_used = 0
+	_catgirl_prev_second_slash = false
+	_catgirl_prev_bow_phase = 0
+	_catgirl_frame_locked = false
+	_catgirl_anim = ""
+	_update_catgirl_animation(0.0, false)
 	_update_invulnerability_visual()
 	_update_visual_anchor()
 	_update_slash_visual()
@@ -448,6 +480,89 @@ func get_weapon_id() -> String:
 	return weapon_actions.weapon_id
 
 
+func set_weapon_id(weapon_id: String) -> bool:
+	if weapon_actions == null or not weapon_actions.equip(weapon_id):
+		return false
+	_sync_catgirl_weapon_frames()
+	return true
+
+
+func cycle_weapon() -> String:
+	var current := get_weapon_id()
+	var idx := CATGIRL_WEAPON_ORDER.find(current)
+	var next_id := CATGIRL_WEAPON_ORDER[(idx + 1) % CATGIRL_WEAPON_ORDER.size()]
+	set_weapon_id(next_id)
+	return next_id
+
+
+func is_catgirl_sprite_enabled() -> bool:
+	return _catgirl_enabled
+
+
+func get_catgirl_animation() -> String:
+	return _catgirl_anim
+
+
+func sync_collision_shape_to_body_box() -> void:
+	if _collision_shape == null or _collision_shape.shape == null:
+		return
+	if not (_collision_shape.shape is RectangleShape2D):
+		return
+	var box := body_box
+	var rect_shape := _collision_shape.shape as RectangleShape2D
+	if rect_shape.size != box.size or _collision_shape.position != box.get_center():
+		var cloned := rect_shape.duplicate() as RectangleShape2D
+		cloned.size = box.size
+		_collision_shape.shape = cloned
+		_collision_shape.position = box.get_center()
+	if _catgirl_root != null:
+		_catgirl_root.position = Vector2(0.0, box.end.y)
+
+
+func enable_catgirl_sprite(meta_path: String = CATGIRL_META_PATH) -> bool:
+	if _visual == null:
+		return false
+	if _catgirl_enabled:
+		return true
+	var loaded := SpriteMetadataLoader.load_character_sheet(meta_path)
+	if not str(loaded.get("error", "")).is_empty():
+		push_warning("猫娘精灵加载失败，回退占位色块：%s" % str(loaded["error"]))
+		return false
+	var meta: Dictionary = loaded["meta"]
+	_catgirl_weapon_frames.clear()
+	for w_id: String in CATGIRL_WEAPON_ORDER:
+		var wf := SpriteMetadataLoader.load_weapon_sprite_frames(meta, w_id)
+		if wf != null:
+			_catgirl_weapon_frames[w_id] = wf
+	_catgirl_root = Node2D.new()
+	_catgirl_root.name = "CatgirlSpriteRoot"
+	_catgirl_root.position = Vector2(0.0, body_box.end.y)
+	_visual.add_child(_catgirl_root)
+	_catgirl_body = AnimatedSprite2D.new()
+	_catgirl_body.name = "CatgirlBody"
+	_catgirl_body.sprite_frames = loaded["sprite_frames"]
+	_catgirl_body.centered = false
+	_catgirl_body.offset = loaded["pivot_offset"]
+	_catgirl_body.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	_catgirl_root.add_child(_catgirl_body)
+	_catgirl_weapon = AnimatedSprite2D.new()
+	_catgirl_weapon.name = "CatgirlWeapon"
+	_catgirl_weapon.centered = false
+	_catgirl_weapon.offset = loaded["pivot_offset"]
+	_catgirl_weapon.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	_catgirl_root.add_child(_catgirl_weapon)
+	for placeholder_name: String in ["Body", "Face"]:
+		var node := _visual.get_node_or_null(placeholder_name) as CanvasItem
+		if node != null:
+			node.visible = false
+	_slash_visual.visible = false
+	_catgirl_enabled = true
+	restrict_ranged_while_moving_or_airborne = true
+	_sync_catgirl_weapon_frames()
+	_update_catgirl_animation(0.0, false)
+	return true
+
+
 func get_slash_phase() -> int:
 	return weapon_actions.melee().phase()
 
@@ -468,6 +583,22 @@ func has_attack_box() -> bool:
 ## 渲染与判定共用的整像素视觉锚点。物理位置保持原样，不在这里量化。
 func get_visual_anchor() -> Vector2:
 	return global_position.round()
+
+
+## 远程弹道与瞄准线发射原点：96×96 猫娘模式对齐弓手/法杖前端，1× 占位模式保持中心锚点。
+func _is_ranged_attack_blocked(move_axis: float) -> bool:
+	if not restrict_ranged_while_moving_or_airborne:
+		return false
+	if not is_grounded():
+		return true
+	return absf(move_axis) > 0.1 or absf(velocity.x) > 12.0
+
+
+func get_ranged_origin() -> Vector2:
+	var base := get_visual_anchor()
+	if _catgirl_enabled:
+		return base + Vector2(float(facing) * 14.0, -14.0)
+	return base
 
 
 ## 未偏移、朝右的玩家身体基准框（16×28）。
@@ -768,9 +899,26 @@ func _physics_process(delta: float) -> void:
 		_ranged_input = ActionState.new()
 	if _health > 0:
 		if get_weapon_id() in [WeaponActionsScript.BOW, WeaponActionsScript.STAFF]:
-			_ranged_input.attack_pressed = _ranged_input.attack_pressed or actions.attack_pressed
-			_ranged_input.attack_released = _ranged_input.attack_released or actions.attack_released
-			_ranged_input.attack_held = actions.attack_held
+			if _is_ranged_attack_blocked(actions.move_axis):
+				if weapon_actions.bow_phase != WeaponActionsScript.BowPhase.IDLE \
+						or weapon_actions.is_staff_started() \
+						or _ranged_input.attack_held \
+						or _ranged_input.attack_pressed:
+					_ranged_input = ActionState.new()
+					_ranged_input.attack_canceled = true
+					_catgirl_ranged_attack_ticks = 0
+			else:
+				var w_id := get_weapon_id()
+				var resume_held := restrict_ranged_while_moving_or_airborne \
+						and actions.attack_held \
+						and not actions.attack_released \
+						and (
+							(w_id == WeaponActionsScript.STAFF and not weapon_actions.is_staff_started()) \
+							or (w_id == WeaponActionsScript.BOW and weapon_actions.bow_phase == WeaponActionsScript.BowPhase.IDLE)
+						)
+				_ranged_input.attack_pressed = _ranged_input.attack_pressed or actions.attack_pressed or resume_held
+				_ranged_input.attack_released = _ranged_input.attack_released or actions.attack_released
+				_ranged_input.attack_held = actions.attack_held
 		elif actions.attack_pressed:
 			_input_buffer.record(InputBuffer.ATTACK, tick)
 
@@ -786,7 +934,9 @@ func _physics_process(delta: float) -> void:
 		_input_buffer.clear(InputBuffer.JUMP)
 
 	_update_invulnerability_visual()
+	var was_grounded_before := _was_on_floor
 	var can_start_attack := _hitstun_ticks <= 0
+	_catgirl_prev_move_axis = actions.move_axis
 	weapon_actions.advance_melee(_input_buffer, tick, facing, can_start_attack)
 	if not can_start_attack:
 		_update_hitstun(delta)
@@ -797,7 +947,18 @@ func _physics_process(delta: float) -> void:
 	move_and_slide()
 	_floor_contact_valid = true
 	_update_grounded_state(tick)
+	var landed_this_tick := is_on_floor() and not was_grounded_before
+	if _health > 0 and get_weapon_id() in [WeaponActionsScript.BOW, WeaponActionsScript.STAFF] \
+			and _is_ranged_attack_blocked(actions.move_axis):
+		if weapon_actions.bow_phase != WeaponActionsScript.BowPhase.IDLE \
+				or weapon_actions.is_staff_started() \
+				or _ranged_input.attack_held \
+				or _ranged_input.attack_pressed:
+			_ranged_input = ActionState.new()
+			_ranged_input.attack_canceled = true
+			_catgirl_ranged_attack_ticks = 0
 	weapon_actions.finish_movement(_jump_started_this_tick, facing, can_start_attack)
+	_update_catgirl_animation(actions.move_axis, landed_this_tick)
 	_jump_started_this_tick = false
 	_update_visual_anchor()
 	_update_slash_visual()
@@ -850,12 +1011,145 @@ func _update_visual_anchor() -> void:
 
 
 func _update_slash_visual() -> void:
+	if _catgirl_enabled:
+		_slash_visual.visible = false
+		return
 	var active := weapon_actions.melee().has_attack_box()
 	_slash_visual.visible = active
 	if active:
 		# 攻击范围印记会缩放有效攻击框，占位挥砍色块同步跟随，判定与画面一致。
 		_slash_visual.position = get_attack_base_box().position
 		_slash_visual.size = get_attack_base_box().size
+
+
+func _sync_catgirl_weapon_frames() -> void:
+	if not _catgirl_enabled or _catgirl_weapon == null:
+		return
+	var w_id := get_weapon_id()
+	if w_id == _catgirl_weapon_id:
+		return
+	var wf: SpriteFrames = _catgirl_weapon_frames.get(w_id)
+	if wf == null:
+		return
+	_catgirl_weapon_id = w_id
+	var cur_anim: StringName = _catgirl_body.animation if _catgirl_body != null else &"idle"
+	var cur_frame := _catgirl_body.frame if _catgirl_body != null else 0
+	var cur_prog := _catgirl_body.frame_progress if _catgirl_body != null else 0.0
+	_catgirl_weapon.sprite_frames = wf
+	if wf.has_animation(cur_anim):
+		_catgirl_weapon.play(cur_anim)
+		_catgirl_weapon.frame = cur_frame
+		_catgirl_weapon.frame_progress = cur_prog
+
+
+func _update_catgirl_animation(move_axis: float, landed_this_tick: bool) -> void:
+	if not _catgirl_enabled or _catgirl_body == null or _catgirl_weapon == null:
+		return
+	_sync_catgirl_weapon_frames()
+	var w_id := get_weapon_id()
+	var ranged_blocked := _is_ranged_attack_blocked(move_axis)
+	var bow_released_this_tick := false
+	var staff_released_this_tick := false
+	var staff_release_start_frame := 1
+	if w_id == WeaponActionsScript.BOW:
+		var cur_bow := int(weapon_actions.bow_phase)
+		var overload_released := _catgirl_prev_bow_phase == WeaponActionsScript.BowPhase.CHARGING and cur_bow != WeaponActionsScript.BowPhase.CHARGING
+		var input_released := _ranged_input.attack_released and (cur_bow == WeaponActionsScript.BowPhase.CHARGING or _ranged_input.attack_pressed)
+		if not ranged_blocked and (input_released or overload_released):
+			_catgirl_ranged_attack_ticks = 17
+			bow_released_this_tick = true
+		_catgirl_prev_bow_phase = WeaponActionsScript.BowPhase.IDLE if input_released else cur_bow
+	elif w_id == WeaponActionsScript.STAFF:
+		if not ranged_blocked:
+			if _ranged_input.attack_released:
+				staff_released_this_tick = true
+				# 短按松手立即发射法球：从第1帧（前指法阵）接第2帧（投射）完整播完收招；长按松手从第3帧收势。
+				staff_release_start_frame = 3 if weapon_actions.staff_hold_elapsed() >= weapon_actions.staff_hold_ticks else 1
+				_catgirl_ranged_attack_ticks = 11 if staff_release_start_frame == 3 else 16
+			elif _ranged_input.attack_pressed or weapon_actions.staff_holding(_ranged_input.attack_held):
+				_catgirl_ranged_attack_ticks = 14
+	if landed_this_tick and not _jump_started_this_tick:
+		_catgirl_land_ticks = 10
+	elif _catgirl_land_ticks > 0:
+		_catgirl_land_ticks -= 1
+	if _catgirl_ranged_attack_ticks > 0:
+		_catgirl_ranged_attack_ticks -= 1
+
+	var grounded := is_grounded()
+	var bow_charging := w_id == WeaponActionsScript.BOW \
+			and not ranged_blocked \
+			and not _ranged_input.attack_released \
+			and (weapon_actions.bow_phase == WeaponActionsScript.BowPhase.CHARGING or (_ranged_input.attack_pressed and _ranged_input.attack_held))
+	var staff_active_hold := w_id == WeaponActionsScript.STAFF \
+			and not ranged_blocked \
+			and _ranged_input.attack_held \
+			and not _ranged_input.attack_released \
+			and (weapon_actions.is_staff_started() or _ranged_input.attack_pressed)
+	var is_ranged_firing := bow_charging or staff_active_hold or _catgirl_ranged_attack_ticks > 0
+	var is_moving := absf(velocity.x) > 12.0
+	var target_anim := "idle"
+	var force_restart := false
+	var locked_attack_frame := -1
+	if _hitstun_ticks > 0:
+		target_anim = "knockback" if (not grounded or absf(_knockback_velocity_x) > 10.0) else "hurt"
+	elif is_slashing():
+		target_anim = "attack"
+		if weapon_actions.is_second_slash and not _catgirl_prev_second_slash:
+			force_restart = true
+	elif not grounded:
+		target_anim = "jump"
+		if _jumps_used > _catgirl_prev_jumps_used and _jumps_used > 1:
+			force_restart = true
+	elif is_moving:
+		target_anim = "stop" if absf(move_axis) < 0.1 and absf(velocity.x) > 20.0 else "run"
+	elif is_ranged_firing:
+		target_anim = "attack"
+		if bow_charging:
+			# 弓长按蓄力：前 42%（约 24 tick / 0.40s）保持拉弓起手帧（第0帧），之后切入满弓瞄准帧（第1帧）。
+			locked_attack_frame = 0 if weapon_actions.bow_progress() < 0.42 else 1
+		elif staff_active_hold:
+			# 法杖长按：蓄能期定格第0帧竖杖，持续施法期在前指法阵帧(1)与发射帧(2)间脉冲，不回待机。
+			if not weapon_actions.staff_holding(true):
+				locked_attack_frame = 0
+			else:
+				var repeat_len := maxi(1, weapon_actions.staff_repeat_ticks)
+				var phase_tick := posmod(weapon_actions.staff_hold_elapsed() - weapon_actions.staff_hold_ticks, repeat_len)
+				locked_attack_frame = 2 if phase_tick < 5 else 1
+		elif bow_released_this_tick or staff_released_this_tick:
+			force_restart = true
+	elif _catgirl_land_ticks > 0 and absf(move_axis) < 0.1:
+		target_anim = "land"
+	else:
+		target_anim = "idle"
+
+	_catgirl_prev_jumps_used = _jumps_used
+	_catgirl_prev_second_slash = weapon_actions.is_second_slash
+	if locked_attack_frame >= 0:
+		_catgirl_anim = target_anim
+		_catgirl_frame_locked = true
+		_catgirl_body.animation = target_anim
+		_catgirl_body.pause()
+		_catgirl_body.frame = locked_attack_frame
+		_catgirl_weapon.animation = target_anim
+		_catgirl_weapon.pause()
+		_catgirl_weapon.frame = locked_attack_frame
+	elif target_anim != _catgirl_anim or force_restart or _catgirl_frame_locked:
+		_catgirl_anim = target_anim
+		_catgirl_frame_locked = false
+		var start_frame := 0
+		if bow_released_this_tick:
+			start_frame = 2
+		elif staff_released_this_tick:
+			start_frame = staff_release_start_frame
+		if _catgirl_body.sprite_frames != null and _catgirl_body.sprite_frames.has_animation(target_anim):
+			_catgirl_body.play(target_anim)
+			_catgirl_body.frame = start_frame
+		if _catgirl_weapon.sprite_frames != null and _catgirl_weapon.sprite_frames.has_animation(target_anim):
+			_catgirl_weapon.play(target_anim)
+			_catgirl_weapon.frame = start_frame
+	else:
+		_catgirl_weapon.frame = _catgirl_body.frame
+		_catgirl_weapon.frame_progress = _catgirl_body.frame_progress
 
 
 func _update_facing(axis: float) -> void:
@@ -996,6 +1290,8 @@ func _on_parameters_changed(previous: Dictionary) -> void:
 		if _combat_simulation == null or not _combat_simulation.is_hit_stop_active():
 			_update_invulnerability_visual()
 	# 热改基值后按仍生效的局内印记重算缓存，物理推进立即使用新值。
+	if previous.get("player.body_box") != body_box:
+		sync_collision_shape_to_body_box()
 	var old_max := _effective_max_health
 	_refresh_effective_values()
 	_sync_run_coyote()

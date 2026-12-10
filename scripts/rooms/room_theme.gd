@@ -112,7 +112,7 @@ static func get_tileset_spec(theme_id: String, meta_path: String = TILESET_META_
 ## 加载主题对应的 32×32 索引色 TileSet 图集纹理。
 static func load_tileset_texture(theme_id: String, meta_path: String = TILESET_META_PATH) -> Texture2D:
 	var spec := get_tileset_spec(theme_id, meta_path)
-	var rel_path: String = str(spec.get("atlas_path", ""))
+	var rel_path: String = str(spec.get("path", spec.get("atlas_path", "")))
 	if rel_path.is_empty():
 		return null
 	var res_path := rel_path if rel_path.begins_with("res://") else "res://" + rel_path

@@ -281,10 +281,6 @@ func reset_for_spawn() -> void:
 	_death_elapsed_ticks = 0
 	_refresh_visual()
 	_apply_facing()
-	if _modular_rig != null:
-		_modular_rig.set_phase2(_phase_two)
-		_sync_modular_rig_pose()
-		_modular_rig.update_breathing(delta)
 	_update_visual_anchor()
 	_apply_visual_state()
 
@@ -736,6 +732,10 @@ func _physics_process(delta: float) -> void:
 		_hitstun_ticks -= 1
 	_advance_statuses()
 
+	if _modular_rig != null:
+		_modular_rig.set_phase2(_phase_two)
+		_sync_modular_rig_pose()
+		_modular_rig.update_breathing(delta)
 	_update_visual_anchor()
 	_apply_visual_state()
 

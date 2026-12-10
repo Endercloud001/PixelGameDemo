@@ -144,4 +144,6 @@ func test_scale2x_hitbox_overlay_and_room_theme_tileset_bridge() -> void:
 
 	var spec := RoomTheme.get_tileset_spec(RoomTheme.FANTASY_BEAST)
 	assert_bool(spec.is_empty()).is_false()
-	assert_bool(str(spec.get("atlas_path", "")).ends_with(".png")).is_true()
+	assert_bool(str(spec.get("path", "")).ends_with(".png")).is_true()
+	assert_object(RoomTheme.load_tileset_texture(RoomTheme.FANTASY_BEAST)).is_not_null()
+	assert_vector(_player.get_ranged_origin()).is_equal(_player.get_visual_anchor() + Vector2(14.0 * float(_player.facing), -14.0))

@@ -243,7 +243,7 @@ func _advance_ranged() -> void:
 	actions.staff_hold_ticks = staff_hold_ticks
 	actions.staff_repeat_ticks = staff_repeat_ticks
 
-	var origin := _player.get_visual_anchor()
+	var origin := _player.get_ranged_origin()
 	if bow:
 		var idle := actions.bow_phase == WeaponActionsScript.BowPhase.IDLE
 		var lost_target := _aim_spawn_serial != -1 and not _valid_lock()
@@ -978,7 +978,7 @@ func _has_bow_preview() -> bool:
 
 func _draw_bow() -> void:
 	var actions := _player.weapon_actions
-	var origin := to_local(_player.get_visual_anchor())
+	var origin := to_local(_player.get_ranged_origin())
 	var target := origin + Vector2(40.0 * _player.facing, 0.0)
 	var locked := _valid_lock()
 	if locked:
@@ -991,7 +991,7 @@ func _draw_bow() -> void:
 		draw_rect(Rect2(target - Vector2(3, 3), Vector2(6, 6)), tint, false, 1.0)
 	if not actions.allows_bow_charge() or actions.bow_phase == WeaponActionsScript.BowPhase.IDLE:
 		return
-	var bar := origin + Vector2(-16, -20)
+	var bar := (to_local(_player.get_visual_anchor()) + Vector2(-16, -60)) if _player.is_catgirl_sprite_enabled() else (origin + Vector2(-16, -20))
 	draw_rect(Rect2(bar, Vector2(32, 4)), Color(0.10, 0.14, 0.18))
 	var fill := BOW_GOLD if actions.bow_progress() >= bow_perfect_start and actions.bow_progress() < bow_perfect_end else BOW_LINE
 	if actions.bow_phase == WeaponActionsScript.BowPhase.WAIT_RELEASE:
@@ -1021,7 +1021,9 @@ func _play_perfect_cue() -> void:
 		stream.data = pcm
 		_cue_player = AudioStreamPlayer.new()
 		_cue_player.stream = stream
+		_cue_player.volume_db = linear_to_db(0.5)
 		add_child(_cue_player)
+	_cue_player.volume_db = linear_to_db(0.5)
 	_cue_player.play()
 
 

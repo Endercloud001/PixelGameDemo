@@ -581,6 +581,14 @@ func get_visual_anchor() -> Vector2:
 	return global_position.round()
 
 
+## 远程弹道与瞄准线发射原点：96×96 猫娘模式对齐弓手/法杖前端，1× 占位模式保持中心锚点。
+func get_ranged_origin() -> Vector2:
+	var base := get_visual_anchor()
+	if _catgirl_enabled:
+		return base + Vector2(float(facing) * 14.0, -14.0)
+	return base
+
+
 ## 未偏移、朝右的玩家身体基准框（16×28）。
 func get_body_base_box() -> Rect2:
 	return body_box
@@ -986,7 +994,7 @@ func _sync_catgirl_weapon_frames() -> void:
 	if wf == null:
 		return
 	_catgirl_weapon_id = w_id
-	var cur_anim := _catgirl_body.animation if _catgirl_body != null else "idle"
+	var cur_anim: StringName = _catgirl_body.animation if _catgirl_body != null else &"idle"
 	var cur_frame := _catgirl_body.frame if _catgirl_body != null else 0
 	var cur_prog := _catgirl_body.frame_progress if _catgirl_body != null else 0.0
 	_catgirl_weapon.sprite_frames = wf

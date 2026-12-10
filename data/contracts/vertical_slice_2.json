@@ -188,7 +188,7 @@
 			"id": "longsword_execution",
 			"rarity": "epic",
 			"mechanic_id": "execution",
-			"params": {"execute_threshold_ratio": 0.35, "execute_damage_scale": 2.2, "healthy_damage_scale": 0.7},
+			"params": {"execute_threshold_ratio": 0.45, "execute_damage_scale": 2.2, "healthy_damage_scale": 0.7},
 			"enhanced": {"execute_damage_scale": 2.6},
 			"mark": {"id": "longsword_execution_up", "kind": "longsword", "effect": "mechanic.execution", "amount": 0.5, "description": "处决斩： 对低生命敌人伤害提高"},
 			"negative_mark": {"id": "longsword_execution_down", "kind": "longsword", "effect": "mechanic.execution", "amount": -0.5, "description": "对高生命敌人伤害降低"}

@@ -1,8 +1,8 @@
 extends SceneTree
 
-## 无头纯 GDScript 蒙特卡洛平衡筛查工具（阶段 4 T6 / Issue #80 拆分交付）。
+## 无头纯 GDScript 蒙特卡洛平衡筛查工具（含阶段 5 / Issue #88 战斗代理）。
 ##
-## 本工具只做诊断，**不提供正式验收 PASS**，#80 保持打开。
+## 正式复查按报告中的分方向估计、套利、货币与分母逐项验收。
 ## 用法：
 ##   godot --headless --path . --script res://tests/balance_runner.gd -- --runs-per-cell=3 --compact
 ##   godot --headless --path . --script res://tests/balance_runner.gd -- --runs-per-cell=60 --output=reports/balance-screening/
@@ -12,7 +12,7 @@ const WEAPONS: Array[String] = ["longsword", "dual_blades", "bow", "staff"]
 const STRATEGIES: Array[String] = ["random", "greedy", "tag_optimal"]
 const FORK_FLOORS: Array[int] = [0, 1]
 
-## 原规格参考对照阈值（只作诊断对照，不作为正式验收门槛）。
+## #88 换武器强度参考带；关单还需逐项核验分母、套利与货币。
 const REFERENCE_RATIO_MIN := 0.90
 const REFERENCE_RATIO_MAX := 1.10
 ## 调参前置缓冲（仅报告，供后续数值收口时避免贴边）。
@@ -24,6 +24,7 @@ const TICK_RATE := 60.0
 const CRIT_MULT := Player.CRIT_DAMAGE_MULTIPLIER
 const OVERFLOW_COEFF := 0.6
 const FULL_POOL_BONUS := 0.35
+const RobotBossEncounter := preload("res://scripts/rooms/robot_boss_encounter.gd")
 
 ## 固定种子队列档位：quick（≤5）秒级回归；screening（<500）；large-screening（≥500）。
 ## 队列是固定种子数，不按成功数补抽；死亡/未击杀/中断保留为分母。
@@ -53,6 +54,10 @@ const MODEL_FILES: Array[String] = [
 	"res://scripts/build/contract_draft.gd",
 	"res://scripts/actors/player.gd",
 	"res://scripts/actors/enemy.gd",
+	"res://scripts/actors/enemy_profile.gd",
+	"res://scripts/actors/enemy_wave_catalog.gd",
+	"res://scripts/rooms/robot_boss_encounter.gd",
+	"res://scripts/rooms/room.gd",
 	"res://scripts/run/run_state.gd",
 	"res://scripts/run/route_generator.gd",
 	"res://scripts/run/run_controller.gd",
@@ -73,15 +78,19 @@ const MODEL_LIMITATIONS: Array[Dictionary] = [
 	},
 	{
 		"id": "floor_2_3_boss_proxy",
-		"note": "第 2/3 层 Boss 内容未实装，战波次为追击虫占位；Boss 时长仅参考",
+		"note": "第 2/3 层读取生产家族与 Boss 波次，机器人按三批依次结算并继承玩家生命、锁血和屏障。用首个存活敌人的攻击节奏代表当批威胁，换批重置攻击计时；忽略退场动画、Boss 多攻击并行与走位",
+	},
+	{
+		"id": "stage_5_targeting_proxy",
+		"note": "横扫与爆裂按同波次次要存活目标近似半径内目标，无几何/墙体/弹道池仿真。换武器比较沿用固定单 Boss 木桩，路线实战另计",
 	},
 ]
 
-## Boss 时长只作诊断参考：首层 55–90s 为规格候选初值；第 2/3 层内容未实装，为代理基准。
+## Boss 时长只作诊断参考。后两层按目录血量和代理的基础武器周期给出宽参考区间。
 const BOSS_REFERENCE_INTERVALS := {
 	0: {"min": 55.0, "max": 90.0, "source": "spec-candidate (floor-1)"},
-	1: {"min": 6.4, "max": 9.4, "source": "proxy-diagnostic (stage-2/3 content not implemented)"},
-	2: {"min": 5.6, "max": 8.4, "source": "proxy-diagnostic (stage-2/3 content not implemented)"},
+	1: {"min": 4.0, "max": 16.0, "source": "proxy-diagnostic (fantasy beast / three robot batches)"},
+	2: {"min": 4.0, "max": 16.0, "source": "proxy-diagnostic (humanoid)"},
 }
 const BOSS_PROXY_FLOORS: Array[int] = [1, 2]
 
@@ -567,6 +576,7 @@ static func _run_paired_matrix(data: SimData, carryover: WeaponCarryover, queue_
 					"keep_post_transaction_errors": 0, "swap_post_transaction_errors": 0,
 					"swap_failures": 0, "transaction_errors": 0,
 					"boss_reached": 0, "boss_not_killed": 0, "pre_boss_death": 0,
+					"currency_anomalies": 0,
 				}
 
 	var total_runs := 0
@@ -637,11 +647,14 @@ static func _run_paired_matrix(data: SimData, carryover: WeaponCarryover, queue_
 						cell["keep_only"] = int(cell["keep_only"]) + 1
 						continue
 					var pick := _choose_reselect_candidates(swap_state, preview, strategy, seed, fork_floor)
+					var currency_before := swap_state.currency
 					if not swap_state.commit_weapon_reselect(target_weapon, pick["ids"], pick["confirmed"]):
 						cell["invalid"] = int(cell["invalid"]) + 1
 						cell["swap_failures"] = int(cell["swap_failures"]) + 1
 						cell["keep_only"] = int(cell["keep_only"]) + 1
 						continue
+					if swap_state.currency != currency_before:
+						cell["currency_anomalies"] += 1
 					var swap_post := _simulate_single_floor(swap_state, data, strategy, fork_floor + 1)
 					if bool(swap_post.get("transaction_error", false)):
 						cell["transaction_errors"] = int(cell["transaction_errors"]) + 1
@@ -694,6 +707,7 @@ static func _run_paired_matrix(data: SimData, carryover: WeaponCarryover, queue_
 					decision_cell["swap_post_transaction_errors"] = int(cell["swap_post_transaction_errors"])
 					decision_cell["swap_failures"] = int(cell["swap_failures"])
 				cell_keep["paired_valid"] = int(cell["valid"])
+				cell_swap["currency_anomalies"] = int(cell["currency_anomalies"])
 				cell_keep["valid_pairs"] = keep_executed
 				cell_keep["keep_not_executed"] = int(cell["attempts"]) - keep_executed
 				cell_keep["shortfall"] = maxi(0, queue_size - keep_executed)
@@ -909,11 +923,14 @@ static func _run_arbitrage_matrix(data: SimData, carryover: WeaponCarryover, que
 						endpoints["aba"]["not_executed"] += 1
 						continue
 					var pick_aab := _choose_reselect_candidates(t_aab, prev_aab, strategy, seed, 1)
+					var currency_before_aab := t_aab.currency
 					if not t_aab.commit_weapon_reselect(weapon_b, pick_aab["ids"], pick_aab["confirmed"]):
 						commit_invalid += 1
 						endpoints["aab"]["not_executed"] += 1
 						endpoints["aba"]["not_executed"] += 1
 						continue
+					if t_aab.currency != currency_before_aab:
+						invariant_failures += 1
 					var res_aab := _simulate_single_floor(t_aab, data, strategy, 2)
 					if not _record_arbitrage_endpoint(endpoints, "aab", ["aba"], res_aab):
 						floor_transaction_errors += 1
@@ -952,8 +969,8 @@ static func _run_arbitrage_matrix(data: SimData, carryover: WeaponCarryover, que
 				var mean_aab := _mean(single_f2_dps)
 				var mean_aba := _mean(roundtrip_dps)
 				var upper := maxf(mean_aaa, maxf(mean_abb, mean_aab))
-				var computed := valid_sets > 0
-				var ratio_vs_upper: Variant = (mean_aba / upper) if computed and upper > 0.0 else null
+				var computed := valid_sets > 0 and upper > 0.0
+				var ratio_vs_upper: Variant = (mean_aba / upper) if computed else null
 				var ratio_vs_keep: Variant = (mean_aba / mean_aaa) if computed and mean_aaa > 0.0 else null
 				var transaction_errors := prefix_transaction_errors + floor_transaction_errors \
 					+ preview_invalid + commit_invalid
@@ -999,10 +1016,7 @@ static func _run_arbitrage_matrix(data: SimData, carryover: WeaponCarryover, que
 					"deaths": not_reached_first + not_reached_second_aa \
 						+ not_reached_second_ab + not_reached_second_both,
 					"evidence_error": transaction_errors > 0,
-					"finding": computed and (
-						(ratio_vs_upper != null and float(ratio_vs_upper) > 1.0001)
-						or invariant_failures > 0
-					),
+					"finding": (computed and float(ratio_vs_upper) > 1.0001) or invariant_failures > 0,
 				})
 
 	var findings := 0
@@ -1305,12 +1319,44 @@ static func _simulate_single_floor(state, data: SimData, strategy: String, floor
 static func _simulate_battle(
 	state: RunState, data: SimData, strategy: String, floor_idx: int, node_idx: int, node_type: String
 ) -> Dictionary:
-	var kinds := RunController.battle_wave_kinds(state.seed_value, floor_idx, node_idx, node_type)
+	var node := RouteGenerator.node_at(state.get_route(), floor_idx, node_idx)
+	var variant := str(node.get("variant", ""))
+	var waves := _encounter_waves(state.seed_value, floor_idx, node_idx, node_type, variant)
 	var enemy_hp_each := int(RunController.ENEMY_MAX_HEALTH_BY_TYPE.get(node_type, 30))
 	var contact_damage := RunController.battle_contact_damage(floor_idx, node_type)
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash("%d:combat:%d:%d:%s" % [state.seed_value, floor_idx, node_idx, state.weapon_id])
-	return _run_encounter(state, data, strategy, kinds, enemy_hp_each, contact_damage, rng, false, false, node_type)
+	var result := {}
+	for wave: Dictionary in waves:
+		var batch := _run_encounter(state, data, strategy, wave.kinds, enemy_hp_each, contact_damage,
+			rng, false, false, node_type, wave.profiles, result)
+		for key in ["seconds", "actual_damage", "barrier_absorbed", "healing_done"]:
+			batch[key] += result.get(key, 0)
+		result = batch
+		if not bool(result.won):
+			break
+	return result
+
+
+static func _encounter_waves(
+	seed_value: int, floor_idx: int, node_idx: int, node_type: String, variant: String
+) -> Array[Dictionary]:
+	var waves: Array[Dictionary] = []
+	if floor_idx == RouteGenerator.FLOOR_2_INDEX and node_type == RouteGenerator.TYPE_BOSS \
+			and variant == RouteGenerator.VARIANT_ROBOT:
+		for batch: Array in RobotBossEncounter.BATCH_ROLES:
+			var kinds: Array[String] = []
+			var profiles: Array[Dictionary] = []
+			for role: String in batch:
+				kinds.append(EnemyWaveCatalog.kind_for_role(role))
+				profiles.append(RobotBossEncounter.summon_profile(role))
+			waves.append({"kinds": kinds, "profiles": profiles})
+	else:
+		waves.append({
+			"kinds": RunController.battle_wave_kinds(seed_value, floor_idx, node_idx, node_type, variant),
+			"profiles": RunController.battle_wave_profiles(seed_value, floor_idx, node_idx, node_type, variant),
+		})
+	return waves
 
 
 static func _evaluate_build_boss_benchmark(
@@ -1330,7 +1376,7 @@ static func _evaluate_build_boss_benchmark(
 static func _run_encounter(
 	state: RunState, data: SimData, strategy: String, kinds: Array, enemy_hp_each: int,
 	contact_damage: int, rng: RandomNumberGenerator, ignore_player_death := false,
-	start_full_hp := false, node_type := ""
+	start_full_hp := false, node_type := "", profiles: Array[Dictionary] = [], previous := {}
 ) -> Dictionary:
 	var marks := RunBuild.merge([], state.all_marks())
 	var mults := RunBuild.multipliers(marks)
@@ -1351,8 +1397,10 @@ static func _run_encounter(
 	supp_dr = clampf(supp_dr, 0.0, Player.MAX_SUPPLEMENT_DAMAGE_REDUCTION)
 
 	var max_hp := state.effective_max_health()
-	var hp := max_hp if start_full_hp else maxi(1, state.health)
-	var last_stand := EconomyRules.last_stand_per_floor() if start_full_hp else state.last_stand_charges
+	var hp := max_hp if start_full_hp else int(previous.get("end_hp", maxi(1, state.health)))
+	var last_stand := EconomyRules.last_stand_per_floor() if start_full_hp else int(
+		previous.get("end_last_stand", state.last_stand_charges)
+	)
 	var desperate_active := state.has_benediction(RunState.BENEDICTION_DESPERATE_POWER) \
 		and hp <= ceili(float(max_hp) * Player.DESPERATE_POWER_HEALTH_RATIO)
 	var dmg_mult := clampf(float(mults.get("player.attack_damage", 1.0)) + supp_atk + (0.3 if desperate_active else 0.0), 0.0, RunBuild.MAX_MULTIPLIER)
@@ -1364,7 +1412,8 @@ static func _run_encounter(
 	var speed_mult := float(mults.get("player.max_speed", 1.0))
 	var atk_move_mult := float(mults.get("player.attack_move_speed", 1.0))
 	var invuln_mult := float(mults.get("player.invulnerability_ticks", 1.0))
-	var single_cap := RunBuild.mechanic_damage_limit(base_dmg, RunBuild.MAX_MECHANIC_MULTIPLIER)
+	var hit_base := maxi(1, roundi(float(base_dmg) * 0.5)) if weapon == "dual_blades" else base_dmg
+	var single_cap := RunBuild.mechanic_damage_limit(hit_base, RunBuild.MAX_MECHANIC_MULTIPLIER)
 
 	var opening_guard := 1.0
 	if state.has_benediction(RunState.BENEDICTION_OPENING_SURGE):
@@ -1378,15 +1427,16 @@ static func _run_encounter(
 
 	# 敌人生命列表
 	var enemy_hps: Array[int] = []
-	for _i in target_count:
-		enemy_hps.append(enemy_hp_each)
+	for idx in target_count:
+		enemy_hps.append(int(profiles[idx].get("max_health", enemy_hp_each)) if not profiles.is_empty() else enemy_hp_each)
+	var enemy_max_hps := enemy_hps.duplicate()
 
-	var barrier := 0
+	var barrier := int(previous.get("end_barrier", 0))
 	var barrier_absorbed := 0
 	var healing_done := 0
 	var actual_damage := 0
 	var elapsed_ticks := 0
-	var max_ticks := int(MAX_BOSS_SECONDS * TICK_RATE)
+	var max_ticks := roundi((MAX_BOSS_SECONDS - float(previous.get("seconds", 0.0))) * TICK_RATE)
 
 	# 状态与机制计时器
 	var staff_charge_hp := 0
@@ -1405,11 +1455,19 @@ static func _run_encounter(
 	var bleed_dmg := 0
 	var next_bleed_tick := 0
 	var next_burn_tick := 0
+	var hunted_idx := -1
+	var hunt_expires := 0
+	var nova_slow_idx := -1
+	var nova_slow_ticks := 0
+	var nova_slow_ratio := 0.0
+	var overdrive: Dictionary = mechs.get("overdrive", {})
+	var overdrive_cost := int(mechs.get("-overdrive", {}).get("self_damage", 0))
+	var sweep: Dictionary = mechs.get("cleave_arc", mechs.get("whirl_blades", {}))
 
 	# 敌人攻击周期（Chaser ~95 tick, Plant ~180 tick, Elite ~140 tick, Boss ~115 tick）
 	var base_enemy_interval := 115 if is_boss else (130 if is_elite else 110)
 	var next_enemy_tick := 75 if is_boss else 65
-	var first_hit_guard := state.has_benediction(RunState.BENEDICTION_OPENING_SURGE)
+	var first_hit_guard := bool(previous.get("first_hit_guard", state.has_benediction(RunState.BENEDICTION_OPENING_SURGE)))
 
 	# 策略操控参数
 	var skill_perfect := 0.77 if strategy == "random" else (0.725 if strategy == "greedy" else 0.755)
@@ -1421,9 +1479,12 @@ static func _run_encounter(
 		var alive_indices := _alive_indices(enemy_hps)
 		if alive_indices.is_empty():
 			break
+		var primary_idx := alive_indices[0]
+		res_scale = float(data.duration_scales.get(kinds[primary_idx], 1.0))
 
 		var cycle_ticks := 20
 		var cycle_dmg_list: Array[int] = [] # 每项为对某存活敌人的单次 attack_id 总伤害
+		var orb_hit := false
 
 		if weapon == "longsword":
 			var windup_scale := float(mechs.get("-heavy_slash", {}).get("windup_scale", 1.0))
@@ -1447,6 +1508,8 @@ static func _run_encounter(
 			var scale := float(mechs.get("heavy_slash", {}).get("damage_scale", 1.0))
 			scale *= float(mechs.get("-blade_wave", {}).get("melee_damage_scale", 1.0))
 			scale *= float(mechs.get("-bleeding_slash", {}).get("first_hit_scale", 1.0))
+			scale *= float(mechs.get("-cleave_arc", {}).get("main_damage_scale", 1.0))
+			scale *= _execution_scale(mechs, enemy_hps[primary_idx], enemy_max_hps[primary_idx])
 			var pre_crit := mini(maxi(1, roundi(float(base_dmg) * scale)), single_cap)
 			if mechs.has("blade_wave"):
 				var wave_bonus := base_dmg if mechs.has("-blade_wave") else roundi(float(base_dmg) * 0.12)
@@ -1455,7 +1518,9 @@ static func _run_encounter(
 			var dmg := roundi(float(pre_crit) * CRIT_MULT) if is_crit else pre_crit
 			cycle_dmg_list.append(dmg)
 			# 剑气可能顺带打到第 2 个目标
-			if alive_indices.size() > 1 and (mechs.has("blade_wave") or box_mult > 1.05):
+			if not sweep.is_empty():
+				_append_secondary_hits(cycle_dmg_list, alive_indices.size(), sweep, base_dmg, single_cap, true)
+			elif alive_indices.size() > 1 and (mechs.has("blade_wave") or box_mult > 1.05):
 				cycle_dmg_list.append(base_dmg if mechs.has("blade_wave") else dmg)
 			if mechs.has("bleeding_slash"):
 				bleed_dmg = int(mechs["bleeding_slash"]["bleed_damage"])
@@ -1464,7 +1529,7 @@ static func _run_encounter(
 					next_bleed_tick = elapsed_ticks + 30
 
 		elif weapon == "dual_blades":
-			var db_dmg := maxi(1, roundi(float(base_dmg) * 0.5))
+			var db_dmg := hit_base
 			var haste_scale := 1.0 - combo_haste_bonus
 			var s1_ticks := maxi(1, roundi(2.0 * haste_scale)) + 3 + maxi(1, roundi(6.0 * haste_scale)) + HitStopTable.DEFAULT_LIGHT_TICKS
 			var cancelled := rng.randf() < db_cancel_prob
@@ -1481,14 +1546,43 @@ static func _run_encounter(
 			var rear := rng.randf() < clampf(skill_rear + (speed_mult - 1.0) * 0.2, 0.15, 0.75)
 			var crit_bonus := float(mechs.get("backstab", {}).get("crit_ratio", 0.0)) if rear else 0.0
 			var front_scale := 1.0 if rear else float(mechs.get("-backstab", {}).get("front_damage_scale", 1.0))
+			front_scale *= float(mechs.get("-whirl_blades", {}).get("main_damage_scale", 1.0))
+			front_scale *= float(overdrive.get("damage_bonus_scale", 1.0))
 
 			# 第一斩
+			if not overdrive.is_empty() and not ignore_player_death:
+				hp = maxi(0, hp - overdrive_cost)
+				if hp == 0 and last_stand > 0:
+					last_stand -= 1
+					hp = 1
+				if hp == 0:
+					elapsed_ticks += cycle_ticks
+					break
 			var d1_pre := mini(maxi(1, roundi(float(db_dmg) * front_scale)), single_cap)
 			var d1 := roundi(float(d1_pre) * CRIT_MULT) if rng.randf() < clampf(crit_chance + crit_bonus, 0.0, 1.0) else d1_pre
 			cycle_dmg_list.append(d1)
+			_append_secondary_hits(cycle_dmg_list, alive_indices.size(), sweep, db_dmg, single_cap, true)
+			var actual_first := mini(d1, enemy_hps[primary_idx])
+			var healed := _healing_gain(hp, max_hp, actual_first, overdrive)
+			hp += healed
+			healing_done += healed
 
 			# 第二斩
-			if not cancelled:
+			var double_sweep := not cancelled
+			if not cancelled and not overdrive.is_empty() and not ignore_player_death:
+				# 第一斩若已清场，生产不会再执行下一斩。
+				var has_survivor := false
+				for slot in alive_indices.size():
+					if enemy_hps[alive_indices[slot]] > (cycle_dmg_list[slot] if slot < cycle_dmg_list.size() else 0):
+						has_survivor = true
+						break
+				if has_survivor:
+					hp = maxi(0, hp - overdrive_cost)
+					if hp == 0 and last_stand > 0:
+						last_stand -= 1
+						hp = 1
+				double_sweep = has_survivor and hp > 0
+			if double_sweep:
 				var airborne := rng.randf() < skill_air
 				var s2_scale := front_scale
 				if mechs.has("aerial_followup") or mechs.has("-aerial_followup"):
@@ -1496,8 +1590,14 @@ static func _run_encounter(
 						else float(mechs.get("-aerial_followup", {}).get("ground_damage_scale", 1.0))
 				var d2_pre := mini(maxi(1, roundi(float(db_dmg) * s2_scale)), single_cap)
 				var d2 := roundi(float(d2_pre) * CRIT_MULT) if rng.randf() < clampf(crit_chance + crit_bonus, 0.0, 1.0) else d2_pre
-				# 用负号合并到同一目标或在下面逐个结算
+				# 两斩各有独立 attack_id，分别限制其单目标预算。
 				cycle_dmg_list[0] += d2
+				var second_sweep := mini(maxi(1, roundi(float(db_dmg) * float(sweep.get("sweep_scale", 0.0)))), single_cap)
+				for slot in range(1, cycle_dmg_list.size()):
+					cycle_dmg_list[slot] += second_sweep
+				healed = _healing_gain(hp, max_hp, mini(d2, enemy_hps[primary_idx] - actual_first), overdrive)
+				hp += healed
+				healing_done += healed
 				if mechs.has("combo_haste"):
 					combo_haste_bonus = float(mechs["combo_haste"]["haste_ratio"])
 				if mechs.has("shadow_leech"):
@@ -1513,7 +1613,7 @@ static func _run_encounter(
 						var gained := mini(max_hp - hp, leech)
 						hp += gained
 						healing_done += gained
-			else:
+			elif cancelled:
 				combo_haste_bonus = 0.0
 				if mechs.has("-shadow_leech"):
 					var miss_cost := int(mechs["-shadow_leech"]["miss_hp"])
@@ -1534,11 +1634,13 @@ static func _run_encounter(
 				var tap_interval := ceili(7.0 * float(mechs.get("-scatter_shot", {}).get("light_interval_scale", 1.0))) + HitStopTable.DEFAULT_MEDIUM_TICKS
 				cycle_ticks = roundi(float(tap_interval) / uptime)
 				var light_scale := 0.2 * float(mechs.get("-repeat_shot", {}).get("light_damage_scale", 1.0))
-				var total_pre := float(base_dmg) * light_scale
+				var light_damage := float(base_dmg) * light_scale
+				var total_pre := light_damage
 				if mechs.has("rapid_shot"):
 					rapid_counter += 1
 					if rapid_counter % int(mechs["rapid_shot"]["shots_per_bonus"]) == 0:
 						total_pre += float(base_dmg) * light_scale * float(mechs["rapid_shot"]["bonus_damage_scale"])
+				total_pre *= _hunt_scale(mechs, primary_idx == hunted_idx and elapsed_ticks < hunt_expires)
 				var pre_crit := mini(maxi(1, roundi(total_pre)), single_cap)
 				var dmg := roundi(float(pre_crit) * CRIT_MULT) if rng.randf() < crit_chance else pre_crit
 				cycle_dmg_list.append(dmg)
@@ -1571,6 +1673,9 @@ static func _run_encounter(
 						else float(mechs.get("-sky_shot", {}).get("ground_damage_scale", 1.0))
 				var heavy_scale := float(mechs.get("heavy_shot", {}).get("perfect_damage_scale", 1.0)) if shot_kind == "perfect" else 1.0
 				var per_arrow := float(base_dmg) * shot_scale * sky_scale * heavy_scale
+				per_arrow *= float(mechs.get("-blast_shot", {}).get("charge_damage_scale", 1.0))
+				var blast: Dictionary = mechs.get("blast_shot", {})
+				var hunt: Dictionary = mechs.get("hunter_mark", {})
 
 				var arrows := 1
 				if shot_kind == "perfect" and mechs.has("scatter_shot"):
@@ -1582,18 +1687,22 @@ static func _run_encounter(
 					rapid_counter += 1
 					if rapid_counter % int(mechs["rapid_shot"]["shots_per_bonus"]) == 0:
 						arrows += 1
-				var pre_crit := mini(maxi(1, roundi(per_arrow)), single_cap)
+				var rep_dmg := 0
 				if mechs.has("repeat_shot"):
 					var rep: Dictionary = mechs["repeat_shot"]
-					var rep_dmg := roundi(float(maxi(1, roundi(per_arrow * float(rep["repeat_damage_scale"]))) * int(rep["repeat_count"])) * 0.72)
-					pre_crit = mini(pre_crit + rep_dmg, single_cap)
+					rep_dmg = roundi(float(maxi(1, roundi(per_arrow * float(rep["repeat_damage_scale"]))) * int(rep["repeat_count"])) * 0.72)
 				# 同一目标单次攻击（多段/溢出合计）机制总伤硬顶：每目标独立预算，暴击另乘。
 				var budgets := {}
 				var first_target_damage := 0
 				for a_idx in arrows:
 					var target_idx := a_idx if a_idx < alive_indices.size() else 0
+					if not blast.is_empty() and target_idx < cycle_dmg_list.size():
+						continue # 爆裂已结算的同一出生实例跳过后续弹道直击。
 					if not budgets.has(target_idx):
 						budgets[target_idx] = single_cap
+					var enemy_idx := alive_indices[target_idx]
+					var hunt_scale := _hunt_scale(mechs, enemy_idx == hunted_idx and elapsed_ticks < hunt_expires)
+					var pre_crit := maxi(1, roundi(per_arrow * hunt_scale)) + rep_dmg
 					var per_pre := mini(pre_crit, int(budgets[target_idx]))
 					budgets[target_idx] = int(budgets[target_idx]) - per_pre
 					var arrow_dmg := roundi(float(per_pre) * CRIT_MULT) if rng.randf() < crit_chance else per_pre
@@ -1603,6 +1712,11 @@ static func _run_encounter(
 						cycle_dmg_list[0] += arrow_dmg
 					if target_idx == 0:
 						first_target_damage += arrow_dmg
+					if shot_kind == "perfect" and not hunt.is_empty() and arrow_dmg < enemy_hps[enemy_idx]:
+						hunted_idx = enemy_idx
+						hunt_expires = elapsed_ticks + int(hunt["mark_ticks"])
+					if a_idx == 0:
+						_append_secondary_hits(cycle_dmg_list, alive_indices.size(), blast, base_dmg, single_cap)
 				if shot_kind == "perfect" and mechs.has("bloom_shot"):
 					var heal_amt := roundi(
 						float(mini(first_target_damage, enemy_hps[alive_indices[0]])) \
@@ -1633,6 +1747,9 @@ static func _run_encounter(
 					staff_charge_hp = 0
 					snowball_ticks = int(ice["window_ticks"])
 				var orb_scale := WeaponActions.STAFF_ORB_DAMAGE_SCALE * (float(ice["snowball_damage_scale"]) if snowball_ticks > 0 else 1.0)
+				orb_hit = snowball_ticks == 0 and not mechs.has("electrodynamics")
+				if orb_hit:
+					orb_scale *= _orb_direct_scale(mechs)
 				if snowball_ticks > 0:
 					perm_slow_ratio = maxf(perm_slow_ratio, float(ice["permanent_slow_ratio"]))
 				var pre_crit := mini(maxi(1, roundi(float(base_dmg) * orb_scale)), single_cap)
@@ -1696,6 +1813,9 @@ static func _run_encounter(
 							if staff_heat >= int(overheat["heat_limit_ticks"]):
 								staff_lockout = int(overheat["lockout_ticks"])
 						var orb_scale := WeaponActions.STAFF_ORB_DAMAGE_SCALE
+						orb_hit = not mechs.has("electrodynamics")
+						if orb_hit:
+							orb_scale *= _orb_direct_scale(mechs)
 						if barrier > 0 and mechs.has("hailstorm"):
 							orb_scale *= float(mechs["hailstorm"]["shielded_damage_scale"])
 						var pre_crit := mini(maxi(1, roundi(float(base_dmg) * orb_scale)), single_cap)
@@ -1710,6 +1830,22 @@ static func _run_encounter(
 						if mechs.has("electrodynamics"):
 							enemy_slow_ticks = maxi(enemy_slow_ticks, roundi(float(mechs["electrodynamics"]["slow_ticks"]) * res_scale))
 							enemy_slow_ratio = maxf(enemy_slow_ratio, float(mechs["electrodynamics"]["slow_ratio"]))
+
+		if orb_hit:
+			var actual_first := mini(cycle_dmg_list[0], enemy_hps[primary_idx])
+			var siphon: Dictionary = mechs.get("siphon_orb", {})
+			var healed := _healing_gain(hp, max_hp, actual_first, siphon)
+			hp += healed
+			healing_done += healed
+			barrier += roundi(float(actual_first) * float(siphon.get("barrier_ratio", 0.0)))
+			var nova: Dictionary = mechs.get("frost_nova", {})
+			_append_secondary_hits(cycle_dmg_list, alive_indices.size(), nova, base_dmg, single_cap)
+			# 两怪波次只对仍存活的次要目标附加减速。首要目标的节奏不受波及。
+			if cycle_dmg_list.size() > 1 and cycle_dmg_list[1] < enemy_hps[alive_indices[1]]:
+				var secondary_res := float(data.duration_scales.get(kinds[alive_indices[1]], 1.0))
+				nova_slow_idx = alive_indices[1]
+				nova_slow_ticks = roundi(float(nova.get("slow_ticks", 0)) * secondary_res)
+				nova_slow_ratio = float(nova.get("slow_ratio", 0.0))
 
 		# 结算本周期伤害到敌人
 		for i in mini(cycle_dmg_list.size(), alive_indices.size()):
@@ -1733,6 +1869,7 @@ static func _run_encounter(
 
 		# 推进周期时间与持续效果（流血 / 灼烧 / 石化 / 减速 / 冰之长枪窗口）
 		elapsed_ticks += cycle_ticks
+		nova_slow_ticks = maxi(0, nova_slow_ticks - cycle_ticks)
 		if snowball_ticks > 0:
 			snowball_ticks = maxi(0, snowball_ticks - cycle_ticks)
 		if petrify_ticks > 0:
@@ -1767,8 +1904,26 @@ static func _run_encounter(
 
 		# 敌人反击与玩家躲避/承伤（受石化、减速、移速、无敌帧影响）
 		if not ignore_player_death and not _alive_indices(enemy_hps).is_empty():
+			var threat_idx := _alive_indices(enemy_hps)[0]
+			var incoming := contact_damage
+			var interval := base_enemy_interval
+			if not profiles.is_empty():
+				var profile := profiles[threat_idx]
+				var attack: Dictionary = profile.get("attack", {})
+				incoming = int(profile.get("contact_damage", contact_damage))
+				if kinds[threat_idx] == Enemy.KIND_PLANT:
+					incoming = int(attack.get("projectile_damage", incoming))
+					interval = int(attack.get("fire_cooldown_ticks", interval))
+				elif kinds[threat_idx] == Enemy.KIND_ELITE:
+					interval = int(attack.get("charge_cooldown_ticks", interval)) \
+						+ int(attack.get("windup_ticks", 0)) + int(attack.get("stun_ticks", 0))
+				elif kinds[threat_idx] == Enemy.KIND_CHIMERA_BOSS:
+					var phase := "phase2_" if enemy_hps[threat_idx] * 2 <= enemy_max_hps[threat_idx] else ""
+					interval = int(attack.get(phase + "charge_cooldown_ticks", interval))
 			var eff_slow := maxf(perm_slow_ratio, enemy_slow_ratio)
-			var enemy_cadence := roundi(float(base_enemy_interval) * (1.0 + eff_slow * 0.45))
+			if threat_idx == nova_slow_idx and nova_slow_ticks > 0:
+				eff_slow = maxf(eff_slow, nova_slow_ratio)
+			var enemy_cadence := maxi(1, roundi(float(interval) * (1.0 + eff_slow * 0.45)))
 			while next_enemy_tick <= elapsed_ticks and hp > 0:
 				next_enemy_tick += enemy_cadence
 				# 石化只冻结移动，不取消已起手动作/Boss 阶段行为；这里不再跳过整段敌人行为。
@@ -1783,17 +1938,17 @@ static func _run_encounter(
 					base_dodge += 0.06
 				base_dodge = clampf(base_dodge, 0.30, 0.94)
 				if rng.randf() >= base_dodge:
-					var incoming := contact_damage
+					var hit := incoming
 					if supp_dr > 0.0:
-						incoming = maxi(1, roundi(float(incoming) * (1.0 - supp_dr)))
+						hit = maxi(1, roundi(float(hit) * (1.0 - supp_dr)))
 					if first_hit_guard:
-						incoming = maxi(1, roundi(float(incoming) * opening_guard))
+						hit = maxi(1, roundi(float(hit) * opening_guard))
 						first_hit_guard = false
-					incoming += int(mechs.get("-bloodfire", {}).get("extra_damage", 0))
-					var absorbed := mini(barrier, incoming)
+					hit += int(mechs.get("-bloodfire", {}).get("extra_damage", 0))
+					var absorbed := mini(barrier, hit)
 					barrier -= absorbed
 					barrier_absorbed += absorbed
-					var rem := incoming - absorbed
+					var rem := hit - absorbed
 					if rem > 0:
 						if last_stand > 0 and hp - rem <= 0:
 							last_stand -= 1
@@ -1812,9 +1967,51 @@ static func _run_encounter(
 		"actual_damage": actual_damage,
 		"end_hp": hp,
 		"end_last_stand": last_stand,
+		"end_barrier": barrier,
+		"first_hit_guard": first_hit_guard,
 		"barrier_absorbed": barrier_absorbed,
 		"healing_done": healing_done,
 	}
+
+
+static func _execution_scale(mechs: Dictionary, hp: int, max_hp: int) -> float:
+	var execution: Dictionary = mechs.get("execution", {})
+	if not execution.is_empty() and float(hp) / float(maxi(1, max_hp)) <= float(execution["execute_threshold_ratio"]):
+		return float(execution["execute_damage_scale"])
+	return float(mechs.get("-execution", {}).get("healthy_damage_scale", 1.0))
+
+
+static func _hunt_scale(mechs: Dictionary, marked: bool) -> float:
+	if marked:
+		return float(mechs.get("hunter_mark", {}).get("marked_damage_scale", 1.0))
+	return float(mechs.get("-hunter_mark", {}).get("unmarked_damage_scale", 1.0))
+
+
+static func _orb_direct_scale(mechs: Dictionary) -> float:
+	return float(mechs.get("-frost_nova", {}).get("direct_damage_scale", 1.0)) \
+		* float(mechs.get("-siphon_orb", {}).get("direct_damage_scale", 1.0))
+
+
+static func _healing_gain(hp: int, max_hp: int, actual_loss: int, params: Dictionary) -> int:
+	if hp <= 0:
+		return 0
+	return mini(max_hp - hp, roundi(float(actual_loss) * float(params.get("heal_ratio", 0.0))))
+
+
+static func _append_secondary_hits(
+	hits: Array[int], alive_count: int, params: Dictionary, base: int, cap: int, sweep := false
+) -> void:
+	if params.is_empty():
+		return
+	var scale := float(params.get("sweep_scale" if sweep else "splash_scale", 0.0))
+	var radius := float(params.get("sweep_radius_pixels" if sweep else "splash_radius_pixels", 0.0))
+	if scale <= 0.0 or radius <= 0.0:
+		return
+	# 次要目标代表主判定外、半径内的敌人。
+	var limit := alive_count - 1 if sweep else int(params.get("splash_max_targets", 0))
+	var damage := mini(maxi(1, roundi(float(base) * scale)), cap)
+	for _slot in mini(alive_count - 1, limit):
+		hits.append(damage)
 
 
 static func _alive_indices(hps: Array[int]) -> Array[int]:
@@ -2356,12 +2553,14 @@ static func _evaluate_diagnostics(
 	var prebuffer_directions: Array = []
 	var no_estimate_cells: Array = []
 	var no_estimate_directions: Array = []
+	var paired_currency_anomalies := 0
 	var worst_direction: Variant = null
 	var worst_deviation := -1.0
 	var any_estimate := false
 	for cell: Dictionary in paired_matrix["cells"]:
 		if cell["decision"] != "swap":
 			continue
+		paired_currency_anomalies += int(cell.get("currency_anomalies", 0))
 		if not bool(cell.get("ratio_computed", true)):
 			no_estimate_cells.append({
 				"weapon": cell["weapon"], "strategy": cell["strategy"],
@@ -2409,11 +2608,16 @@ static func _evaluate_diagnostics(
 
 	# 2) 套利：条件比值（两分支均到达第二次换武器）与全部分母/终点。
 	var arb_findings: Array = []
+	var arbitrage_currency_anomalies := 0
+	var no_estimate_pairs := 0
 	for pair_res: Dictionary in arbitrage_matrix["pairs"]:
+		arbitrage_currency_anomalies += int(pair_res.get("invariant_failures", 0))
+		if not bool(pair_res["conditional"].get("computed", false)):
+			no_estimate_pairs += 1
 		if bool(pair_res["finding"]):
 			arb_findings.append({
 				"pair": pair_res["pair"], "strategy": pair_res["strategy"],
-				"ratio_vs_upper": float(pair_res["conditional"].get("ratio_vs_upper", 0.0)),
+				"ratio_vs_upper": pair_res["conditional"].get("ratio_vs_upper"),
 				"valid_sets": int(pair_res["valid_sets"]),
 				"denominators": pair_res["denominators"],
 				"invariant_failures": int(pair_res["invariant_failures"]),
@@ -2439,7 +2643,7 @@ static func _evaluate_diagnostics(
 	if not evidence_failures.is_empty():
 		status = "EVIDENCE_ERROR"
 	elif not reference_mixed.is_empty() or not reference_directions.is_empty() \
-			or not arb_findings.is_empty():
+			or not arb_findings.is_empty() or paired_currency_anomalies > 0:
 		status = "DIAGNOSTIC_OUT_OF_BAND"
 	elif not any_estimate:
 		status = "DIAGNOSTIC_NO_ESTIMATE"
@@ -2454,7 +2658,7 @@ static func _evaluate_diagnostics(
 		},
 		"reference": {
 			"ratio_interval": [REFERENCE_RATIO_MIN, REFERENCE_RATIO_MAX],
-			"label": "原规格参考对照阈值（诊断信号，不是验收门槛）",
+			"label": "#88 换武器强度参考带，另有分母与套利条件",
 			"mixed_failures": reference_mixed,
 			"direction_failures": reference_directions,
 			"no_estimate_cells": no_estimate_cells,
@@ -2481,9 +2685,11 @@ static func _evaluate_diagnostics(
 		},
 		"arbitrage": {
 			"findings": arb_findings,
+			"no_estimate_pairs": no_estimate_pairs,
 			"summary": arbitrage_matrix["summary"],
 			"note": "条件比值 = 两分支均到达第二次换武器后的 A→B→A / 不换或单换上限；分母与四分支终点单列",
 		},
+		"currency_anomalies": {"paired": paired_currency_anomalies, "arbitrage": arbitrage_currency_anomalies},
 		"boss": boss,
 		"counts": {
 			"cells": paired_matrix["cells"].size(),
@@ -2585,7 +2791,7 @@ static func _format_markdown_summary(report: Dictionary) -> String:
 	var lines: Array[String] = [
 		"# 阶段 4 平衡筛查诊断报告（非验收）",
 		"",
-		"- 状态：**%s**（本工具不提供正式验收 PASS；#80 保持打开）" % report.get("status", "EVIDENCE_ERROR"),
+		"- 状态：**%s**（关单须核验完整分母、比值与货币）" % report.get("status", "EVIDENCE_ERROR"),
 		"- 档位：`%s`（固定种子队列 `%d`）" % [meta.get("tier", "?"), int(meta.get("queue_size", 0))],
 		"- main 基线：`%s`（来源 `%s`）" % [
 			meta.get("main_baseline_sha", "?"), meta.get("baseline_source", "?"),
@@ -2613,7 +2819,7 @@ static func _format_markdown_summary(report: Dictionary) -> String:
 	var prebuffer: Dictionary = diagnostics.get("prebuffer", {})
 	var counts: Dictionary = diagnostics.get("counts", {})
 	lines.append_array([
-		"", "## 参考对照（`0.90–1.10`，原规格诊断信号，非验收门槛）", "",
+		"", "## 换武器强度参考带（`0.90–1.10`）", "",
 		"- 混合均值越界：`%d/%d`" % [int(counts.get("reference_mixed", 0)), int(counts.get("mixed_cells", 24))],
 		"- 分目标方向越界：`%d/%d`" % [int(counts.get("reference_directions", 0)), int(counts.get("directions", 72))],
 		"- 显式无估计：混合 `%d`、方向 `%d`（无可比样本或零基准，不计作 0 越界）" % [
@@ -2655,7 +2861,7 @@ static func _format_markdown_summary(report: Dictionary) -> String:
 	])
 
 	lines.append_array([
-		"", "## Boss 时长（仅参考；第 2/3 层为未实装内容代理基准）", "",
+		"", "## Boss 时长（仅参考；第 2/3 层使用阶段 5 生产波次代理）", "",
 		"| 层 | 参考区间 | 代理 | 武器 | 样本 | 未击杀率 | 中位(s) | P90(s) |",
 		"|---|---|---|---|---|---|---|---|",
 	])
@@ -2735,6 +2941,12 @@ static func _format_markdown_summary(report: Dictionary) -> String:
 
 	lines.append_array([
 		"", "## A→B→A 套利（条件比值：两分支均到达第二次换武器）", "",
+		"- 无估计组 `%d`；换武器货币异常 `%d` 次，往返分支货币异常 `%d` 次。" % [
+			int(diagnostics.get("arbitrage", {}).get("no_estimate_pairs", 0)),
+			int(diagnostics.get("currency_anomalies", {}).get("paired", 0)),
+			int(diagnostics.get("currency_anomalies", {}).get("arbitrage", 0)),
+		],
+		"",
 		"| 策略 | 路径 | 尝试 | 有效 | 条件比上限 | 首次未达 | 事务错误 | 二次未达A | 二次未达B | 双方未达 | 发现 |",
 		"|---|---|---|---|---|---|---|---|---|---|---|",
 	])

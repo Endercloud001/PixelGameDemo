@@ -115,6 +115,39 @@ func test_each_batch_spends_one_segment_before_fade_and_third_batch_wins_once() 
 	assert_array(results).is_equal(["won"])
 
 
+func test_second_batch_spawns_clear_of_player(
+	player_x: float, test_parameters := [[520.0], [540.95], [350.0]],
+) -> void:
+	var room := _room()
+	room.configure_robot_boss()
+	var player := room.get_player()
+	player.set_input_source(ScriptedInputSource.new())
+	player.global_position = Vector2(player_x, 150)
+	player.set_health(2)
+	player.set_last_stand_charges(0)
+	Settlement.defeat_all(room)
+
+	var summons: Array[Enemy] = []
+	for tick in 12:
+		await _tick(1)
+		assert_int(player.get_health()).is_equal(2)
+		summons = room.get_enemies()
+		if not summons.is_empty() and summons[0].is_targetable():
+			break
+	assert_array(summons).has_size(2)
+	assert_array(room.get_enemy_kinds()).is_equal([Enemy.KIND_PLANT, Enemy.KIND_CHASER])
+	var birth_positions: Array[float] = []
+	for summon in summons:
+		assert_bool(summon.is_targetable()).is_true()
+		birth_positions.append(summon.global_position.x)
+	var birth_player_x := player.global_position.x
+	await _tick(4)
+	assert_int(player.get_health()).is_equal(2)
+	for birth_x in birth_positions:
+		assert_float(absf(birth_x - birth_player_x)).is_greater_equal(96.0)
+		assert_float(birth_x).is_between(48.0, 520.0)
+
+
 func test_pool_refusal_retries_empty_batch_and_counts_only_borrowed_summons() -> void:
 	var room := _room()
 	room.clear_pools()

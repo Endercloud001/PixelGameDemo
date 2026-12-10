@@ -20,6 +20,9 @@ const PROJECTILE_POOL_CAPACITY := 8
 const PROJECTILE_FLOOR_Y := 164.0
 ## 多怪波次错开出生 X，避免两只敌人重叠贴脸。
 const WAVE_SPAWN_GAP := 80.0
+const ROBOT_SPAWN_MIN_X := 48.0
+const ROBOT_SPAWN_PLAYER_CLEARANCE := 96.0
+const ROBOT_SPAWN_FALLBACK_DISTANCE := 120.0
 
 
 class PoolParameters extends FeelParameters:
@@ -152,7 +155,7 @@ func _physics_process(delta: float) -> void:
 	if _robot_boss != null and _robot_boss.get_segments() > 0 \
 			and not _battle_resolved and not _reset_queued \
 			and not is_combat_tick_frozen() and _active_enemies.is_empty():
-		# 空批次代表池暂时拒绝了全部槽位，保留该段并在下一战斗 tick 重试。
+		# 出生点或池配额暂未满足时，保留该段并在下一战斗 tick 重试。
 		_spawn_robot_batch()
 
 
@@ -369,9 +372,23 @@ func _start_robot_boss() -> void:
 
 func _spawn_robot_batch() -> void:
 	var roles := _robot_boss.get_batch_roles()
+	var default_anchor := _spawn_point.global_position.x - 40.0
+	var min_anchor := ROBOT_SPAWN_MIN_X + (roles.size() - 1) * WAVE_SPAWN_GAP
+	if default_anchor < min_anchor:
+		return
+	var anchor := default_anchor
+	var player_x := _player.global_position.x
+	for index in roles.size():
+		var spawn_x := default_anchor - index * WAVE_SPAWN_GAP
+		if absf(spawn_x - player_x) < ROBOT_SPAWN_PLAYER_CLEARANCE:
+			# 整批移到玩家左侧，保留召唤物之间的间距。
+			anchor = clampf(player_x - ROBOT_SPAWN_FALLBACK_DISTANCE, min_anchor, default_anchor)
+			if player_x - anchor < ROBOT_SPAWN_PLAYER_CLEARANCE:
+				return
+			break
 	for index in roles.size():
 		var role: String = roles[index]
-		var spawn_x := _spawn_point.global_position.x - 40.0 - index * WAVE_SPAWN_GAP
+		var spawn_x := anchor - index * WAVE_SPAWN_GAP
 		_acquire_enemy(EnemyWaveCatalog.kind_for_role(role), spawn_x,
 			RobotBossEncounter.summon_profile(role))
 

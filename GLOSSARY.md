@@ -29,7 +29,7 @@
 ## 技术
 
 - **动作映射 (action map)**：把物理按键或触屏按钮映射到逻辑动作的一层，按键数量与布局可配置。
-- **逻辑分辨率 (logical resolution)**：游戏内部渲染的视口尺寸，本项目现行规格为 **640×360**（`project.godot` 的视口设置，经 [ADR-0005](docs/ADRs/0005-logical-resolution-and-ui-font.md) 由早期 320×180 升级；后续经 [ADR-0008](docs/ADRs/0008-art-pipeline-96px-and-modular-boss.md) 确立阶段 7 呈现层切换至 `zoom = Vector2(1, 1)` 与世界坐标 ×2，以 1:1 像素密度承载 96×96 角色与 192–256px 巨型 Boss）。它与桌面默认窗口（1280×720，2 倍）和设备实际输出是三件事：设备物理分辨率因机型而异，引擎按能放进屏幕的最大整数倍放大，多出的部分留黑边。
+- **逻辑分辨率 (logical resolution)**：游戏内部渲染的视口尺寸，本项目现行规格为 **640×360**（`project.godot` 的视口设置，经 [ADR-0005](docs/ADRs/0005-logical-resolution-and-ui-font.md) 由早期 320×180 升级；主线战斗房已按 [ADR-0008](docs/ADRs/0008-art-pipeline-96px-and-modular-boss.md) 采用 `zoom = Vector2(1, 1)` 与世界坐标 ×2，让 96×96 角色与巨型 Boss 按 1:1 像素密度显示）。它与桌面默认窗口（1280×720，2 倍）和设备实际输出是三件事：设备物理分辨率因机型而异，引擎按能放进屏幕的最大整数倍放大，多出的部分留黑边。
 - **Compatibility 渲染器 (Compatibility renderer)**：Godot 面向低端桌面与移动设备的 OpenGL 渲染后端，本项目固定使用。
 
 ## 构筑与换武器

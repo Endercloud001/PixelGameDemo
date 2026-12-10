@@ -1,11 +1,11 @@
 # 双端美术协作与离线烘焙管线指南
 
-本文档定义本项目在 **Gemini 网页对话（美术导演与工具作者）** 与 **本地 Agent 体系（确定性美术工厂与引擎集成者）** 之间的分工边界、闭环协作流程、四大类资产生产规范，以及 `zoom = Vector2(1, 1)` 世界坐标 `×2` 迁移清单。
+本文档定义本项目在 **Gemini 网页对话（美术导演与工具作者）** 与 **本地 Agent 体系（确定性美术工厂与引擎集成者）** 之间的分工边界、闭环协作流程、四大类资产生产规范，以及 `zoom = Vector2(1, 1)` 世界坐标 `×2` 的实现和回归入口。
 
 所有机器可校验的画布、锚点、动画与体积上限以 [`data/art_spec.json`](../../data/art_spec.json) 为唯一事实来源。
 
 
-> **原型状态与美学定案前置闸门**：当前分支中已入库的猫娘离线图集与奇美拉 Boss 部件图集均属于**结构验证原型（`prototype_structural_only`）**，仅用于验证 `640×360 @ zoom=1` 比例、脚底锚点、武器/部件解耦、多判定框与 APK 预算，不代表最终视觉定案。所有敌人、场景主题与 UI 的正式外观，必须在后续专门的美术定案访谈中与用户逐一细化风格与形象后再进入正式生产。
+> **原型状态与美学定案前置闸门**：主线中的猫娘离线图集与奇美拉 Boss 部件图集均属于**结构验证原型（`prototype_structural_only`）**，仅用于验证 `640×360 @ zoom=1` 比例、脚底锚点、武器/部件解耦、多判定框与 APK 预算，不代表最终视觉定案。所有敌人、场景主题与 UI 的正式外观，必须在后续专门的美术定案访谈中与用户逐一细化风格与形象后再进入正式生产。
 
 ## 一、双端职责分工与边界契约
 
@@ -80,16 +80,8 @@
 
 `python -B scripts/tools/check_art_budget.py` 按敌人 ID 累加各 PNG 的原始文件字节，普通敌人每只最多 **18,432 B**，精英怪每只最多 **28,672 B**。缺件、重复登记、目录和类别不符或敌人素材目录里出现漏登记的 PNG，都会使检查失败。几何占位等没有 PNG 的敌人无需登记。Boss 图集继续登记在 `boss_prototypes`，放在普通和精英类别目录之外。精灵总额仍按 `assets/sprites/` 下的 PNG 文件计量。
 
-## 五、世界坐标 `×2` 迁移清单（`zoom = 2` → `zoom = 1`）
+## 五、2× 战斗房实现与回归
 
-当阶段 7 正式将呈现层切入 `96×96` 角色与 `1:1` 像素世界时，本地 Agent 按下表执行一次性原子迁移并同步更新无头测试断言：
+[PR #118](https://github.com/Endercloud001/PixelGameDemo/pull/118) 已将 `RunController` 的战斗房接入 [`room_01_scale2x.tscn`](../../scenes/rooms/room_01_scale2x.tscn)。该场景为 `1280×360`，相机 `zoom = Vector2(1, 1)`，地板顶面 `y = 328`。玩家主体和武器精灵以脚底对齐地面，碰撞盒相对玩家节点为 `Rect2(-16, -42, 32, 56)`，底边保持在节点下方 14 px。
 
-| 模块与文件 | 现行值（`320×180` 世界，`zoom=2`） | 迁移目标值（`640×360` 世界，`zoom=1`） | 说明 |
-|---|---|---|---|
-| `scenes/rooms/room_01.tscn` Camera | `zoom = Vector2(2, 2)`, `pos = (160, 90)` | `zoom = Vector2(1, 1)`, `pos = (320, 180)` | 世界与视口 1:1 对齐 |
-| `scenes/rooms/room_01.tscn` 房间/地板 | 背景 `640×180`，地板 `(320, 172)` 尺寸 `640×16` | 背景 `1280×360`，地板 `(640, 344)` 尺寸 `1280×32` | 净空高度 `288px`（扣 HUD `40px` 与地板 `32px`） |
-| `scenes/rooms/room_01.tscn` 墙体/平台 | 墙厚 `8`，平台 `(140, 125)` 尺寸 `72×6` | 墙厚 `16`，平台 `(280, 250)` 尺寸 `144×12` | 比例完全等价 |
-| `scripts/camera/follow_camera.gd` | `DEADZONE=24`, `MIN_X=160`, `MAX_X=480`, `FIXED_Y=90` | `DEADZONE=48`, `MIN_X=320`, `MAX_X=960`, `FIXED_Y=180` | Boss 房可放宽 `MAX_X` 至 `1280` |
-| `scripts/actors/player.gd` 物理常量 | `MAX_SPEED=80`, `ACCEL=800`, `DECEL=1200`, `JUMP=300`, `RISE_G=900`, `FALL_G=1350`, `MAX_FALL=400`, `KB=120` | 全部空间速度与加速度 `×2`（`160 / 1600 / 2400 / 600 / 1800 / 2700 / 800 / 240`） | 滞空帧数不变，跳跃高度精确 `×2`，手感零漂移 |
-| `scripts/actors/player.gd` 碰撞盒 | `BODY_BASE_BOX = Rect2(-8, -14, 16, 28)` | `Rect2(-16, -56, 32, 56)`（脚底锚点 `(0, 0)`） | 贴合 `96×96` 角色核心躯干 |
-| `scripts/actors/enemy.gd` 与 `enemy_profile.gd` | 单矩形 `body_size` 兼做接触框与受击框 | 脚底锚点 + `contact_box` / `hurtbox_rects` / `attack_box` 解耦 | 防止大怪翅膀/留白误伤玩家 |
+[`WorldScale2x`](../../scripts/rooms/world_scale_2x.gd) 根据 1× 基准映射速度、重力、判定框和相机范围。[`room_01.tscn`](../../scenes/rooms/room_01.tscn) 保留为 1× 回归场景，可用 `python -B scripts/tools/audit_world_scale_2x.py` 核对旧基准的比例映射。实际 2× 场景、武器切换与多判定框由 [`test_room_scale_2x.gd`](../../tests/test_room_scale_2x.gd) 和 [`test_enemy_profile.gd`](../../tests/test_enemy_profile.gd) 验证。

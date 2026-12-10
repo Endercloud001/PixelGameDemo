@@ -21,7 +21,9 @@
 
 ## 当前状态
 
-阶段 1（占位三层 24 节点贯通，Issues `#33–#38`，[PR #39](https://github.com/Endercloud001/PixelGameDemo/pull/39)）、阶段 2（首层加深/回填，Issues `#43–#49`，PR `#50–#60`）与阶段 3（持久化，Issues `#62–#66`，PR `#67–#72`）均已合入 `main` 并收口，各自规格、工单与映射已迁入 [`docs/archived/stage-1/`](docs/archived/stage-1/)、[`docs/archived/stage-2/`](docs/archived/stage-2/) 与 [`docs/archived/stage-3/`](docs/archived/stage-3/) 冻结。阶段 4（武器与构筑广度，Issues `#75–#81`）已完成双端验收与归档。规格和工单见 [阶段 4 归档](docs/archived/stage-4/)，数值校准待契约池扩充后由 [#88](https://github.com/Endercloud001/PixelGameDemo/issues/88) 复查。实时进度与验收证据以 GitHub Issue / PR 为准。
+阶段 1–5 已合入并归档。主线支持三层 24 节点、四武器、存档续跑、分层敌人与 Boss，以及五款小游戏。阶段 5 扩充契约池并完成平衡复查，基础武器数值与换武器转换定价仍由 [#88](https://github.com/Endercloud001/PixelGameDemo/issues/88) 跟踪。 [阶段 5 归档](docs/archived/stage-5/) · [G8 复盘](docs/retro/retro_%2393-%23104_stage5_content_breadth.md)
+
+[PR #118](https://github.com/Endercloud001/PixelGameDemo/pull/118) 已把 96×96 猫娘、四武器叠层和 2× 战斗房接入主流程。奇美拉部件与三主题灰盒图集已具备工程接缝，正式美术待阶段 7 定案。下一阶段入口为阶段 6 科技树与局外解锁规格。 [路线图基线](docs/plans/game_development_roadmap.md#41-当前主线基线) · [科技树方案](docs/plans/tech_tree_v1.md)
 
 - 构想：[`docs/plans/basic_idea.md`](docs/plans/basic_idea.md)
 - 完整开发路线图：[`docs/plans/game_development_roadmap.md`](docs/plans/game_development_roadmap.md)
@@ -29,7 +31,7 @@
 - 实时任务进度与验收证据：[GitHub Issues](https://github.com/Endercloud001/PixelGameDemo/issues) · [Pull Requests](https://github.com/Endercloud001/PixelGameDemo/pulls)
 - 引擎与技术调研：[`docs/research/engine_and_tech_survey.md`](docs/research/engine_and_tech_survey.md)
 - 测试用例数与结果不在此处缓存，以 `scripts/run_tests.ps1` 的实际输出与 CI 检查为准。
-- 历史快照（只读）：[`docs/archived/stage-1/`](docs/archived/stage-1/) 阶段 1 规格与工单映射；[`docs/archived/stage-2/`](docs/archived/stage-2/) 阶段 2 规格、工单与依赖映射；[`docs/archived/vs1-vs2/`](docs/archived/vs1-vs2/) 切片 1–3 规格、计划与启动计划。
+- 历史快照（只读）：[阶段 1–5 与阶段 3.5](docs/plans/game_development_roadmap.md#31-主流程与现在在哪) · [切片 1–3](docs/archived/vs1-vs2/)
 
 ## 协作参考
 
@@ -41,7 +43,7 @@
 
 工具链版本：**Godot 4.3.stable**，**gdUnit4 4.3.1**（以 `addons/gdUnit4` 入库）。
 
-- 用 Godot 4.3 打开本目录下的 `project.godot`，按 **F5** 从 `res://scenes/run/run.tscn` 打开主界面。点击「开始游戏」查看 3 个存档栏位，选择空栏位输入种子开局，或选择已有存档续跑。单房间手感回归用 `res://scenes/rooms/room_01.tscn` 单独启动。桌面窗口默认 1280×720（`project.godot` 的窗口尺寸覆盖，即逻辑视口的 2 倍），可自由缩放，像素按整数倍放大保持锐利。
+- 用 Godot 4.3 打开本目录下的 `project.godot`，按 **F5** 从 `res://scenes/run/run.tscn` 打开主界面。点击「开始游戏」查看 3 个存档栏位，选择空栏位输入种子开局，或选择已有存档续跑。主流程战斗使用 `res://scenes/rooms/room_01_scale2x.tscn`（`world_scale = 2.0`、`zoom = Vector2(1, 1)`，见 [PR #118](https://github.com/Endercloud001/PixelGameDemo/pull/118)），也可单独启动该场景。1× 手感回归使用 `res://scenes/rooms/room_01.tscn`。桌面窗口默认 1280×720（`project.godot` 的窗口尺寸覆盖，即逻辑视口的 2 倍），可自由缩放，像素按整数倍放大保持锐利。
 - 运行全部自动化测试（headless，不需要窗口）：
 
   ```powershell
@@ -52,6 +54,8 @@
 
   退出码 `0` 表示全部通过，`100` 表示测试有失败或错误，`101` 表示有孤儿节点警告，`127` 表示无法启动 Godot 或取得退出码。缺失、损坏或零用例的 JUnit 报告返回 `1`。
   每次运行的证据写在独立目录 `reports/test-*/`，其中 `report_1/results.xml` 是 JUnit 报告，`diagnostics.log` 记录环境、实际命令与退出码，`test_manifest.json` 绑定被测提交 SHA、树 SHA 与 JUnit 校验和供 `scripts/tools/evidence_guard.py --verify-manifest` 核验。
+
+  定期清理无引用的临时运行报告、重复烟测可执行文件和 Gradle 中间产物。按候选 SHA 保留复盘、PR 或 Issue 引用的 JUnit、设备采样、校验和及对应产物。Android 构建缓存位于 `android/build/build/` 与 `android/build/.gradle/`，构建结束后可清理，模板与签名配置须保留。
 
 - **gdUnit4 编辑器插件默认关闭**：启用后 Godot 4.3 在 `--headless --import` 退出时会段错误（导入本身已完成）。命令行测试不依赖该插件；需要在编辑器里用 gdUnit4 面板时，在「项目设置 → 插件」手动勾选即可。
 
@@ -85,7 +89,7 @@ powershell -ExecutionPolicy Bypass -File scripts/export_windows.ps1
 
 Godot 不在 PATH 时用 `-Godot <Godot 可执行文件路径>` 指定。
 
-双击 `PixelGameDemo.exe` 进入当前主流程入口 `res://scenes/run/run.tscn`（主界面 → 栏位选种或续跑 → 三层 24 节点 → 终局入账与同种子重开）；原单房间仍可用 `godot --path . res://scenes/rooms/room_01.tscn` 单独启动。PCK 内嵌在 EXE 中，旁置 `BUILD_INFO.txt` 供试玩前核对完整 Git SHA、UTC 构建时间、Godot 版本和平台。按 F2 可查看包内记录与判定框。预设见 `export_presets.cfg`。`addons/`、`tests/`、`reports/`、`docs/` 不进入产物，运行时 GDScript 随包导出，`build/` 已被忽略。
+双击 `PixelGameDemo.exe` 进入当前主流程入口 `res://scenes/run/run.tscn`（主界面 → 栏位选种或续跑 → 三层 24 节点 → 终局入账与同种子重开）；2× 战斗房可用 `godot --path . res://scenes/rooms/room_01_scale2x.tscn` 单独启动。PCK 内嵌在 EXE 中，旁置 `BUILD_INFO.txt` 供试玩前核对完整 Git SHA、UTC 构建时间、Godot 版本和平台。按 F2 可查看包内记录与判定框。预设见 `export_presets.cfg`。`addons/`、`tests/`、`reports/`、`docs/` 不进入产物，运行时 GDScript 随包导出，`build/` 已被忽略。
 
 实测字节数不在本文写死：本地按 `scripts/export_windows.ps1` 的输出核对，CI 的 `scripts/smoke_windows_export.ps1` 按 [ADR-0002](docs/ADRs/0002-package-size-metrics.md) 断言 EXE 原始产物 `≤ 90 MB`（10⁶ 字节口径）。阶段 1 的基线字节、下载体积与门禁解释记录在 [`docs/archived/stage-1/`](docs/archived/stage-1/) 历史快照中；官方默认 export template 本身已占大部分体积，30 MB 级下载体积属模板裁剪后的 stretch，不是原始 EXE 的硬门禁。
 

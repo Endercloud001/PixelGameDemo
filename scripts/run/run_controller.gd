@@ -425,6 +425,7 @@ static func _start_slot_revision(previous: SaveStore.ReadResult) -> int:
 ##
 ## 第 2、3 层按 `EnemyWaveCatalog` 的三大家族目录生成：普通战 1–2 只覆盖
 ## 追击与远程组合，精英战一只冲撞精英。幻想与类人 Boss 也由目录下发。
+## 机器人 Boss 的召唤批次由房间管理。
 static func battle_wave_kinds(
 	seed_value: int, floor_index: int, node_index: int, node_type: String,
 	route_variant: String = "",
@@ -1118,18 +1119,21 @@ func _enter_battle(node_type: String = RouteGenerator.TYPE_COMBAT) -> void:
 	# 进战按当前节点坐标读取既有 route.variant：二层决定主题与敌群家族。
 	var route_entry := RouteGenerator.node_at(_route, floor_index, node_index)
 	var route_variant := str(route_entry.get("variant", ""))
-	var kinds := battle_wave_kinds(
-		_run_state.seed_value, floor_index, node_index, node_type, route_variant
-	)
-	var profiles := battle_wave_profiles(
-		_run_state.seed_value, floor_index, node_index, node_type, route_variant
-	)
 	_room = ROOM_SCENE.instantiate() as BattleRoom
 	_room.set_node_mode(true)
 	# 进战按当前节点坐标读取既有 route.variant，切换二层共享地形主题外观。
 	_room.configure_scene_theme(battle_theme_id(_route, floor_index, node_index))
-	# 入树前写入波次与家族配置，房间 _ready 时一次出生整场敌人。
-	_room.configure_wave(kinds, [], profiles)
+	if floor_index == RouteGenerator.FLOOR_2_INDEX and node_type == RouteGenerator.TYPE_BOSS \
+			and route_variant == RouteGenerator.VARIANT_ROBOT:
+		_room.configure_robot_boss()
+	else:
+		var kinds := battle_wave_kinds(
+			_run_state.seed_value, floor_index, node_index, node_type, route_variant
+		)
+		var profiles := battle_wave_profiles(
+			_run_state.seed_value, floor_index, node_index, node_type, route_variant
+		)
+		_room.configure_wave(kinds, [], profiles)
 	_room_slot.add_child(_room)
 	_room.parameters.edit(
 		"enemy.max_health", int(ENEMY_MAX_HEALTH_BY_TYPE.get(node_type, 30))

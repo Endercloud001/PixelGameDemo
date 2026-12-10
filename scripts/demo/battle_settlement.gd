@@ -6,16 +6,22 @@ const MAX_WAIT_TICKS := 240
 
 static func defeat_all(room: BattleRoom) -> void:
 	for enemy in room.get_enemies():
+		if not enemy.is_targetable():
+			continue
 		enemy.notify_contact_landed()
 		enemy.take_damage(enemy.get_max_health(), room.get_player().position)
 
 
-static func wait_for_win(room, run: RunController, settled: Callable) -> bool:
+static func wait_for_win(
+	room, run: RunController, settled: Callable, defeat_reinforcements := false,
+) -> bool:
 	for tick in range(MAX_WAIT_TICKS + 1):
 		# 终局 Boss 的胜利回调会释放房间。
 		if (not is_instance_valid(room) or room.get_enemies().is_empty()) and settled.call():
 			return true
 		if tick < MAX_WAIT_TICKS:
+			if defeat_reinforcements and is_instance_valid(room):
+				defeat_all(room)
 			await run.get_tree().physics_frame
 	var enemies: Array[String] = []
 	if is_instance_valid(room):
@@ -30,7 +36,6 @@ static func wait_for_win(room, run: RunController, settled: Callable) -> bool:
 
 
 static func win_node(room: BattleRoom, run: RunController, node_type: String, floor: int) -> bool:
-	defeat_all(room)
 	var settled: Callable = run.is_awaiting_contract
 	if node_type == RouteGenerator.TYPE_BOSS:
 		if floor == RouteGenerator.FLOOR_COUNT - 1:
@@ -38,7 +43,7 @@ static func win_node(room: BattleRoom, run: RunController, node_type: String, fl
 				return run.is_awaiting_restart() and run.get_run_state().is_run_completed()
 		else:
 			settled = run.is_awaiting_weapon_reselect
-	return await wait_for_win(room, run, settled)
+	return await wait_for_win(room, run, settled, true)
 
 
 static func _phase(run: RunController) -> String:

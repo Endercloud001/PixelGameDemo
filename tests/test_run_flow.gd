@@ -1179,8 +1179,7 @@ func test_full_three_floor_24_node_run_verifies_hp_currency_boss_reselect_and_va
 			if node_type in [RouteGenerator.TYPE_COMBAT, RouteGenerator.TYPE_ELITE, RouteGenerator.TYPE_BOSS]:
 				assert_bool(_run.select_node(f, n)).is_true()
 				var room := _run.get_current_room()
-				# 第 2、3 层普通/精英战带家族配置，生命按实例配置；首层与
-				# 二/三层 Boss 仍沿用类型默认生命。
+				# 家族敌人按实例配置断言生命；常规原型沿用类型默认生命。
 				var node_variant := str(
 					RouteGenerator.node_at(route, f, n).get("variant", "")
 				)
@@ -1190,6 +1189,10 @@ func test_full_three_floor_24_node_run_verifies_hp_currency_boss_reselect_and_va
 				var expected_profiles := RunController.battle_wave_profiles(
 					state.seed_value, f, n, node_type, node_variant
 				)
+				var is_robot_boss := f == RouteGenerator.FLOOR_2_INDEX \
+					and node_type == RouteGenerator.TYPE_BOSS and node_variant == RouteGenerator.VARIANT_ROBOT
+				if is_robot_boss:
+					expected_kinds.assign([Enemy.KIND_CHASER, Enemy.KIND_PLANT])
 				assert_array(room.get_enemy_kinds()).is_equal(expected_kinds)
 				var enemies := room.get_enemies()
 				for index in enemies.size():
@@ -1198,7 +1201,9 @@ func test_full_three_floor_24_node_run_verifies_hp_currency_boss_reselect_and_va
 						expected_hp = 50
 					elif node_type == RouteGenerator.TYPE_BOSS:
 						expected_hp = 90
-					if index < expected_profiles.size() \
+					if is_robot_boss:
+						expected_hp = 16 if index == 0 else 14
+					elif index < expected_profiles.size() \
 							and expected_profiles[index].has("max_health"):
 						expected_hp = int(expected_profiles[index]["max_health"])
 					assert_int(enemies[index].get_max_health()).is_equal(expected_hp)

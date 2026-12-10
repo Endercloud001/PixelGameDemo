@@ -201,7 +201,7 @@ func test_scale2x_ranged_move_animation_range_limits_and_enemy_size() -> void:
 
 
 func test_scale2x_bow_and_staff_hold_stay_in_attack_pose() -> void:
-	# 1. 站定长按弓蓄力 35 tick，应稳定保持在 attack 瞄准帧（第1帧），不提前回到收招帧。
+	# 1. 站定长按弓蓄力：第 12 tick 仍应停留在拉弓起手帧（第0帧），第 35 tick 稳定切入满弓瞄准帧（第1帧）。
 	assert_bool(_player.set_weapon_id("bow")).is_true()
 	var frames_bow: Array[ActionState] = []
 	var f_press := ActionState.new()
@@ -213,9 +213,12 @@ func test_scale2x_bow_and_staff_hold_stay_in_attack_pose() -> void:
 		f_hold.attack_held = true
 		frames_bow.append(f_hold)
 	_drive(frames_bow)
-	await _advance(35)
-	assert_str(_player.get_catgirl_animation()).is_equal("attack")
+	await _advance(12)
 	var body_sp := _player.get_node("Visual/CatgirlSpriteRoot/CatgirlBody") as AnimatedSprite2D
+	assert_str(_player.get_catgirl_animation()).is_equal("attack")
+	assert_int(body_sp.frame).is_equal(0)
+	await _advance(23)
+	assert_str(_player.get_catgirl_animation()).is_equal("attack")
 	assert_int(body_sp.frame).is_equal(1)
 
 	# 2. 站定长按法杖 35 tick，应始终保持在 attack 施法帧（第1/2帧），不退回待机。
@@ -231,5 +234,44 @@ func test_scale2x_bow_and_staff_hold_stay_in_attack_pose() -> void:
 		frames_staff.append(f_sh)
 	_drive(frames_staff)
 	await _advance(35)
+	assert_str(_player.get_catgirl_animation()).is_equal("attack")
+	assert_bool(body_sp.frame in [1, 2]).is_true()
+
+	# 3. 法杖短按松手后应解除帧锁定并正常播放施法收招，最终回到 idle（不得卡在暂停的第0帧）。
+	assert_bool(_player.set_weapon_id("staff")).is_true()
+	var f_tap_p := ActionState.new()
+	f_tap_p.attack_pressed = true
+	f_tap_p.attack_held = true
+	var f_tap_r := ActionState.new()
+	f_tap_r.attack_released = true
+	_drive([f_tap_p, f_tap_r])
+	await _advance(3)
+	assert_str(_player.get_catgirl_animation()).is_equal("attack")
+	assert_bool(body_sp.is_playing()).is_true()
+	assert_int(body_sp.frame).is_greater_equal(1)
+	await _advance(20)
+	assert_str(_player.get_catgirl_animation()).is_equal("idle")
+
+	# 4. 起跳时按住法杖不松：滞空期不触发施法，落地后继续按住应自动续接并进入持续施法。
+	assert_bool(_player.set_weapon_id("staff")).is_true()
+	var frames_jump_hold: Array[ActionState] = []
+	var f_jp := ActionState.new()
+	f_jp.jump_pressed = true
+	f_jp.jump_held = true
+	f_jp.attack_pressed = true
+	f_jp.attack_held = true
+	frames_jump_hold.append(f_jp)
+	for _i in 69:
+		var f_jh := ActionState.new()
+		f_jh.attack_held = true
+		frames_jump_hold.append(f_jh)
+	_drive(frames_jump_hold)
+	await _advance(4)
+	assert_bool(_player.is_grounded()).is_false()
+	assert_bool(_player.weapon_actions.is_staff_started()).is_false()
+	await _advance(66)
+	assert_bool(_player.is_grounded()).is_true()
+	assert_bool(_player.weapon_actions.is_staff_started()).is_true()
+	assert_int(_player.weapon_actions.staff_hold_elapsed()).is_greater_equal(_player.weapon_actions.staff_hold_ticks)
 	assert_str(_player.get_catgirl_animation()).is_equal("attack")
 	assert_bool(body_sp.frame in [1, 2]).is_true()

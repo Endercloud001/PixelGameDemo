@@ -735,7 +735,8 @@ func _physics_process(delta: float) -> void:
 	_advance_statuses()
 
 	if _modular_rig != null:
-		_modular_rig.set_phase2(_phase_two)
+		if _modular_rig.is_phase2() != _phase_two:
+			_modular_rig.set_phase2(_phase_two)
 		_sync_modular_rig_pose()
 		_modular_rig.update_breathing(delta)
 	_update_visual_anchor()

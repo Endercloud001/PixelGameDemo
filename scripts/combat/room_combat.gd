@@ -231,7 +231,7 @@ func _physics_process(delta: float) -> void:
 			continue
 		var player_hurt := _player.get_hurt_box()
 		var hit_contact := HitboxResolver.overlaps(player_hurt, enemy.get_contact_box())
-		var enemy_attack := enemy.get_attack_box()
+		var enemy_attack: Rect2 = enemy.get_attack_box()
 		var hit_attack := enemy_attack.size.x > 0.0 and HitboxResolver.overlaps(player_hurt, enemy_attack)
 		if hit_contact or hit_attack:
 			if _settle_damage(_player, enemy):

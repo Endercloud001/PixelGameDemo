@@ -149,6 +149,21 @@ func test_scale2x_hitbox_overlay_and_room_theme_tileset_bridge() -> void:
 	assert_vector(_player.get_ranged_origin()).is_equal(_player.get_visual_anchor() + Vector2(14.0 * float(_player.facing), -14.0))
 
 
+func test_scale2x_enemy_keeps_rig_parts_during_steady_physics_ticks() -> void:
+	var enemy := _room.get_enemy()
+	assert_bool(enemy.apply_profile({
+		"id": "scale2x_modular_test",
+		"modular_rig_meta": "res://assets/sprites/enemies/chimera_boss_parts_meta.json",
+	})).is_true()
+	var parts := enemy.get_modular_rig().get_node("PartsRoot")
+	assert_int(parts.get_child_count()).is_greater(0)
+	var first_part_id := parts.get_child(0).get_instance_id()
+
+	await _advance(2)
+
+	assert_int(parts.get_child(0).get_instance_id()).is_equal(first_part_id)
+
+
 func test_scale2x_ranged_move_animation_range_limits_and_enemy_size() -> void:
 	var enemy := _room.get_enemy()
 	var enemy_shape := (enemy.get_node("CollisionShape2D") as CollisionShape2D).shape as RectangleShape2D
@@ -201,6 +216,9 @@ func test_scale2x_ranged_move_animation_range_limits_and_enemy_size() -> void:
 
 
 func test_scale2x_bow_and_staff_hold_stay_in_attack_pose() -> void:
+	await _advance(2)
+	assert_bool(_player.is_grounded()).is_true()
+
 	# 1. 站定长按弓蓄力：第 12 tick 仍应停留在拉弓起手帧（第0帧），第 35 tick 稳定切入满弓瞄准帧（第1帧）。
 	assert_bool(_player.set_weapon_id("bow")).is_true()
 	var frames_bow: Array[ActionState] = []

@@ -62,6 +62,24 @@
 | UI 九宫格图集与 16×16 图标 | 全套 | `UI ≤ 25 KB` + `图标 ≤ 20 KB` | `45 KB` |
 | **全量美术硬上限** | — | — | **`≤ 350 KB`（保留 `≥ 220 KB` 安全余量）** |
 
+新增敌人精灵时，在 `data/art_spec.json` 的 `enemy_sprites` 下按敌人 ID 登记。ID 使用小写英文字母、数字或下划线。普通敌人的 `tier` 为 `regular_enemy`，精英怪为 `elite_enemy`。将该敌人随项目交付的所有 PNG（整张图集、分层图或部件）放在 `assets/sprites/enemies/<tier>/<id>/`，可用子目录。登记路径从仓库根目录写起，使用 `/` 与小写 `.png` 扩展名。示例中的占位 ID 与路径随实际交付替换。
+
+```json
+{
+  "enemy_sprites": {
+    "example_guard": {
+      "tier": "elite_enemy",
+      "pngs": [
+        "assets/sprites/enemies/elite_enemy/example_guard/body.png",
+        "assets/sprites/enemies/elite_enemy/example_guard/parts/claw.png"
+      ]
+    }
+  }
+}
+```
+
+`python -B scripts/tools/check_art_budget.py` 按敌人 ID 累加各 PNG 的原始文件字节，普通敌人每只最多 **18,432 B**，精英怪每只最多 **28,672 B**。缺件、重复登记、目录和类别不符或敌人素材目录里出现漏登记的 PNG，都会使检查失败。几何占位等没有 PNG 的敌人无需登记。Boss 图集继续登记在 `boss_prototypes`，放在普通和精英类别目录之外。精灵总额仍按 `assets/sprites/` 下的 PNG 文件计量。
+
 ## 五、世界坐标 `×2` 迁移清单（`zoom = 2` → `zoom = 1`）
 
 当阶段 7 正式将呈现层切入 `96×96` 角色与 `1:1` 像素世界时，本地 Agent 按下表执行一次性原子迁移并同步更新无头测试断言：

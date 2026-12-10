@@ -1,10 +1,8 @@
 #!/usr/bin/env python3
 """Global APK art budget and art_spec.json compliance gate.
 
-Scans all PNG assets under `assets/sprites/` and checks:
-  1. Individual per-category byte limits defined in `data/art_spec.json`.
-  2. Total sprite art footprint <= `apk_art_budget.total_art_budget_bytes` (350 KB).
-  3. Every baked asset has a matching metadata JSON and valid schema version.
+Checks the registered player, enemy and Boss PNGs and room tiles against
+`data/art_spec.json`, and sums the PNG footprint under `assets/sprites/`.
 
 Exits 0 on pass, 1 on any violation.
 """
@@ -13,9 +11,76 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import sys
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import List, Tuple
+
+
+ENEMY_SPRITES_DIR = "assets/sprites/enemies"
+ENEMY_TIERS = ("regular_enemy", "elite_enemy")
+
+
+def check_enemy_sprites(repo_root: Path, spec: dict) -> list[str]:
+    errors: list[str] = []
+    registry = spec.get("enemy_sprites")
+    if not isinstance(registry, dict):
+        return ["enemy_sprites 必须是按敌人 ID 登记的对象"]
+
+    bosses = spec.get("boss_prototypes", {})
+    boss_atlases = {cfg["atlas_png"] for cfg in bosses.values()}
+    for path in sorted(boss_atlases):
+        if any(path.startswith(f"{ENEMY_SPRITES_DIR}/{tier}/") for tier in ENEMY_TIERS):
+            errors.append(f"Boss 图集不能放在普通或精英敌人目录: {path}")
+
+    inventory = {
+        png.relative_to(repo_root).as_posix(): png
+        for png in (repo_root / ENEMY_SPRITES_DIR).rglob("*")
+        if png.suffix.lower() == ".png" and png.is_file()
+    }
+    registered: set[str] = set()
+    for enemy_id, config in registry.items():
+        if not re.fullmatch(r"[a-z0-9_]+", enemy_id) or not isinstance(config, dict):
+            errors.append(f"无效的敌人美术登记: {enemy_id}")
+            continue
+        tier = config.get("tier")
+        if tier not in ENEMY_TIERS:
+            errors.append(f"敌人 {enemy_id} 的美术类别无效: {tier}")
+            continue
+        pngs = config.get("pngs")
+        if not isinstance(pngs, list) or not pngs:
+            errors.append(f"敌人 {enemy_id} 至少须登记一张 PNG")
+            continue
+
+        owner_dir = PurePosixPath(ENEMY_SPRITES_DIR, tier, enemy_id)
+        enemy_bytes = 0
+        for png in pngs:
+            if not isinstance(png, str):
+                errors.append(f"敌人 {enemy_id} 的 PNG 路径必须是字符串")
+                continue
+            if png in boss_atlases or enemy_id in bosses:
+                errors.append(f"敌人 {enemy_id} 已登记为 Boss: {png}")
+                continue
+            path = PurePosixPath(png)
+            if (path.as_posix() != png or "\\" in png or ".." in path.parts
+                    or path.suffix != ".png" or not path.is_relative_to(owner_dir)):
+                errors.append(f"敌人 {enemy_id} 的 PNG 路径须位于 {owner_dir}/: {png}")
+                continue
+            if png in registered:
+                errors.append(f"敌人 {enemy_id} 重复登记 PNG: {png}")
+                continue
+            registered.add(png)
+            if png not in inventory:
+                errors.append(f"缺少敌人 PNG ({enemy_id}): {png}")
+                continue
+            enemy_bytes += inventory[png].stat().st_size
+        limit = spec["canvas_tiers"][tier]["max_bytes_per_enemy"]
+        if enemy_bytes > limit:
+            errors.append(f"敌人 {enemy_id} ({tier}) PNG 合计超出上限: {enemy_bytes} B > {limit} B")
+
+    for png in sorted(inventory.keys() - registered - boss_atlases):
+        errors.append(f"未登记敌人 PNG: {png}")
+    return errors
 
 
 def evaluate_art_budget(repo_root: Path) -> Tuple[bool, List[str], dict]:
@@ -47,6 +112,8 @@ def evaluate_art_budget(repo_root: Path) -> Tuple[bool, List[str], dict]:
             f"{tiers['playable_character']['max_bytes_weapon_sheet']} B"
         )
 
+    errors.extend(check_enemy_sprites(repo_root, spec))
+
     # 2. Check registered boss prototypes
     for boss_id, bcfg in spec.get("boss_prototypes", {}).items():
         atlas_p = repo_root / bcfg["atlas_png"]
@@ -57,8 +124,6 @@ def evaluate_art_budget(repo_root: Path) -> Tuple[bool, List[str], dict]:
                 f"{bcfg['atlas_png']} 超出上限: {atlas_p.stat().st_size} B > "
                 f"{tiers['giant_boss']['max_bytes_per_boss_atlas']} B"
             )
-
-
     # 2b. Check room tileset PNGs against per-theme tile budget
     tiles_dir = repo_root / "assets/sprites/tiles"
     if tiles_dir.exists():
@@ -69,7 +134,7 @@ def evaluate_art_budget(repo_root: Path) -> Tuple[bool, List[str], dict]:
                     f"{tp.stat().st_size} B > {tiers['tile']['max_bytes_per_theme']} B"
                 )
 
-    # 3. Sum all runtime PNGs under assets/sprites/ (excluding *_anchor_*.png source masters if not shipped)
+    # 3. Sum the PNG files under assets/sprites/.
     sprites_dir = repo_root / "assets/sprites"
     shipped_pngs = []
     total_bytes = 0

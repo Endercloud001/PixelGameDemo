@@ -482,9 +482,10 @@ func get_visual_anchor() -> Vector2:
 	return anchor
 
 
-## 未偏移、朝右的接触基准框。配置了实例外形时与外形同步（不再是固定 20×20），
-## 未配置实例的四种首层原型保持各自既有基准框。
+## 未偏移、朝右的接触基准框。优先级：实例显式 `contact_box` > `body_size` > 共享默认框。
 func get_contact_base_box() -> Rect2:
+	if _profile.has("contact_box"):
+		return EnemyProfile.resolve_contact_box(_profile, BODY_SIZE)
 	if _profile.has("body_size"):
 		return EnemyProfile.body_box(_profile["body_size"])
 	return contact_box
@@ -507,14 +508,49 @@ func get_hurt_base_box() -> Rect2:
 	return hurt_box
 
 
-## 实际受击框（世界整数像素）：基准框每边扩张 hurtbox_outset_pixels。
+## 未偏移、朝右的多受击基准框列表：实例显式配置 `hurtbox_rects` 时返回多部位矩形，
+## 否则回落单矩形 `get_hurt_base_box()`。
+func get_hurt_base_boxes() -> Array[Rect2]:
+	if _profile.has("hurtbox_rects"):
+		return EnemyProfile.resolve_hurtboxes(_profile, BODY_SIZE)
+	var single: Array[Rect2] = [get_hurt_base_box()]
+	return single
+
+
+## 实际多受击框（世界整数像素）：每个基准框每边扩张 hurtbox_outset_pixels。
+func get_hurt_boxes() -> Array[Rect2]:
+	var anchor := get_visual_anchor()
+	var offsets := HitboxOffsets.uniform(get_hurtbox_outset_pixels())
+	var resolved: Array[Rect2] = []
+	for base: Rect2 in get_hurt_base_boxes():
+		resolved.append(HitboxResolver.resolve(base, anchor, _facing, offsets))
+	return resolved
+
+
+## 实际受击框（世界整数像素）：单框敌人返回精确受击框；多受击框敌人返回合并外包框。
 func get_hurt_box() -> Rect2:
-	return HitboxResolver.resolve(
-		get_hurt_base_box(),
-		get_visual_anchor(),
-		_facing,
-		HitboxOffsets.uniform(get_hurtbox_outset_pixels())
-	)
+	var boxes := get_hurt_boxes()
+	if boxes.is_empty():
+		return Rect2()
+	var merged: Rect2 = boxes[0]
+	for i in range(1, boxes.size()):
+		merged = merged.merge(boxes[i])
+	return merged
+
+
+## 未偏移、朝右的独立攻击基准框；未配置时返回空 Rect2()。
+func get_attack_base_box() -> Rect2:
+	return EnemyProfile.resolve_attack_box(_profile)
+
+
+## 实际独立攻击框（世界整数像素）：仅在存活且处于主动冲锋/攻击有效帧（BEHAVIOR_CHARGE）时激活。
+func get_attack_box() -> Rect2:
+	if _dying or _health <= 0 or not is_charging():
+		return Rect2()
+	var base := get_attack_base_box()
+	if base.size.x <= 0.0 or base.size.y <= 0.0:
+		return Rect2()
+	return HitboxResolver.resolve(base, get_visual_anchor(), _facing, HitboxOffsets.none())
 
 
 func get_contact_inset_pixels() -> int:

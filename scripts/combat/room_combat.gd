@@ -219,7 +219,11 @@ func _physics_process(delta: float) -> void:
 	for enemy in _enemies.duplicate():
 		if not is_instance_valid(enemy) or not enemy.can_contact_attack():
 			continue
-		if HitboxResolver.overlaps(_player.get_hurt_box(), enemy.get_contact_box()):
+		var player_hurt := _player.get_hurt_box()
+		var hit_contact := HitboxResolver.overlaps(player_hurt, enemy.get_contact_box())
+		var enemy_attack := enemy.get_attack_box()
+		var hit_attack := enemy_attack.size.x > 0.0 and HitboxResolver.overlaps(player_hurt, enemy_attack)
+		if hit_contact or hit_attack:
 			if _settle_damage(_player, enemy):
 				return
 
@@ -383,7 +387,9 @@ func _fire_staff_ray(attack: WeaponActionsScript.RangedAttack, origin: Vector2,
 	for enemy in _enemies.duplicate():
 		if not is_instance_valid(enemy) or not enemy.is_targetable():
 			continue
-		var fraction := PlayerProjectileScript.entry_fraction(origin, end, enemy.get_hurt_box().grow(width / 2.0))
+		var fraction := INF
+		for box: Rect2 in enemy.get_hurt_boxes():
+			fraction = minf(fraction, PlayerProjectileScript.entry_fraction(origin, end, box.grow(width / 2.0)))
 		if fraction < 1.0 and _solid_wall_hit(origin, enemy.get_visual_anchor()).is_empty():
 			_apply_damage(enemy, attack_id, base * attack.damage_scale, origin, base, "beam",
 				0.0, true, "super_beam" if beam else "hold")
@@ -524,11 +530,15 @@ func _advance_burn_zones() -> void:
 		if not is_instance_valid(enemy) or not enemy.is_targetable():
 			continue
 		var strongest: BurnZone
-		var box := enemy.get_hurt_box()
+		var hurt_boxes := enemy.get_hurt_boxes()
 		for zone: BurnZone in zones:
-			var nearest := zone.center.clamp(box.position, box.end)
-			if zone.center.distance_squared_to(nearest) <= pow(zone.params.zone_radius_pixels, 2) \
-					and (strongest == null or int(zone.params.burn_damage) > int(strongest.params.burn_damage)):
+			var in_zone := false
+			for box: Rect2 in hurt_boxes:
+				var nearest := zone.center.clamp(box.position, box.end)
+				if zone.center.distance_squared_to(nearest) <= pow(zone.params.zone_radius_pixels, 2):
+					in_zone = true
+					break
+			if in_zone and (strongest == null or int(zone.params.burn_damage) > int(strongest.params.burn_damage)):
 				strongest = zone
 		if strongest == null:
 			if _burn_targets.has(enemy.get_spawn_id()):
@@ -643,7 +653,7 @@ func _sweep_melee(actions: WeaponActionsScript, params: Dictionary) -> void:
 	for enemy in _enemies.duplicate():
 		if not is_instance_valid(enemy) or not enemy.is_targetable():
 			continue
-		if HitboxResolver.overlaps(box, enemy.get_hurt_box()):
+		if _overlaps_any_hurtbox(box, enemy):
 			continue
 		var point: Vector2 = enemy.get_visual_anchor()
 		if origin.distance_squared_to(point) > radius * radius:
@@ -660,7 +670,7 @@ func _sweep_melee(actions: WeaponActionsScript, params: Dictionary) -> void:
 func _settle_player_attack(enemy: Enemy, actions: WeaponActionsScript, mechanics: Dictionary) -> void:
 	if not _player.has_attack_box() or not enemy.is_targetable() or _player.is_attack_target_resolved(enemy):
 		return
-	if not HitboxResolver.overlaps(_player.get_attack_box(), enemy.get_hurt_box()):
+	if not _overlaps_any_hurtbox(_player.get_attack_box(), enemy):
 		return
 	var origin := _player.get_visual_anchor()
 	var base_damage := _melee_base_damage
@@ -1013,3 +1023,10 @@ func _play_perfect_cue() -> void:
 		_cue_player.stream = stream
 		add_child(_cue_player)
 	_cue_player.play()
+
+
+func _overlaps_any_hurtbox(query_box: Rect2, enemy: Enemy) -> bool:
+	for hurt_box: Rect2 in enemy.get_hurt_boxes():
+		if HitboxResolver.overlaps(query_box, hurt_box):
+			return true
+	return false

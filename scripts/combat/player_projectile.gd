@@ -54,8 +54,9 @@ func advance(delta: float, enemies: Array[Enemy], wall_ray: Callable, hit_enemy:
 		for enemy in enemies:
 			if not is_instance_valid(enemy) or not enemy.is_targetable() or _hit_spawns.has(enemy.get_spawn_id()):
 				continue
-			var box := enemy.get_hurt_box()
-			var fraction := entry_fraction(position, end, box.grow(radius))
+			var fraction := INF
+			for box: Rect2 in enemy.get_hurt_boxes():
+				fraction = minf(fraction, entry_fraction(position, end, box.grow(radius)))
 			if radius > 0 and fraction < wall_fraction and not is_inf(fraction):
 				if not wall_ray.call(position.lerp(end, fraction), enemy.get_visual_anchor()).is_empty():
 					continue

@@ -655,11 +655,20 @@ class BattleControlsTests(unittest.TestCase):
 
     def test_staff_rechecks_humanoid_charge_after_ranged_knockback(self):
         controls = self.controls([
-            {"x": 650.98, "vx": 0, "foes": [[824.13, -366, True]]},
-            {"x": 650.98, "vx": 0, "foes": [[784.46, 320, True]]},
-            {"x": 650.98, "vx": 0, "foes": [[747.10, -366, True]]},
+            {"x": 280, "y": 229.925, "vx": 0, "foes": [[453.15, -366, True]]},
+            {"x": 280, "y": 229.925, "vx": 0, "foes": [[413.48, 320, True]]},
+            {"x": 280, "y": 229.925, "vx": 0, "foes": [[376.12, -366, True]]},
         ], floor=2, node=7, weapon="staff")
         self.assertEqual([entry.args[1] for entry in controls], [False, False, True])
+
+    def test_staff_uses_platform_to_fight_humanoid_within_orb_range(self):
+        self.assertEqual(self.controls([
+            {"x": 194, "foes": [[1118, -68, False]]},
+            {"x": 280, "y": 229.925, "foes": [[900, -68, False]]},
+            {"x": 280, "y": 229.925, "foes": [[650, -68, False]]},
+        ], floor=2, node=7, weapon="staff"), [
+            call(1, True, False), call(0, False, False), call(0, False, True),
+        ])
 
     def test_chimera_opening_uses_the_platform_and_then_resumes_attacking(self):
         self.assertEqual(self.controls([

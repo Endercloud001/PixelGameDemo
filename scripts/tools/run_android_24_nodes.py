@@ -122,6 +122,8 @@ BOSS_SWAP_WEAPONS = ("bow", "staff")
 BATTLE_WORLD_SCALE = 2.0
 # 弓提前站定蓄力，并在冲锋抵达前放箭。320 px 仍在完美箭的 440 px 基准射程内。
 WEAPON_ATTACK_RANGES = {"longsword": 48, "bow": 320, "staff": 150}
+# 终局迎击时留在平台，待目标进入法杖的 260 px 基准射程再出手。
+HUMANOID_STAFF_RANGE = 220
 # 跳躲冲锋精英：水平距离进入该像素带，或按当前速度预计撞击时间进入该秒数
 # 窗口时起跳；与跳躲敌弹共用 fight() 的同一个跳跃入口。
 CHARGE_JUMP_NEAR_PIXELS = 80.0
@@ -1480,6 +1482,12 @@ def should_jump_for_projectile(state: dict, direction: int) -> bool:
     return False
 
 
+def climb_platform(player_x: float, grounded: bool, can_jump: bool) -> tuple[int, bool]:
+    # 2× 场景的平台中心 x=280，横跨 x=208–352。
+    direction = 1 if player_x < 140 else -1 if player_x > 145 else 0
+    return direction, grounded and can_jump and 96 <= player_x <= 155
+
+
 class ChimeraOpening:
     """首层用房间的单向平台跨过开场冲锋，落到 Boss 身后再追击。"""
 
@@ -1495,9 +1503,7 @@ class ChimeraOpening:
             if grounded and player_y < 130:
                 self.phase = "perch"
             else:
-                # 2× 场景的平台中心 x=280，横跨 x=208–352。
-                direction = 1 if player_x < 140 else -1 if player_x > 145 else 0
-                return direction, grounded and can_jump and 96 <= player_x <= 155
+                return climb_platform(player_x, grounded, can_jump)
         if self.phase == "perch":
             gap = enemy_x - player_x
             toward = 1 if gap > 0 else -1
@@ -1523,7 +1529,9 @@ def fight(
     facing = 1
     attacks = 0
     attack_at = jump_at = 0.0
-    attack_range = WEAPON_ATTACK_RANGES[weapon_id]
+    humanoid_boss = (floor, node) == (2, 7) and weapon_id == "staff"
+    perched = False
+    attack_range = HUMANOID_STAFF_RANGE if humanoid_boss else WEAPON_ATTACK_RANGES[weapon_id]
     ranged = weapon_id in BOSS_SWAP_WEAPONS
     charge_bow = keyboard is not None and weapon_id == "bow"
     attack_interval, hold_time = (0.92, 0.76) if charge_bow else (0.31, 0.10)
@@ -1558,6 +1566,12 @@ def fight(
             opening_move = opening.advance(
                 player_x, state["y"] / BATTLE_WORLD_SCALE, grounded, can_jump, foes[0],
             ) if opening is not None and foes else None
+            if humanoid_boss:
+                # 地面起跳只有顶点附近能越过接触框，留在平台给跳躲预留高度。
+                if grounded:
+                    perched = state["y"] / BATTLE_WORLD_SCALE < 130
+                if not perched:
+                    opening_move = climb_platform(player_x, grounded, can_jump)
             direction = 0
             if opening_move is not None:
                 direction, jump = opening_move
@@ -1569,7 +1583,10 @@ def fight(
                     distance = target - player_x
                     toward = 1 if distance > 0 else -1
                     closing_range = attack_range + (18 if charging and velocity * toward < 0 else 0)
-                    if abs(distance) > closing_range or facing != toward:
+                    if abs(distance) > closing_range:
+                        if not perched:
+                            direction = toward
+                    elif facing != toward:
                         direction = toward
                     elif now - attack_at >= attack_interval:
                         attack_at = now

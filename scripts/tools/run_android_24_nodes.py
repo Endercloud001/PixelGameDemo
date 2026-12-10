@@ -118,12 +118,12 @@ SEED_CONFIRM_FILL = (128.0, 256.0, 304.0, 300.0)
 WEAPON_IDS = ("longsword", "dual_blades", "bow", "staff")
 START_WEAPON = "longsword"
 BOSS_SWAP_WEAPONS = ("bow", "staff")
-# Retain the seed-1 longsword route's established approach distance.
-WEAPON_ATTACK_RANGES = {"longsword": 48, "bow": 84, "staff": 84}
+# 长剑沿用原站位，弓和法杖在冲锋起跳窗口外开火。
+WEAPON_ATTACK_RANGES = {"longsword": 48, "bow": 150, "staff": 150}
 # 跳躲冲锋精英：水平距离进入该像素带，或按当前速度预计撞击时间进入该秒数
 # 窗口时起跳；与跳躲敌弹共用 fight() 的同一个跳跃入口。
-CHARGE_JUMP_NEAR_PIXELS = 96.0
-CHARGE_JUMP_REACTION_SECONDS = 0.52
+CHARGE_JUMP_NEAR_PIXELS = 80.0
+CHARGE_JUMP_REACTION_SECONDS = 0.48
 FORCE_STOP_STEPS = ("non_combat_checkpoint", "battle_rollback")
 FORCE_STOP_ROUTE_INDEX = 1
 
@@ -1444,8 +1444,8 @@ def should_jump_for_charge(player_x: float, foes) -> bool:
     """纯函数：是否已有冲锋精英进入必须起跳躲避的窗口。
 
     `foes` 为 `RUN_BATTLE_STATE` 的 `[x, velocity_x, charging]` 列表。仅当敌人
-    处于冲锋状态、速度方向朝向玩家，且水平距离 `<= 96 px` 或按当前速度
-    预计 `< 0.52 s` 撞上玩家时为真。提前量留给模拟器的 ADB/uinput 延迟
+    处于冲锋状态、速度方向朝向玩家，且水平距离 `<= 80 px` 或按当前速度
+    预计 `< 0.48 s` 撞上玩家时为真。提前量留给模拟器的 ADB/uinput 延迟
     和玩家起跳升高。普通追击、背向冲锋与过远目标都不会触发。
     """
     for foe in foes or ():

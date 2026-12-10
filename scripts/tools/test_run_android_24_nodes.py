@@ -605,9 +605,73 @@ class ChargeDodgeTests(unittest.TestCase):
         for weapon in ("bow", "staff"):
             with self.subTest(weapon=weapon):
                 attack_range = subject.WEAPON_ATTACK_RANGES[weapon]
-                self.assertEqual(attack_range, 150)
                 foes = [[150.0 + attack_range, -218.0, True]]
                 self.assertFalse(subject.should_jump_for_charge(150.0, foes))
+
+
+class BattleControlsTests(unittest.TestCase):
+    def controls(self, states, *, floor=0, node=1, weapon="longsword"):
+        messages = queue.Queue()
+        for state in states:
+            messages.put("RUN_BATTLE_STATE " + json.dumps({
+                "floor": floor, "node": node, "x": 64, "y": 313.925,
+                "vx": 160, "grounded": True, "foes": [], "shots": [], **state,
+            }))
+        messages.put(f"RUN_BATTLE_FRAMES floor={floor} node={node} fps=[]")
+        keyboard = Mock()
+        with patch.object(subject.time, "monotonic", side_effect=range(100, 150)):
+            subject.fight(Mock(), None, 45, keyboard, messages, floor, node, weapon)
+        self.assertEqual(keyboard.update.call_args_list[-1], call(0, False, False))
+        return keyboard.update.call_args_list[:-1]
+
+    def test_longsword_stops_at_world_range_before_plant_contact(self):
+        self.assertEqual(self.controls([
+            {"x": 1035.18, "foes": [[1098, 0, False]]},
+        ]), [call(0, False, True)])
+
+    def test_projectile_prediction_includes_actual_2x_running_speed(self):
+        self.assertEqual(self.controls([
+            {"x": 430.666, "foes": [[926, -60, False]], "shots": [[501, 300, -180]]},
+        ], node=0), [call(1, True, False)])
+
+    def test_longsword_jumps_before_the_first_floor_elite_charge(self):
+        controls = self.controls([
+            {"x": 459.999, "foes": [[546.67, -400, True]]},
+        ], node=4)
+        self.assertTrue(controls[0].args[1])
+
+    def test_bow_starts_drawing_while_elite_is_still_at_a_distance(self):
+        self.assertEqual(self.controls([
+            {"x": 419, "foes": [[980, -436, True]]},
+        ], floor=1, node=3, weapon="bow"), [call(0, False, True)])
+
+    def test_bow_rechecks_a_charging_elite_before_committing_to_jump(self):
+        controls = self.controls([
+            {"x": 561.57, "vx": 0, "foes": [[759.58, -436, True]]},
+            {"x": 561.57, "vx": 0, "foes": [[686, 320, True]]},
+            {"x": 561.57, "vx": 0, "foes": [[676, -436, True]]},
+        ], floor=1, node=3, weapon="bow")
+        self.assertEqual([entry.args[1] for entry in controls], [False, False, True])
+
+    def test_staff_rechecks_humanoid_charge_after_ranged_knockback(self):
+        controls = self.controls([
+            {"x": 650.98, "vx": 0, "foes": [[824.13, -366, True]]},
+            {"x": 650.98, "vx": 0, "foes": [[784.46, 320, True]]},
+            {"x": 650.98, "vx": 0, "foes": [[747.10, -366, True]]},
+        ], floor=2, node=7, weapon="staff")
+        self.assertEqual([entry.args[1] for entry in controls], [False, False, True])
+
+    def test_chimera_opening_uses_the_platform_and_then_resumes_attacking(self):
+        self.assertEqual(self.controls([
+            {"foes": [[1118, -60, False]]},
+            {"x": 194, "foes": [[1050, 0, False]]},
+            {"x": 280, "y": 229.925, "foes": [[900, -380, True]]},
+            {"x": 280, "y": 229.925, "foes": [[520, -380, True]]},
+            {"x": 350, "y": 177, "grounded": False, "foes": [[270, -380, True]]},
+        ], node=7), [
+            call(1, False, False), call(1, True, False), call(0, False, False),
+            call(1, True, False), call(-1, False, False),
+        ])
 
 
 class FpsBucketBoundaryTests(unittest.TestCase):

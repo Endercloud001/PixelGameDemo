@@ -1,0 +1,745 @@
+{
+  "schema_version": "1.0.0",
+  "character_id": "catgirl",
+  "cell_size": [
+    96,
+    96
+  ],
+  "pivot_in_cell": [
+    48,
+    86
+  ],
+  "body_sheet": {
+    "path": "assets/sprites/player/catgirl_body_96_sheet.png",
+    "columns": 9,
+    "rows": 3,
+    "pose_count": 27,
+    "file_size_bytes": 23549
+  },
+  "weapon_sheet": {
+    "path": "assets/sprites/player/catgirl_weapons_96_sheet.png",
+    "columns": 4,
+    "rows": 4,
+    "weapon_rows": {
+      "longsword": 0,
+      "dual_blades": 1,
+      "bow": 2,
+      "staff": 3
+    },
+    "file_size_bytes": 2049
+  },
+  "frames": [
+    {
+      "index": 0,
+      "col": 0,
+      "row": 0,
+      "rect": [
+        0,
+        0,
+        96,
+        96
+      ],
+      "head_offset": [
+        0,
+        0
+      ],
+      "hand_anchor": [
+        64,
+        54
+      ]
+    },
+    {
+      "index": 1,
+      "col": 1,
+      "row": 0,
+      "rect": [
+        96,
+        0,
+        96,
+        96
+      ],
+      "head_offset": [
+        1,
+        1
+      ],
+      "hand_anchor": [
+        65,
+        56
+      ]
+    },
+    {
+      "index": 2,
+      "col": 2,
+      "row": 0,
+      "rect": [
+        192,
+        0,
+        96,
+        96
+      ],
+      "head_offset": [
+        0,
+        0
+      ],
+      "hand_anchor": [
+        64,
+        54
+      ]
+    },
+    {
+      "index": 3,
+      "col": 3,
+      "row": 0,
+      "rect": [
+        288,
+        0,
+        96,
+        96
+      ],
+      "head_offset": [
+        6,
+        2
+      ],
+      "hand_anchor": [
+        66,
+        61
+      ]
+    },
+    {
+      "index": 4,
+      "col": 4,
+      "row": 0,
+      "rect": [
+        384,
+        0,
+        96,
+        96
+      ],
+      "head_offset": [
+        6,
+        5
+      ],
+      "hand_anchor": [
+        66,
+        63
+      ]
+    },
+    {
+      "index": 5,
+      "col": 5,
+      "row": 0,
+      "rect": [
+        480,
+        0,
+        96,
+        96
+      ],
+      "head_offset": [
+        8,
+        -2
+      ],
+      "hand_anchor": [
+        64,
+        60
+      ]
+    },
+    {
+      "index": 6,
+      "col": 6,
+      "row": 0,
+      "rect": [
+        576,
+        0,
+        96,
+        96
+      ],
+      "head_offset": [
+        6,
+        2
+      ],
+      "hand_anchor": [
+        64,
+        63
+      ]
+    },
+    {
+      "index": 7,
+      "col": 7,
+      "row": 0,
+      "rect": [
+        672,
+        0,
+        96,
+        96
+      ],
+      "head_offset": [
+        6,
+        5
+      ],
+      "hand_anchor": [
+        67,
+        63
+      ]
+    },
+    {
+      "index": 8,
+      "col": 8,
+      "row": 0,
+      "rect": [
+        768,
+        0,
+        96,
+        96
+      ],
+      "head_offset": [
+        8,
+        -2
+      ],
+      "hand_anchor": [
+        67,
+        58
+      ]
+    },
+    {
+      "index": 9,
+      "col": 0,
+      "row": 1,
+      "rect": [
+        0,
+        96,
+        96,
+        96
+      ],
+      "head_offset": [
+        -9,
+        4
+      ],
+      "hand_anchor": [
+        55,
+        60
+      ]
+    },
+    {
+      "index": 10,
+      "col": 1,
+      "row": 1,
+      "rect": [
+        96,
+        96,
+        96,
+        96
+      ],
+      "head_offset": [
+        -3,
+        1
+      ],
+      "hand_anchor": [
+        61,
+        56
+      ]
+    },
+    {
+      "index": 11,
+      "col": 2,
+      "row": 1,
+      "rect": [
+        192,
+        96,
+        96,
+        96
+      ],
+      "head_offset": [
+        0,
+        0
+      ],
+      "hand_anchor": [
+        64,
+        55
+      ]
+    },
+    {
+      "index": 12,
+      "col": 3,
+      "row": 1,
+      "rect": [
+        288,
+        96,
+        96,
+        96
+      ],
+      "head_offset": [
+        -13,
+        5
+      ],
+      "hand_anchor": [
+        52,
+        46
+      ]
+    },
+    {
+      "index": 13,
+      "col": 4,
+      "row": 1,
+      "rect": [
+        384,
+        96,
+        96,
+        96
+      ],
+      "head_offset": [
+        14,
+        2
+      ],
+      "hand_anchor": [
+        66,
+        66
+      ]
+    },
+    {
+      "index": 14,
+      "col": 5,
+      "row": 1,
+      "rect": [
+        480,
+        96,
+        96,
+        96
+      ],
+      "head_offset": [
+        11,
+        5
+      ],
+      "hand_anchor": [
+        60,
+        66
+      ]
+    },
+    {
+      "index": 15,
+      "col": 6,
+      "row": 1,
+      "rect": [
+        576,
+        96,
+        96,
+        96
+      ],
+      "head_offset": [
+        4,
+        2
+      ],
+      "hand_anchor": [
+        64,
+        62
+      ]
+    },
+    {
+      "index": 16,
+      "col": 7,
+      "row": 1,
+      "rect": [
+        672,
+        96,
+        96,
+        96
+      ],
+      "head_offset": [
+        4,
+        4
+      ],
+      "hand_anchor": [
+        64,
+        63
+      ]
+    },
+    {
+      "index": 17,
+      "col": 8,
+      "row": 1,
+      "rect": [
+        768,
+        96,
+        96,
+        96
+      ],
+      "head_offset": [
+        5,
+        -6
+      ],
+      "hand_anchor": [
+        64,
+        56
+      ]
+    },
+    {
+      "index": 18,
+      "col": 0,
+      "row": 2,
+      "rect": [
+        0,
+        192,
+        96,
+        96
+      ],
+      "head_offset": [
+        9,
+        -6
+      ],
+      "hand_anchor": [
+        68,
+        53
+      ]
+    },
+    {
+      "index": 19,
+      "col": 1,
+      "row": 2,
+      "rect": [
+        96,
+        192,
+        96,
+        96
+      ],
+      "head_offset": [
+        2,
+        -3
+      ],
+      "hand_anchor": [
+        66,
+        49
+      ]
+    },
+    {
+      "index": 20,
+      "col": 2,
+      "row": 2,
+      "rect": [
+        192,
+        192,
+        96,
+        96
+      ],
+      "head_offset": [
+        4,
+        5
+      ],
+      "hand_anchor": [
+        63,
+        65
+      ]
+    },
+    {
+      "index": 21,
+      "col": 3,
+      "row": 2,
+      "rect": [
+        288,
+        192,
+        96,
+        96
+      ],
+      "head_offset": [
+        1,
+        1
+      ],
+      "hand_anchor": [
+        64,
+        57
+      ]
+    },
+    {
+      "index": 22,
+      "col": 4,
+      "row": 2,
+      "rect": [
+        384,
+        192,
+        96,
+        96
+      ],
+      "head_offset": [
+        -8,
+        4
+      ],
+      "hand_anchor": [
+        58,
+        49
+      ]
+    },
+    {
+      "index": 23,
+      "col": 5,
+      "row": 2,
+      "rect": [
+        480,
+        192,
+        96,
+        96
+      ],
+      "head_offset": [
+        -8,
+        3
+      ],
+      "hand_anchor": [
+        58,
+        53
+      ]
+    },
+    {
+      "index": 24,
+      "col": 6,
+      "row": 2,
+      "rect": [
+        576,
+        192,
+        96,
+        96
+      ],
+      "head_offset": [
+        0,
+        1
+      ],
+      "hand_anchor": [
+        63,
+        56
+      ]
+    },
+    {
+      "index": 25,
+      "col": 7,
+      "row": 2,
+      "rect": [
+        672,
+        192,
+        96,
+        96
+      ],
+      "head_offset": [
+        -14,
+        -1
+      ],
+      "hand_anchor": [
+        51,
+        41
+      ]
+    },
+    {
+      "index": 26,
+      "col": 8,
+      "row": 2,
+      "rect": [
+        768,
+        192,
+        96,
+        96
+      ],
+      "head_offset": [
+        -11,
+        5
+      ],
+      "hand_anchor": [
+        53,
+        59
+      ]
+    }
+  ],
+  "actions": {
+    "idle": {
+      "loop": true,
+      "cues": [
+        [
+          0,
+          34
+        ],
+        [
+          1,
+          28
+        ],
+        [
+          0,
+          18
+        ],
+        [
+          2,
+          5
+        ],
+        [
+          0,
+          14
+        ],
+        [
+          1,
+          26
+        ],
+        [
+          0,
+          22
+        ]
+      ]
+    },
+    "run": {
+      "loop": true,
+      "cues": [
+        [
+          3,
+          4
+        ],
+        [
+          4,
+          5
+        ],
+        [
+          5,
+          5
+        ],
+        [
+          6,
+          4
+        ],
+        [
+          7,
+          5
+        ],
+        [
+          8,
+          5
+        ]
+      ]
+    },
+    "stop": {
+      "loop": false,
+      "cues": [
+        [
+          9,
+          7
+        ],
+        [
+          10,
+          5
+        ],
+        [
+          11,
+          4
+        ]
+      ]
+    },
+    "attack": {
+      "loop": false,
+      "cues": [
+        [
+          12,
+          8
+        ],
+        [
+          13,
+          3
+        ],
+        [
+          14,
+          6
+        ],
+        [
+          15,
+          7
+        ],
+        [
+          11,
+          4
+        ]
+      ],
+      "weapon_overlay_frames": [
+        12,
+        13,
+        14,
+        15
+      ]
+    },
+    "jump": {
+      "loop": false,
+      "cues": [
+        [
+          16,
+          3
+        ],
+        [
+          17,
+          7
+        ],
+        [
+          18,
+          6
+        ],
+        [
+          19,
+          8
+        ],
+        [
+          20,
+          5
+        ],
+        [
+          21,
+          4
+        ]
+      ]
+    },
+    "land": {
+      "loop": false,
+      "cues": [
+        [
+          19,
+          4
+        ],
+        [
+          20,
+          6
+        ],
+        [
+          21,
+          5
+        ]
+      ],
+      "cancelable_from_cue": 1
+    },
+    "hurt": {
+      "loop": false,
+      "cues": [
+        [
+          22,
+          5
+        ],
+        [
+          23,
+          6
+        ],
+        [
+          24,
+          5
+        ]
+      ],
+      "control_recovered_cue": 2
+    },
+    "knockback": {
+      "loop": false,
+      "cues": [
+        [
+          22,
+          4
+        ],
+        [
+          25,
+          9
+        ],
+        [
+          26,
+          6
+        ],
+        [
+          24,
+          5
+        ]
+      ],
+      "control_recovered_cue": 3
+    }
+  }
+}

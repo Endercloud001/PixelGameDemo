@@ -198,3 +198,38 @@ func test_scale2x_ranged_move_animation_range_limits_and_enemy_size() -> void:
 			break
 	assert_bool(alive).is_false()
 	assert_float(proj.traveled_distance).is_greater_equal(120.0)
+
+
+func test_scale2x_bow_and_staff_hold_stay_in_attack_pose() -> void:
+	# 1. 站定长按弓蓄力 35 tick，应稳定保持在 attack 瞄准帧（第1帧），不提前回到收招帧。
+	assert_bool(_player.set_weapon_id("bow")).is_true()
+	var frames_bow: Array[ActionState] = []
+	var f_press := ActionState.new()
+	f_press.attack_pressed = true
+	f_press.attack_held = true
+	frames_bow.append(f_press)
+	for _i in 34:
+		var f_hold := ActionState.new()
+		f_hold.attack_held = true
+		frames_bow.append(f_hold)
+	_drive(frames_bow)
+	await _advance(35)
+	assert_str(_player.get_catgirl_animation()).is_equal("attack")
+	var body_sp := _player.get_node("Visual/CatgirlSpriteRoot/CatgirlBody") as AnimatedSprite2D
+	assert_int(body_sp.frame).is_equal(1)
+
+	# 2. 站定长按法杖 35 tick，应始终保持在 attack 施法帧（第1/2帧），不退回待机。
+	assert_bool(_player.set_weapon_id("staff")).is_true()
+	var frames_staff: Array[ActionState] = []
+	var f_sp := ActionState.new()
+	f_sp.attack_pressed = true
+	f_sp.attack_held = true
+	frames_staff.append(f_sp)
+	for _i in 34:
+		var f_sh := ActionState.new()
+		f_sh.attack_held = true
+		frames_staff.append(f_sh)
+	_drive(frames_staff)
+	await _advance(35)
+	assert_str(_player.get_catgirl_animation()).is_equal("attack")
+	assert_bool(body_sp.frame in [1, 2]).is_true()

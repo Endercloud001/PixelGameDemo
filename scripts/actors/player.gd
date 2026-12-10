@@ -1027,13 +1027,16 @@ func _update_catgirl_animation(move_axis: float, landed_this_tick: bool) -> void
 		return
 	_sync_catgirl_weapon_frames()
 	var w_id := get_weapon_id()
+	var bow_released_this_tick := false
 	if w_id == WeaponActionsScript.BOW:
 		var cur_bow := int(weapon_actions.bow_phase)
-		if (_catgirl_prev_bow_phase != WeaponActionsScript.BowPhase.IDLE and cur_bow == WeaponActionsScript.BowPhase.IDLE) or _ranged_input.attack_released:
+		var released := (_catgirl_prev_bow_phase != WeaponActionsScript.BowPhase.IDLE and cur_bow == WeaponActionsScript.BowPhase.IDLE) or _ranged_input.attack_released
+		if released and not _is_ranged_attack_blocked(move_axis):
 			_catgirl_ranged_attack_ticks = 14
+			bow_released_this_tick = true
 		_catgirl_prev_bow_phase = cur_bow
 	elif w_id == WeaponActionsScript.STAFF:
-		if _ranged_input.attack_pressed or _ranged_input.attack_released or weapon_actions.staff_holding(_ranged_input.attack_held):
+		if not _is_ranged_attack_blocked(move_axis) and (_ranged_input.attack_pressed or _ranged_input.attack_released or weapon_actions.staff_holding(_ranged_input.attack_held)):
 			_catgirl_ranged_attack_ticks = 14
 	if landed_this_tick and not _jump_started_this_tick:
 		_catgirl_land_ticks = 10
@@ -1043,14 +1046,13 @@ func _update_catgirl_animation(move_axis: float, landed_this_tick: bool) -> void
 		_catgirl_ranged_attack_ticks -= 1
 
 	var grounded := is_grounded()
-	var is_ranged_holding := (
-		(w_id == WeaponActionsScript.BOW and weapon_actions.bow_phase != WeaponActionsScript.BowPhase.IDLE)
-		or (w_id == WeaponActionsScript.STAFF and weapon_actions.staff_holding(_ranged_input.attack_held))
-	)
-	var is_ranged_firing := is_ranged_holding or _catgirl_ranged_attack_ticks > 0
+	var bow_charging := w_id == WeaponActionsScript.BOW and weapon_actions.bow_phase != WeaponActionsScript.BowPhase.IDLE
+	var staff_active_hold := w_id == WeaponActionsScript.STAFF and not _is_ranged_attack_blocked(move_axis) and (_ranged_input.attack_held or weapon_actions.is_staff_started())
+	var is_ranged_firing := bow_charging or staff_active_hold or _catgirl_ranged_attack_ticks > 0
 	var is_moving := absf(velocity.x) > 12.0
 	var target_anim := "idle"
 	var force_restart := false
+	var locked_attack_frame := -1
 	if _hitstun_ticks > 0:
 		target_anim = "knockback" if (not grounded or absf(_knockback_velocity_x) > 10.0) else "hurt"
 	elif is_slashing():
@@ -1062,10 +1064,22 @@ func _update_catgirl_animation(move_axis: float, landed_this_tick: bool) -> void
 		if _jumps_used > _catgirl_prev_jumps_used and _jumps_used > 1:
 			force_restart = true
 	elif is_moving:
-		# 弓/法杖边长按边移动时保持跑动/急停腿部动画，避免立绘平移。
 		target_anim = "stop" if absf(move_axis) < 0.1 and absf(velocity.x) > 20.0 else "run"
 	elif is_ranged_firing:
 		target_anim = "attack"
+		if bow_charging:
+			# 弓长按蓄力：前摇切入后定格在满弓瞄准帧（第1帧），松箭时再播放第2~4帧放箭收招。
+			locked_attack_frame = 0 if weapon_actions.bow_progress() < 0.15 else 1
+		elif staff_active_hold:
+			# 法杖长按：蓄能期定格第0帧竖杖，持续施法期在前指法阵帧(1)与发射帧(2)间脉冲，不回待机。
+			if not weapon_actions.staff_holding(true):
+				locked_attack_frame = 0
+			else:
+				var repeat_len := maxi(1, weapon_actions.staff_repeat_ticks)
+				var phase_tick := posmod(weapon_actions.staff_hold_elapsed() - weapon_actions.staff_hold_ticks, repeat_len)
+				locked_attack_frame = 2 if phase_tick < 5 else 1
+		elif bow_released_this_tick:
+			force_restart = true
 	elif _catgirl_land_ticks > 0 and absf(move_axis) < 0.1:
 		target_anim = "land"
 	else:
@@ -1073,14 +1087,23 @@ func _update_catgirl_animation(move_axis: float, landed_this_tick: bool) -> void
 
 	_catgirl_prev_jumps_used = _jumps_used
 	_catgirl_prev_second_slash = weapon_actions.is_second_slash
-	if target_anim != _catgirl_anim or force_restart:
+	if locked_attack_frame >= 0:
 		_catgirl_anim = target_anim
+		_catgirl_body.animation = target_anim
+		_catgirl_body.pause()
+		_catgirl_body.frame = locked_attack_frame
+		_catgirl_weapon.animation = target_anim
+		_catgirl_weapon.pause()
+		_catgirl_weapon.frame = locked_attack_frame
+	elif target_anim != _catgirl_anim or force_restart:
+		_catgirl_anim = target_anim
+		var start_frame := 2 if bow_released_this_tick else 0
 		if _catgirl_body.sprite_frames != null and _catgirl_body.sprite_frames.has_animation(target_anim):
 			_catgirl_body.play(target_anim)
-			_catgirl_body.frame = 0
+			_catgirl_body.frame = start_frame
 		if _catgirl_weapon.sprite_frames != null and _catgirl_weapon.sprite_frames.has_animation(target_anim):
 			_catgirl_weapon.play(target_anim)
-			_catgirl_weapon.frame = 0
+			_catgirl_weapon.frame = start_frame
 	else:
 		_catgirl_weapon.frame = _catgirl_body.frame
 		_catgirl_weapon.frame_progress = _catgirl_body.frame_progress

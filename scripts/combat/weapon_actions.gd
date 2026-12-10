@@ -226,6 +226,14 @@ func move_scale(held: bool, pressed: bool) -> float:
 
 
 ## 角色移动早于房间武器结算，需要包含本 tick 跨过长按门槛的输入。
+func is_staff_started() -> bool:
+	return _staff_started
+
+
+func staff_hold_elapsed() -> int:
+	return _staff_elapsed
+
+
 func staff_holding(held: bool) -> bool:
 	return weapon_id == STAFF and held and _staff_started and _staff_elapsed + 1 >= staff_hold_ticks
 

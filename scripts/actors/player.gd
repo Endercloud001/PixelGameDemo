@@ -199,6 +199,7 @@ var _parameters_bound := false
 
 @export_enum("longsword", "dual_blades", "bow", "staff") var starting_weapon := WeaponActionsScript.LONGSWORD
 @export var use_catgirl_sprite: bool = false
+@export var restrict_ranged_while_moving_or_airborne: bool = false
 
 const CATGIRL_META_PATH := "res://assets/sprites/player/catgirl_96_meta.json"
 const CATGIRL_WEAPON_ORDER: Array[String] = ["longsword", "dual_blades", "bow", "staff"]
@@ -554,6 +555,7 @@ func enable_catgirl_sprite(meta_path: String = CATGIRL_META_PATH) -> bool:
 			node.visible = false
 	_slash_visual.visible = false
 	_catgirl_enabled = true
+	restrict_ranged_while_moving_or_airborne = true
 	_sync_catgirl_weapon_frames()
 	_update_catgirl_animation(0.0, false)
 	return true
@@ -582,6 +584,14 @@ func get_visual_anchor() -> Vector2:
 
 
 ## 远程弹道与瞄准线发射原点：96×96 猫娘模式对齐弓手/法杖前端，1× 占位模式保持中心锚点。
+func _is_ranged_attack_blocked(move_axis: float) -> bool:
+	if not restrict_ranged_while_moving_or_airborne:
+		return false
+	if not is_grounded():
+		return true
+	return absf(move_axis) > 0.1 or absf(velocity.x) > 12.0
+
+
 func get_ranged_origin() -> Vector2:
 	var base := get_visual_anchor()
 	if _catgirl_enabled:
@@ -887,9 +897,17 @@ func _physics_process(delta: float) -> void:
 		_ranged_input = ActionState.new()
 	if _health > 0:
 		if get_weapon_id() in [WeaponActionsScript.BOW, WeaponActionsScript.STAFF]:
-			_ranged_input.attack_pressed = _ranged_input.attack_pressed or actions.attack_pressed
-			_ranged_input.attack_released = _ranged_input.attack_released or actions.attack_released
-			_ranged_input.attack_held = actions.attack_held
+			if _is_ranged_attack_blocked(actions.move_axis):
+				if weapon_actions.bow_phase != WeaponActionsScript.BowPhase.IDLE \
+						or weapon_actions.staff_holding(_ranged_input.attack_held) \
+						or _ranged_input.attack_held:
+					_ranged_input = ActionState.new()
+					_ranged_input.attack_canceled = true
+					_catgirl_ranged_attack_ticks = 0
+			else:
+				_ranged_input.attack_pressed = _ranged_input.attack_pressed or actions.attack_pressed
+				_ranged_input.attack_released = _ranged_input.attack_released or actions.attack_released
+				_ranged_input.attack_held = actions.attack_held
 		elif actions.attack_pressed:
 			_input_buffer.record(InputBuffer.ATTACK, tick)
 

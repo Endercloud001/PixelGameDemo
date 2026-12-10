@@ -155,7 +155,7 @@ func test_scale2x_ranged_move_animation_range_limits_and_enemy_size() -> void:
 	assert_vector(enemy_shape.size).is_equal(Vector2(40.0, 40.0))
 	assert_vector((enemy.get_node("Visual/Body") as ColorRect).size).is_equal(Vector2(40.0, 40.0))
 
-	# 弓长按蓄力同时移动时，必须播放 run 而非立绘平移的 attack。
+	# 弓与法杖在奔跑和跳跃期间不响应攻击键，且保持对应移动/跳跃动画。
 	assert_bool(_player.set_weapon_id("bow")).is_true()
 	var f_hold_move := ActionState.new()
 	f_hold_move.move_axis = 1.0
@@ -167,6 +167,20 @@ func test_scale2x_ranged_move_animation_range_limits_and_enemy_size() -> void:
 	_drive([f_hold_move, f_cont, f_cont, f_cont])
 	await _advance(4)
 	assert_str(_player.get_catgirl_animation()).is_equal("run")
+	assert_int(_player.weapon_actions.bow_phase).is_equal(WeaponActions.BowPhase.IDLE)
+
+	# 跳跃滞空期间同样不响应攻击键。
+	var f_jump := ActionState.new()
+	f_jump.jump_pressed = true
+	f_jump.jump_held = true
+	var f_air_atk := ActionState.new()
+	f_air_atk.jump_held = true
+	f_air_atk.attack_pressed = true
+	f_air_atk.attack_held = true
+	_drive([f_jump, f_air_atk, f_air_atk])
+	await _advance(3)
+	assert_str(_player.get_catgirl_animation()).is_equal("jump")
+	assert_int(_player.weapon_actions.bow_phase).is_equal(WeaponActions.BowPhase.IDLE)
 
 	# 射程限制：PlayerProjectile 超出 max_distance 后必须消散。
 	var proj := PlayerProjectile.new()

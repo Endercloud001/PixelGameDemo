@@ -1,13 +1,11 @@
 #!/usr/bin/env python3
 """Offline deterministic spritesheet baker for the 96x96 playable catgirl character.
 
-Reads the canonical anchor sprite (`assets/sprites/player/catgirl_anchor_96.png`)
-and bakes:
-  1. `assets/sprites/player/catgirl_body_96_sheet.png` (27 poses in 9x3 grid, 864x288)
-  2. `assets/sprites/player/catgirl_weapons_96_sheet.png` (4 weapons x 4 attack frames, 384x384)
-  3. `assets/sprites/player/catgirl_96_meta.json` (Godot AnimatedSprite2D / SpriteFrames metadata)
-
-Optionally emits a visual QA contact sheet via `--contact-sheet`.
+Splits the right-arm/sword region of `catgirl_anchor_96.png` into:
+  - Weapon-free right arm (`RIGHT_ARM_BARE`) baked into `catgirl_body_96_sheet.png` (27 poses, 9x3 grid)
+  - Pure weapon layers (`longsword`, `dual_blades`, `bow`, `staff`) baked into
+    `catgirl_weapons_96_sheet.png` across ALL 27 poses (27x4 grid), so switching weapons
+    or hiding the weapon layer leaves ZERO longsword residue on any frame.
 """
 
 from __future__ import annotations
@@ -16,16 +14,17 @@ import argparse
 import json
 import math
 from pathlib import Path
-from typing import Iterable, List, Optional, Sequence, Tuple
+from typing import List, Optional, Sequence, Tuple
 
 from PIL import Image, ImageDraw
 
-TORSO, HEAD, TAIL, SCARF, FAR_LEG, NEAR_LEG, REAR_ARM, SWORD_ARM = range(8)
+TORSO, HEAD, TAIL, SCARF, FAR_LEG, NEAR_LEG, REAR_ARM, RIGHT_ARM_BARE, LONGSWORD_PROP = range(9)
 
 CELL_W = 96
 CELL_H = 96
 SHEET_COLS = 9
 SHEET_ROWS = 3
+POSE_COUNT = 27
 PIVOT_IN_CELL = (48, 86)
 
 HIP = (46.0, 67.0)
@@ -59,7 +58,6 @@ ACTIONS = {
     "attack": {
         "loop": False,
         "cues": [[12, 8], [13, 3], [14, 6], [15, 7], [11, 4]],
-        "weapon_overlay_frames": [12, 13, 14, 15],
     },
     "jump": {
         "loop": False,
@@ -95,6 +93,25 @@ def rot2d(v: Tuple[float, float], angle: float) -> Tuple[float, float]:
     return (v[0] * c - v[1] * s, v[0] * s + v[1] * c)
 
 
+def is_sword_pixel_in_arm(x: int, y: int) -> bool:
+    """Exact diagonal mask separating longsword blade/crossguard/pommel from bare arm/fist."""
+    if y <= 54:
+        return True
+    if y == 55 and x >= 60:
+        return True
+    if y == 56 and x >= 61:
+        return True
+    if y == 57 and x >= 62:
+        return True
+    if y == 58 and x >= 63:
+        return True
+    if y in (59, 60, 61) and x >= 64:
+        return True
+    if y >= 63:
+        return True
+    return False
+
+
 def get_part(x: int, y: int) -> int:
     if 64 <= y < 64 + len(TAIL_RIGHT_BY_ROW) and x <= TAIL_RIGHT_BY_ROW[y - 64]:
         return TAIL
@@ -103,7 +120,7 @@ def get_part(x: int, y: int) -> int:
     if 45 <= y <= 51 and x < 33:
         return SCARF
     if 39 <= y < 39 + len(ARM_LEFT_BY_ROW) and x >= ARM_LEFT_BY_ROW[y - 39]:
-        return SWORD_ARM
+        return LONGSWORD_PROP if is_sword_pixel_in_arm(x, y) else RIGHT_ARM_BARE
     if y < 45 or (y <= 46 and x >= 56):
         return HEAD
     if y < 45 + len(REAR_ARM_RIGHT_BY_ROW) and x <= REAR_ARM_RIGHT_BY_ROW[y - 45]:
@@ -324,7 +341,7 @@ def draw_rotated(
     sub_offsets = ((-0.25, -0.25), (0.25, -0.25), (-0.25, 0.25), (0.25, 0.25))
     c = math.cos(-angle)
     s = math.sin(-angle)
-    for y in range(12, 94):
+    for y in range(4, 94):
         for x in range(CELL_W):
             rx0 = (x - offset[0]) - pivot[0]
             ry0 = (y - offset[1]) - pivot[1]
@@ -433,90 +450,113 @@ def draw_arc_vfx(
                         blend_pixel(canvas, x, y, c_edge)
 
 
-def bake_weapon_sheet() -> Image.Image:
-    """Bake 4x4 (384x384) decoupled weapon attack overlays aligned to F12..F15."""
-    sheet = Image.new("RGBA", (CELL_W * 4, CELL_H * 4), (0, 0, 0, 0))
+def build_base_weapon_props(longsword_img: Image.Image) -> dict:
+    """Build 96x96 base prop images anchored at the character's right fist (61, 59)."""
+    # 1. Longsword: exact pixels extracted from catgirl_anchor_96.png
+    props = {"longsword": longsword_img}
 
-    # Row 0: longsword (warm silver-cyan wide crescent)
-    ls_frames = [Image.new("RGBA", (CELL_W, CELL_H), (0, 0, 0, 0)) for _ in range(4)]
-    # F12 windup glint
-    draw_hit_spark(ls_frames[0], 54, 34)
-    # F13 active smear
-    draw_arc_vfx(ls_frames[1], 62, 54, 31, 18, -68, 32,
-                 (252, 250, 244, 245), (176, 224, 240, 215), (96, 154, 188, 170))
-    # F14 trail
-    draw_arc_vfx(ls_frames[2], 60, 56, 30, 25, -8, 52,
-                 (244, 248, 252, 200), (146, 204, 226, 165), (84, 134, 168, 120))
+    # 2. Dual blades: sleek amber-steel short dagger in right hand
+    db = Image.new("RGBA", (CELL_W, CELL_H), (0, 0, 0, 0))
+    d = ImageDraw.Draw(db)
+    d.line([(60, 61), (72, 49)], fill=(38, 24, 34, 255), width=5)
+    d.line([(61, 60), (72, 49)], fill=(238, 178, 112, 255), width=3)
+    d.line([(63, 58), (73, 48)], fill=(255, 242, 218, 255), width=1)
+    d.line([(58, 56), (65, 63)], fill=(184, 96, 78, 255), width=2)
+    props["dual_blades"] = db
 
-    # Row 1: dual_blades (fast amber-rose twin cross arcs)
-    db_frames = [Image.new("RGBA", (CELL_W, CELL_H), (0, 0, 0, 0)) for _ in range(4)]
-    draw_arc_vfx(db_frames[0], 58, 52, 18, 13, -75, -15,
-                 (255, 240, 214, 220), (242, 168, 108, 185), (196, 94, 88, 140))
-    draw_arc_vfx(db_frames[1], 62, 50, 26, 17, -60, 25,
-                 (255, 244, 226, 245), (246, 152, 98, 220), (194, 78, 86, 175))
-    draw_arc_vfx(db_frames[1], 59, 60, 22, 15, -25, 48,
-                 (255, 244, 226, 235), (246, 152, 98, 205), (194, 78, 86, 160))
-    draw_arc_vfx(db_frames[2], 62, 54, 25, 21, -20, 46,
-                 (252, 232, 210, 185), (224, 128, 92, 150), (168, 70, 82, 110))
+    # 3. Bow: compact recurve wooden bow held in right hand
+    bw = Image.new("RGBA", (CELL_W, CELL_H), (0, 0, 0, 0))
+    d = ImageDraw.Draw(bw)
+    d.arc((54, 42, 70, 72), start=-78, end=78, fill=(46, 28, 24, 255), width=4)
+    d.arc((55, 43, 69, 71), start=-75, end=75, fill=(186, 132, 78, 255), width=2)
+    d.line([(62, 44), (60, 57), (62, 70)], fill=(232, 224, 206, 220), width=1)
+    props["bow"] = bw
 
-    # Row 2: bow (wooden recurve silhouette + emerald energy draw & arrow streak)
-    bw_frames = [Image.new("RGBA", (CELL_W, CELL_H), (0, 0, 0, 0)) for _ in range(4)]
-    for fi, draw_pull in [(0, 6), (1, 0), (2, 0)]:
-        d = ImageDraw.Draw(bw_frames[fi])
-        # Bow limbs at front hand
-        d.arc((54, 38, 72, 68), start=-75, end=75, fill=(176, 124, 76, 255), width=2)
-        d.line([(62, 40), (62 - draw_pull, 53), (62, 66)], fill=(238, 232, 214, 220), width=1)
-        if fi == 0:
-            # Drawn glowing arrow tip
-            d.line([(56, 53), (74, 53)], fill=(190, 246, 182, 245), width=2)
-            d.point((75, 53), fill=(250, 255, 240, 255))
-        elif fi == 1:
-            # Release streak
-            d.line([(64, 52), (94, 52)], fill=(246, 255, 234, 250), width=2)
-            d.line([(66, 54), (92, 54)], fill=(122, 226, 146, 210), width=1)
-        elif fi == 2:
-            d.line([(74, 53), (95, 53)], fill=(122, 226, 146, 145), width=1)
+    # 4. Staff: wooden arcane stave with glowing violet crystal tip
+    st = Image.new("RGBA", (CELL_W, CELL_H), (0, 0, 0, 0))
+    d = ImageDraw.Draw(st)
+    d.line([(53, 72), (71, 41)], fill=(42, 26, 24, 255), width=4)
+    d.line([(54, 71), (70, 42)], fill=(154, 108, 76, 255), width=2)
+    d.ellipse((67, 36, 76, 45), fill=(176, 108, 244, 255), outline=(44, 24, 58, 255))
+    d.rectangle((70, 39, 73, 42), fill=(248, 236, 255, 255))
+    props["staff"] = st
 
-    # Row 3: staff (crystal stave + violet arcane pulse)
-    st_frames = [Image.new("RGBA", (CELL_W, CELL_H), (0, 0, 0, 0)) for _ in range(4)]
-    for fi in (0, 1, 2, 3):
-        d = ImageDraw.Draw(st_frames[fi])
-        if fi == 0:
-            d.line([(46, 62), (62, 34)], fill=(138, 98, 74, 255), width=2)
-            d.ellipse((59, 29, 66, 36), fill=(198, 134, 252, 245), outline=(248, 236, 255, 255))
-        elif fi == 1:
-            d.line([(54, 62), (76, 46)], fill=(138, 98, 74, 255), width=2)
-            d.ellipse((72, 42, 81, 51), fill=(246, 234, 255, 250), outline=(182, 112, 248, 255))
-            draw_arc_vfx(st_frames[1], 76, 47, 17, 11, -75, 75,
-                         (248, 236, 255, 240), (194, 126, 250, 210), (124, 66, 198, 165))
-        elif fi == 2:
-            d.line([(54, 64), (74, 52)], fill=(138, 98, 74, 255), width=2)
-            draw_arc_vfx(st_frames[2], 78, 49, 16, 12, -55, 55,
-                         (236, 216, 255, 175), (168, 102, 232, 145), (108, 56, 176, 105))
-        else:
-            d.line([(52, 64), (68, 46)], fill=(138, 98, 74, 255), width=2)
-            d.ellipse((66, 43, 71, 48), fill=(178, 118, 236, 220))
+    return props
 
-    for r, row_frames in enumerate([ls_frames, db_frames, bw_frames, st_frames]):
-        for c, fr in enumerate(row_frames):
-            sheet.paste(fr, (c * CELL_W, r * CELL_H))
+
+def bake_weapon_sheet(
+    parts: Sequence[Image.Image],
+    sword_transforms: Sequence[Tuple[Tuple[int, int], float]],
+) -> Image.Image:
+    """Bake 4x27 (2592x384) decoupled weapon sheet covering ALL 27 poses + attack VFX."""
+    props = build_base_weapon_props(parts[LONGSWORD_PROP])
+    sheet = Image.new("RGBA", (CELL_W * POSE_COUNT, CELL_H * len(WEAPON_SLOTS)), (0, 0, 0, 0))
+
+    for row_idx, wname in enumerate(WEAPON_SLOTS):
+        prop_list = [props[wname]]
+        for pose_idx, (soff, sang) in enumerate(sword_transforms):
+            cell = Image.new("RGBA", (CELL_W, CELL_H), (0, 0, 0, 0))
+            if wname == "bow" and pose_idx in (12, 13, 14):
+                # Dedicated drawn/release bow poses on attack frames
+                d = ImageDraw.Draw(cell)
+                pull = 6 if pose_idx == 12 else 0
+                d.arc((54, 38, 72, 68), start=-75, end=75, fill=(46, 28, 24, 255), width=4)
+                d.arc((55, 39, 71, 67), start=-75, end=75, fill=(186, 132, 78, 255), width=2)
+                d.line([(62, 40), (62 - pull, 53), (62, 66)], fill=(238, 232, 214, 220), width=1)
+                if pose_idx == 12:
+                    d.line([(56, 53), (74, 53)], fill=(190, 246, 182, 245), width=2)
+                    d.point((75, 53), fill=(250, 255, 240, 255))
+                elif pose_idx == 13:
+                    d.line([(64, 52), (94, 52)], fill=(246, 255, 234, 250), width=2)
+                    d.line([(66, 54), (92, 54)], fill=(122, 226, 146, 210), width=1)
+                else:
+                    d.line([(74, 53), (95, 53)], fill=(122, 226, 146, 155), width=1)
+            else:
+                draw_rotated(cell, prop_list, 0, SWORD_SHOULDER, soff, sang)
+                # Add weapon-specific attack VFX on F12..F14
+                if wname == "longsword":
+                    if pose_idx == 12:
+                        draw_hit_spark(cell, 54, 34)
+                    elif pose_idx == 13:
+                        draw_arc_vfx(cell, 62, 54, 31, 18, -68, 32,
+                                     (252, 250, 244, 245), (176, 224, 240, 215), (96, 154, 188, 170))
+                    elif pose_idx == 14:
+                        draw_arc_vfx(cell, 60, 56, 30, 25, -8, 52,
+                                     (244, 248, 252, 200), (146, 204, 226, 165), (84, 134, 168, 120))
+                elif wname == "dual_blades":
+                    if pose_idx == 12:
+                        draw_arc_vfx(cell, 58, 52, 18, 13, -75, -15,
+                                     (255, 240, 214, 220), (242, 168, 108, 185), (196, 94, 88, 140))
+                    elif pose_idx == 13:
+                        draw_arc_vfx(cell, 62, 50, 26, 17, -60, 25,
+                                     (255, 244, 226, 245), (246, 152, 98, 220), (194, 78, 86, 175))
+                        draw_arc_vfx(cell, 59, 60, 22, 15, -25, 48,
+                                     (255, 244, 226, 235), (246, 152, 98, 205), (194, 78, 86, 160))
+                    elif pose_idx == 14:
+                        draw_arc_vfx(cell, 62, 54, 25, 21, -20, 46,
+                                     (252, 232, 210, 185), (224, 128, 92, 150), (168, 70, 82, 110))
+                elif wname == "staff":
+                    if pose_idx == 12:
+                        draw_hit_spark(cell, 63, 33)
+                    elif pose_idx == 13:
+                        draw_arc_vfx(cell, 74, 48, 18, 11, -75, 75,
+                                     (248, 236, 255, 240), (194, 126, 250, 210), (124, 66, 198, 165))
+                    elif pose_idx == 14:
+                        draw_arc_vfx(cell, 76, 50, 17, 13, -55, 55,
+                                     (236, 216, 255, 175), (168, 102, 232, 145), (108, 56, 176, 105))
+            sheet.paste(cell, (pose_idx * CELL_W, row_idx * CELL_H))
     return sheet
 
 
-def save_indexed_png(img: Image.Image, out_path: Path) -> int:
-    """Save RGBA image as compact 8-bit palette PNG preserving crisp alpha."""
+def save_indexed_png(img: Image.Image, out_path: Path, max_colors: int = 254) -> int:
     out_path.parent.mkdir(parents=True, exist_ok=True)
     rgba = img.convert("RGBA")
-    # Reserve palette index 0 for full transparency; quantize opaque/semi-opaque pixels
     w, h = rgba.size
     alpha = rgba.getchannel("A")
     rgb = rgba.convert("RGB")
-    q = rgb.quantize(colors=254, method=Image.Quantize.FASTOCTREE, dither=Image.Dither.NONE)
+    q = rgb.quantize(colors=max_colors, method=Image.Quantize.FASTOCTREE, dither=Image.Dither.NONE)
     pal = q.getpalette() or []
-    # Shift all indices by +1 so index 0 is transparent
-    shifted_pal = [0, 0, 0] + pal[: 254 * 3]
-    shifted_pal += [0] * (768 - len(shifted_pal))
-
+    shifted_pal = [0, 0, 0] + pal[: max_colors * 3]
     q_px = q.load()
     a_px = alpha.load()
     out = Image.new("P", (w, h), 0)
@@ -526,12 +566,12 @@ def save_indexed_png(img: Image.Image, out_path: Path) -> int:
             if a_px[x, y] >= 96:
                 o_px[x, y] = min(255, q_px[x, y] + 1)
     out.putpalette(shifted_pal)
-    out.save(out_path, format="PNG", transparency=0, optimize=True)
+    out.save(out_path, format="PNG", transparency=0, optimize=True, compress_level=9)
     return out_path.stat().st_size
 
 
-def build_all_poses(source: Image.Image) -> Tuple[List[Image.Image], List[Tuple[int, int]], List[Tuple[int, int]]]:
-    parts = [Image.new("RGBA", (CELL_W, CELL_H), (0, 0, 0, 0)) for _ in range(8)]
+def extract_parts(source: Image.Image) -> List[Image.Image]:
+    parts = [Image.new("RGBA", (CELL_W, CELL_H), (0, 0, 0, 0)) for _ in range(9)]
     spx = source.load()
     for y in range(CELL_H):
         for x in range(CELL_W):
@@ -539,12 +579,36 @@ def build_all_poses(source: Image.Image) -> Tuple[List[Image.Image], List[Tuple[
             if px[3] > 0:
                 parts[get_part(x, y)].putpixel((x, y), px)
 
+    # Seal exposed edge of bare right fist with 1px dark outline where longsword was removed
+    bare = parts[RIGHT_ARM_BARE]
+    sword = parts[LONGSWORD_PROP]
+    bpx = bare.load()
+    swpx = sword.load()
+    outline_col = source.getpixel((53, 57))  # dark warm glove outline
+    edge_pixels = []
+    for y in range(54, 64):
+        for x in range(52, 66):
+            if bpx[x, y][3] == 0 and swpx[x, y][3] > 0:
+                for nx, ny in ((x - 1, y), (x, y - 1), (x, y + 1)):
+                    if 0 <= nx < CELL_W and 0 <= ny < CELL_H and bpx[nx, ny][3] > 0:
+                        edge_pixels.append((x, y))
+                        break
+    for ex, ey in edge_pixels:
+        bpx[ex, ey] = outline_col
+    return parts
+
+
+def build_all_poses(
+    source: Image.Image,
+) -> Tuple[List[Image.Image], List[Tuple[int, int]], List[Tuple[int, int]], List[Tuple[Tuple[int, int], float]], List[Image.Image]]:
+    parts = extract_parts(source)
     boot_img = Image.new("RGBA", (CELL_W, CELL_H), (0, 0, 0, 0))
     blend_rect(boot_img, parts[NEAR_LEG], (50, 79, 10, 6), (50, 79))
 
     poses: List[Image.Image] = []
     head_offsets: List[Tuple[int, int]] = []
     hand_anchors: List[Tuple[int, int]] = []
+    sword_transforms: List[Tuple[Tuple[int, int], float]] = []
 
     def add_std(
         root: Tuple[int, int],
@@ -575,7 +639,7 @@ def build_all_poses(source: Image.Image) -> Tuple[List[Image.Image], List[Tuple[
             elbow = (SWORD_SHOULDER[0] + rx + sword_off[0], SWORD_SHOULDER[1] + ry + sword_off[1])
             draw_sleeve(pose, source, (SWORD_SHOULDER[0] + sword_off[0], SWORD_SHOULDER[1] + sword_off[1]), elbow)
         draw_rotated(pose, parts, TORSO, HIP, root, lean)
-        draw_rotated(pose, parts, SWORD_ARM, SWORD_SHOULDER, sword_off, sword_ang)
+        draw_rotated(pose, parts, RIGHT_ARM_BARE, SWORD_SHOULDER, sword_off, sword_ang)
         if dust:
             draw_dust(pose, dust)
         if spark is not None:
@@ -583,8 +647,9 @@ def build_all_poses(source: Image.Image) -> Tuple[List[Image.Image], List[Tuple[
         blend_rect(pose, parts[HEAD], (0, 0, CELL_W, CELL_H), ho)
         if blink:
             draw_blink(pose, source, ho)
-        hx, hy = rot2d((10.0, 4.0), sword_ang)
+        hx, hy = rot2d((7.0, 9.0), sword_ang)
         hand_anchors.append((roundi(SWORD_SHOULDER[0] + sword_off[0] + hx), roundi(SWORD_SHOULDER[1] + sword_off[1] + hy)))
+        sword_transforms.append((sword_off, sword_ang))
         poses.append(pose)
         head_offsets.append(ho)
 
@@ -623,21 +688,19 @@ def build_all_poses(source: Image.Image) -> Tuple[List[Image.Image], List[Tuple[
             elbow = (SWORD_SHOULDER[0] + rx + sword_off[0], SWORD_SHOULDER[1] + ry + sword_off[1])
             draw_sleeve(pose, source, (SWORD_SHOULDER[0] + sword_off[0], SWORD_SHOULDER[1] + sword_off[1]), elbow)
         draw_rotated(pose, parts, TORSO, HIP, root, lean)
-        draw_rotated(pose, parts, SWORD_ARM, SWORD_SHOULDER, sword_off, sword_ang)
+        draw_rotated(pose, parts, RIGHT_ARM_BARE, SWORD_SHOULDER, sword_off, sword_ang)
         blend_rect(pose, parts[HEAD], (0, 0, CELL_W, CELL_H), ho)
-        hx, hy = rot2d((10.0, 4.0), sword_ang)
+        hx, hy = rot2d((7.0, 9.0), sword_ang)
         hand_anchors.append((roundi(SWORD_SHOULDER[0] + sword_off[0] + hx), roundi(SWORD_SHOULDER[1] + sword_off[1] + hy)))
+        sword_transforms.append((sword_off, sword_ang))
         poses.append(pose)
         head_offsets.append(ho)
 
     rest = (0, 0)
     rest_leg = [rest, rest]
 
-    # F00: exact anchor frame untouched
-    poses.append(source.copy())
-    head_offsets.append((0, 0))
-    hand_anchors.append((64, 54))
-
+    # F00: Weapon-free IDLE frame 0 (exact anchor minus LONGSWORD_PROP)
+    add_std(rest, 0, rest, (0, 0), rest_leg, rest_leg, (0.0, 0.0, 0.0), (0.0, 0.0, 0.0))
     # F01..F02: IDLE
     add_std((0, 1), 2, rest, (4, 5), [(0, 1), rest], [(1, 1), rest], (2.0, 0.0, 0.8), (-1.0, -1.0, 0.6))
     add_std(rest, 0, rest, (-2, -2), rest_leg, rest_leg, (-1.0, 0.0, 2.2), (1.0, 0.0, 2.0), blink=True)
@@ -655,7 +718,7 @@ def build_all_poses(source: Image.Image) -> Tuple[List[Image.Image], List[Tuple[
     add_std((-1, 1), -4, rest, (14, 10), [(-2, 1), (-3, 0)], [(4, 0), (6, 0)], (-2.0, 2.0, 0.0), (-3.0, 2.0, 0.0), dust=[(75, 84, 2, 1), (79, 82, 1, 1)])
     add_std(rest, 1, rest, (4, 4), rest_leg, rest_leg, (1.0, -1.0, 0.0), (1.0, -1.0, 0.0))
 
-    # F12..F15: ATTACK (body layer clean; weapon arcs decoupled into catgirl_weapons_96_sheet.png)
+    # F12..F15: ATTACK (100% weapon-free body)
     add_std((-6, 3), -16, (-1, 1), (-24, -52), [(-4, 1), (-5, 0)], [(0, -1), (2, -2)], (4.0, -1.0, 0.0), (3.0, 2.0, 0.0))
     add_std((6, 1), 19, (1, 0), (42, 64), [(-1, 0), (-5, 0)], [(10, 0), (13, 0)], (-4.0, -4.0, 0.0), (-4.0, -5.0, 0.0))
     add_std((5, 3), 15, (0, 1), (28, 82), [(-1, 1), (-4, 0)], [(9, 1), (13, 0)], (-3.0, -3.0, 0.0), (-3.0, -4.0, 0.0))
@@ -676,43 +739,43 @@ def build_all_poses(source: Image.Image) -> Tuple[List[Image.Image], List[Tuple[
     add_art((-6, -3), -22, (1, 0), (-44, -46), (40, 65), (45, 70), (47, 76), -18.0, (43, 65), (50, 69), (53, 74), -24.0, (4.0, 6.0, 0.0), (3.0, 7.0, 0.0))
     add_std((-5, 3), -14, (0, 1), (26, 18), [(-5, 2), (-7, 0)], [(4, 1), (7, 0)], (-3.0, 3.0, 0.0), (-4.0, 4.0, 0.0), dust=[(65, 84, 3, 2), (70, 82, 2, 1), (36, 84, 2, 1)])
 
-    return poses, head_offsets, hand_anchors
+    return poses, head_offsets, hand_anchors, sword_transforms, parts
 
 
 def render_contact_sheet(poses: Sequence[Image.Image], weapon_sheet: Image.Image, out_path: Path) -> None:
+    """Render QA contact sheet proving ZERO sword residue on body + clean 4-weapon separation on F00, F11..F15."""
     scale = 2
     cw, ch = CELL_W * scale, CELL_H * scale
     pad = 8
-    cols = 9
-    rows = 4  # 3 rows body (27 frames) + 1 row weapon composite previews (4 weapons x active F13)
-    w = cols * (cw + pad) + pad
-    h = rows * (ch + 18 + pad) + pad + 26
-    canvas = Image.new("RGBA", (w, h), (26, 28, 34, 255))
+    check_frames = [0, 12, 13, 14, 15, 11]
+    labels = ["F00 (Idle)", "F12 (Windup)", "F13 (Active)", "F14 (Trail)", "F15 (Follow)", "F11 (Recover)"]
+    rows_meta = [
+        ("BODY ONLY (NO WEAPON)", None),
+        ("BODY + longsword", 0),
+        ("BODY + dual_blades", 1),
+        ("BODY + bow", 2),
+        ("BODY + staff", 3),
+    ]
+    w = len(check_frames) * (cw + pad) + pad + 170
+    h = len(rows_meta) * (ch + pad) + pad + 34
+    canvas = Image.new("RGBA", (w, h), (22, 24, 30, 255))
     draw = ImageDraw.Draw(canvas)
-    draw.text((pad, 6), "Catgirl 96x96 Offline Baker QA: 27 Body Poses (F00-F26) + 4 Decoupled Weapon Overlays (on F13)", fill=(235, 238, 245, 255))
+    draw.text((pad, 8), "Catgirl 96x96 Weapon-Free Body Verification: Zero Longsword Residue on Body / Bow / Staff / Dual Blades", fill=(238, 240, 248, 255))
 
-    for i, pose in enumerate(poses):
-        r = i // cols
-        c = i % cols
-        x0 = pad + c * (cw + pad)
-        y0 = 26 + pad + r * (ch + 18 + pad)
-        draw.rectangle((x0, y0 + 16, x0 + cw, y0 + 16 + ch), fill=(38, 41, 50, 255), outline=(64, 68, 82, 255))
-        draw.line((x0, y0 + 16 + PIVOT_IN_CELL[1] * scale, x0 + cw, y0 + 16 + PIVOT_IN_CELL[1] * scale), fill=(72, 118, 98, 180))
-        scaled = pose.resize((cw, ch), Image.Resampling.NEAREST)
-        canvas.alpha_composite(scaled, (x0, y0 + 16))
-        draw.text((x0 + 4, y0), f"F{i:02d}", fill=(200, 210, 224, 255))
+    for ci, lbl in enumerate(labels):
+        draw.text((170 + pad + ci * (cw + pad) + 4, 24), lbl, fill=(196, 210, 228, 255))
 
-    # Row 3: preview 4 weapons composited onto F13 (active slash frame)
-    base_f13 = poses[13]
-    for wi, wname in enumerate(WEAPON_SLOTS):
-        comp = base_f13.copy()
-        w_cell = weapon_sheet.crop((CELL_W, wi * CELL_H, CELL_W * 2, (wi + 1) * CELL_H))
-        comp.alpha_composite(w_cell)
-        x0 = pad + wi * (cw + pad)
-        y0 = 26 + pad + 3 * (ch + 18 + pad)
-        draw.rectangle((x0, y0 + 16, x0 + cw, y0 + 16 + ch), fill=(36, 34, 46, 255), outline=(108, 92, 146, 255))
-        canvas.alpha_composite(comp.resize((cw, ch), Image.Resampling.NEAREST), (x0, y0 + 16))
-        draw.text((x0 + 4, y0), f"F13+{wname}", fill=(240, 210, 150, 255))
+    for ri, (row_lbl, wrow) in enumerate(rows_meta):
+        y0 = 40 + ri * (ch + pad)
+        draw.text((pad, y0 + ch // 2 - 6), row_lbl, fill=(242, 216, 154, 255) if wrow is not None else (130, 232, 168, 255))
+        for ci, fidx in enumerate(check_frames):
+            x0 = 170 + pad + ci * (cw + pad)
+            draw.rectangle((x0, y0, x0 + cw, y0 + ch), fill=(36, 38, 48, 255), outline=(66, 70, 86, 255))
+            comp = poses[fidx].copy()
+            if wrow is not None:
+                wcell = weapon_sheet.crop((fidx * CELL_W, wrow * CELL_H, (fidx + 1) * CELL_W, (wrow + 1) * CELL_H))
+                comp.alpha_composite(wcell)
+            canvas.alpha_composite(comp.resize((cw, ch), Image.Resampling.NEAREST), (x0, y0))
 
     out_path.parent.mkdir(parents=True, exist_ok=True)
     canvas.save(out_path, format="PNG", optimize=True)
@@ -725,7 +788,7 @@ def bake(repo_root: Path, contact_sheet_path: Optional[Path] = None) -> dict:
     meta_out = repo_root / "assets/sprites/player/catgirl_96_meta.json"
 
     source = Image.open(anchor_path).convert("RGBA")
-    poses, head_offsets, hand_anchors = build_all_poses(source)
+    poses, head_offsets, hand_anchors, sword_transforms, parts = build_all_poses(source)
 
     body_sheet = Image.new("RGBA", (SHEET_COLS * CELL_W, SHEET_ROWS * CELL_H), (0, 0, 0, 0))
     for i, pose in enumerate(poses):
@@ -733,16 +796,17 @@ def bake(repo_root: Path, contact_sheet_path: Optional[Path] = None) -> dict:
         r = i // SHEET_COLS
         body_sheet.paste(pose, (c * CELL_W, r * CELL_H))
 
-    body_bytes = save_indexed_png(body_sheet, body_out)
-    weapon_sheet = bake_weapon_sheet()
-    weapon_bytes = save_indexed_png(weapon_sheet, weapon_out)
+    body_bytes = save_indexed_png(body_sheet, body_out, max_colors=254)
+    weapon_sheet = bake_weapon_sheet(parts, sword_transforms)
+    weapon_bytes = save_indexed_png(weapon_sheet, weapon_out, max_colors=15)
 
     if contact_sheet_path is not None:
         render_contact_sheet(poses, weapon_sheet, contact_sheet_path)
 
     meta = {
-        "schema_version": "1.0.0",
+        "schema_version": "1.1.0",
         "character_id": "catgirl",
+        "body_is_weapon_free": True,
         "cell_size": [CELL_W, CELL_H],
         "pivot_in_cell": list(PIVOT_IN_CELL),
         "body_sheet": {
@@ -754,8 +818,9 @@ def bake(repo_root: Path, contact_sheet_path: Optional[Path] = None) -> dict:
         },
         "weapon_sheet": {
             "path": "assets/sprites/player/catgirl_weapons_96_sheet.png",
-            "columns": 4,
+            "columns": POSE_COUNT,
             "rows": len(WEAPON_SLOTS),
+            "per_pose_aligned": True,
             "weapon_rows": {name: idx for idx, name in enumerate(WEAPON_SLOTS)},
             "file_size_bytes": weapon_bytes,
         },
@@ -777,13 +842,13 @@ def bake(repo_root: Path, contact_sheet_path: Optional[Path] = None) -> dict:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Bake 96x96 catgirl spritesheets and Godot metadata.")
+    parser = argparse.ArgumentParser(description="Bake weapon-free 96x96 catgirl body + 27-frame 4-weapon sheet.")
     parser.add_argument("--repo-root", type=Path, default=Path(__file__).resolve().parents[2])
     parser.add_argument("--contact-sheet", type=Path, default=None)
     args = parser.parse_args()
     meta = bake(args.repo_root, args.contact_sheet)
     print(
-        f"Baked catgirl: body={meta['body_sheet']['file_size_bytes']} B, "
+        f"Baked weapon-free catgirl: body={meta['body_sheet']['file_size_bytes']} B, "
         f"weapons={meta['weapon_sheet']['file_size_bytes']} B, "
         f"poses={meta['body_sheet']['pose_count']}"
     )

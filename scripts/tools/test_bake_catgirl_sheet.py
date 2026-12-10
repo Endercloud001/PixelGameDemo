@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
-"""Automated regression tests for the 96x96 catgirl offline spritesheet baker."""
+"""Automated regression tests for the weapon-free 96x96 catgirl baker and 4-weapon separation."""
 
 from __future__ import annotations
 
 import json
+import sys
 import unittest
 from pathlib import Path
 
 from PIL import Image
 
-import sys
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import bake_catgirl_sheet as baker
 
@@ -26,9 +26,10 @@ class TestBakeCatgirlSheet(unittest.TestCase):
         cls.weapon_sheet = Image.open(REPO_ROOT / "assets/sprites/player/catgirl_weapons_96_sheet.png").convert("RGBA")
 
     def test_pose_count_and_dimensions(self) -> None:
+        self.assertTrue(self.meta["body_is_weapon_free"])
         self.assertEqual(self.meta["body_sheet"]["pose_count"], 27)
         self.assertEqual(self.body_sheet.size, (9 * 96, 3 * 96))
-        self.assertEqual(self.weapon_sheet.size, (4 * 96, 4 * 96))
+        self.assertEqual(self.weapon_sheet.size, (27 * 96, 4 * 96))
 
     def test_apk_byte_budget(self) -> None:
         tier = self.spec["canvas_tiers"]["playable_character"]
@@ -45,9 +46,23 @@ class TestBakeCatgirlSheet(unittest.TestCase):
             hashes.add(crop.tobytes())
         self.assertEqual(len(hashes), 27)
 
+    def test_body_sheet_has_zero_sword_residue(self) -> None:
+        # On F00 (idle) and F11 (recovery), the upper-right blade zone (x=66..80, y=39..54) MUST be completely transparent!
+        for fidx in (0, 11):
+            fx, fy, fw, fh = self.meta["frames"][fidx]["rect"]
+            cell = self.body_sheet.crop((fx, fy, fx + fw, fy + fh))
+            blade_zone = cell.crop((67, 39, 82, 54))
+            self.assertIsNone(
+                blade_zone.getbbox(),
+                f"Body frame F{fidx:02d} still has sword blade residue in upper-right blade zone!",
+            )
+        # On F12 (attack windup), sword pointed straight up above right shoulder (x=54..66, y=14..32) must be empty on body!
+        fx, fy, fw, fh = self.meta["frames"][12]["rect"]
+        f12_cell = self.body_sheet.crop((fx, fy, fx + fw, fy + fh))
+        self.assertIsNone(f12_cell.crop((64, 18, 80, 44)).getbbox(), "Body F12 still has sword residue!")
+
     def test_head_integrity_preserved(self) -> None:
-        # Verify unquantized rendered poses preserve 100% opaque HEAD pixels (except F02 blink eyes)
-        poses, head_offsets, _ = baker.build_all_poses(self.source)
+        poses, head_offsets, _, _, _ = baker.build_all_poses(self.source)
         spx = self.source.load()
         hx, hy, hw, hh = baker.HEAD_RECT
         ex, ey, ew, eh = baker.EYES_RECT
@@ -67,10 +82,11 @@ class TestBakeCatgirlSheet(unittest.TestCase):
                         f"Pose F{idx:02d} modified HEAD pixel at ({x},{y})",
                     )
 
-    def test_weapon_slots_non_empty(self) -> None:
+    def test_all_four_weapons_non_empty_across_all_27_frames(self) -> None:
         for row_idx, wname in enumerate(baker.WEAPON_SLOTS):
-            active_cell = self.weapon_sheet.crop((96, row_idx * 96, 192, (row_idx + 1) * 96))
-            self.assertIsNotNone(active_cell.getbbox(), f"Weapon {wname} active cell is empty")
+            for fidx in range(27):
+                cell = self.weapon_sheet.crop((fidx * 96, row_idx * 96, (fidx + 1) * 96, (row_idx + 1) * 96))
+                self.assertIsNotNone(cell.getbbox(), f"Weapon {wname} frame F{fidx:02d} is empty")
 
 
 if __name__ == "__main__":

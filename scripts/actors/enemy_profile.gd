@@ -50,6 +50,9 @@ const FIELDS: Array[String] = [
 	"hurtbox_outset_pixels",
 	"charge_telegraph",
 	"attack",
+	"contact_box",
+	"hurtbox_rects",
+	"attack_box",
 ]
 
 const INTEGER_FIELDS := {
@@ -131,9 +134,20 @@ static func validate(profile: Variant) -> String:
 			return "%s 必须是 Color" % key
 	if profile.has("charge_telegraph") and not profile["charge_telegraph"] is bool:
 		return "charge_telegraph 必须是 bool"
+	if profile.has("contact_box") and not _is_valid_rect(profile["contact_box"]):
+		return "contact_box 必须是正尺寸有限 Rect2"
+	if profile.has("attack_box") and not _is_valid_rect(profile["attack_box"]):
+		return "attack_box 必须是正尺寸有限 Rect2"
+	if profile.has("hurtbox_rects"):
+		var rects: Variant = profile["hurtbox_rects"]
+		if not (rects is Array) or rects.is_empty():
+			return "hurtbox_rects 必须是非空 Rect2 数组"
+		for r: Variant in rects:
+			if not _is_valid_rect(r):
+				return "hurtbox_rects 元素必须是正尺寸有限 Rect2"
 	if profile.has("attack"):
 		return _validate_attack(profile["attack"])
-	return ""
+	return "" 
 
 
 static func _validate_attack(attack: Variant) -> String:
@@ -177,3 +191,37 @@ static func _is_positive_size(value: Variant) -> bool:
 ## 朝右的外形矩形：以角色原点为中心，与 `Visual/Body` 的绘制矩形一致。
 static func body_box(body_size: Vector2) -> Rect2:
 	return Rect2(-body_size * 0.5, body_size)
+static func _is_valid_rect(value: Variant) -> bool:
+	if not value is Rect2:
+		return false
+	var r: Rect2 = value
+	return is_finite(r.position.x) and is_finite(r.position.y) and _is_positive_size(r.size)
+
+
+## 解析接触框：若实例显式配置 `contact_box` 则优先使用（巨型敌人防空气伤人），否则回落 `body_box`。
+static func resolve_contact_box(profile: Dictionary, fallback_size: Vector2) -> Rect2:
+	if profile.has("contact_box") and profile["contact_box"] is Rect2:
+		return profile["contact_box"]
+	var sz: Vector2 = profile["body_size"] if profile.has("body_size") and profile["body_size"] is Vector2 else fallback_size
+	return body_box(sz)
+
+
+## 解析受击框数组：支持巨型 Boss 多部位（躯干/头部）独立受击框，未配置时回落单矩形 `body_box`。
+static func resolve_hurtboxes(profile: Dictionary, fallback_size: Vector2) -> Array[Rect2]:
+	var out: Array[Rect2] = []
+	if profile.has("hurtbox_rects") and profile["hurtbox_rects"] is Array:
+		for item: Variant in profile["hurtbox_rects"]:
+			if item is Rect2:
+				out.append(item)
+		if not out.is_empty():
+			return out
+	var sz: Vector2 = profile["body_size"] if profile.has("body_size") and profile["body_size"] is Vector2 else fallback_size
+	out.append(body_box(sz))
+	return out
+
+
+## 解析独立近战/砸地攻击框；未配置时返回空 Rect2()。
+static func resolve_attack_box(profile: Dictionary) -> Rect2:
+	if profile.has("attack_box") and profile["attack_box"] is Rect2:
+		return profile["attack_box"]
+	return Rect2()

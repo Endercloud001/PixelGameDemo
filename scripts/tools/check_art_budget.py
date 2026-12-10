@@ -58,6 +58,17 @@ def evaluate_art_budget(repo_root: Path) -> Tuple[bool, List[str], dict]:
                 f"{tiers['giant_boss']['max_bytes_per_boss_atlas']} B"
             )
 
+
+    # 2b. Check room tileset PNGs against per-theme tile budget
+    tiles_dir = repo_root / "assets/sprites/tiles"
+    if tiles_dir.exists():
+        for tp in sorted(tiles_dir.glob("*.png")):
+            if tp.stat().st_size > tiers["tile"]["max_bytes_per_theme"]:
+                errors.append(
+                    f"{tp.relative_to(repo_root).as_posix()} 超出单主题砖块上限: "
+                    f"{tp.stat().st_size} B > {tiers['tile']['max_bytes_per_theme']} B"
+                )
+
     # 3. Sum all runtime PNGs under assets/sprites/ (excluding *_anchor_*.png source masters if not shipped)
     sprites_dir = repo_root / "assets/sprites"
     shipped_pngs = []

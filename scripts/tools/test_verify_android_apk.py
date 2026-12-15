@@ -67,6 +67,9 @@ def build_apk_entries() -> dict[str, bytes]:
     """按共享清单生成完整 mock APK：项目设置、remap 及其指向文件、全部 JSON。"""
     manifest = load_manifest()
     entries: dict[str, bytes] = {"assets/project.binary": build_ecfg(MAIN_SCENE)}
+    for abi in ("arm64-v8a", "x86_64"):
+        for lib in ("libgodot_android.so", "libc++_shared.so"):
+            entries[f"lib/{abi}/{lib}"] = b"runtime" * 1024
     for index, resource in enumerate(manifest["required_resources"]):
         path = resource[len("res://") :]
         target = f".godot/exported/mock/{index:03d}-{Path(path).name}"
@@ -170,6 +173,33 @@ class VerifyAndroidApkTests(unittest.TestCase):
         text = self.output(result)
         self.assertIn("Invalid JSON", text)
         self.assertIn(EVENTS_ASSET, text)
+
+    def test_content_gate_excludes_only_compressed_runtime_bytes(self) -> None:
+        entries = build_apk_entries()
+        entries["lib/arm64-v8a/libplugin.so"] = b"plugin" * 400
+        entries["classes.dex"] = b"dex" * 200
+        apk = self.make_apk(entries)
+        with zipfile.ZipFile(apk) as archive:
+            engine = sum(e.compress_size for e in archive.infolist()
+                         if e.filename.endswith(("/libgodot_android.so", "/libc++_shared.so")))
+        content = apk.stat().st_size - engine
+        report = self.temp / "metrics.json"
+        result = self.run_script(apk, "-MaxBytes", str(content), "-WriteBaselinePath", str(report))
+        self.assertEqual(result.returncode, 0, self.output(result))
+        metrics = json.loads(report.read_text(encoding="utf-8-sig"))
+        self.assertEqual(metrics["engine_bytes"], engine)
+        self.assertEqual(metrics["content_bytes"], content)
+        self.assertEqual(metrics["headroom_bytes"], 0)
+        over = self.run_script(apk, "-MaxBytes", str(content - 1))
+        self.assertNotEqual(over.returncode, 0)
+        self.assertIn("hard limit", self.output(over))
+
+    def test_missing_runtime_is_not_a_discount(self) -> None:
+        entries = build_apk_entries()
+        del entries["lib/x86_64/libgodot_android.so"]
+        result = self.run_script(self.make_apk(entries))
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Missing engine", self.output(result))
 
     def test_over_max_bytes_is_a_hard_failure(self) -> None:
         result = self.run_script(self.make_apk(), "-MaxBytes", "100")

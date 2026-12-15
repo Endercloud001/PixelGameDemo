@@ -2,13 +2,13 @@
 
 - 状态：已采纳（基于 `D4-Cat-Motion-Improved-v3` 96×96 动作原型定案及用户确认）
 - 影响范围：`FollowCamera` 世界缩放、`scenes/rooms/*` 房间与平台尺寸、`scripts/actors/player.gd` 与 `enemy.gd` 物理/碰撞常量、`scripts/actors/enemy_profile.gd` 多判定框扩展、`data/art_spec.json` 全局美术契约、离线烘焙工具链与无头测试阈值
-- 关联：[ADR-0002 包体大小的分口径目标](0002-package-size-metrics.md)、[ADR-0005 逻辑分辨率升级至 640×360 与单字库 16px 点阵中文方案](0005-logical-resolution-and-ui-font.md)、[双端美术协作管线指南](../guides/art_collaboration_pipeline.md)、[美术规格契约](../../data/art_spec.json)
+- 关联：[ADR-0009 游戏内容体积门禁](0009-game-content-budget.md)、[ADR-0005 逻辑分辨率升级至 640×360 与单字库 16px 点阵中文方案](0005-logical-resolution-and-ui-font.md)、[双端美术协作管线指南](../guides/art_collaboration_pipeline.md)、[美术规格契约](../../data/art_spec.json)
 
 ## 背景
 
 在 [ADR-0005](0005-logical-resolution-and-ui-font.md) 中，项目已将逻辑视口升级至 `640×360`（`viewport` + `integer` + `Nearest`），并统一采用 `ChillBitmap 16px` 单字库，使 UI 与文字达到 1:1 清晰点阵呈现；但战斗房间仍沿用 `FollowCamera.zoom = Vector2(2, 2)` 映射早期 `320×180` 世界与 `48×48` 角色格网。
 
-随后在猫娘角色动作原型迭代中（`D4-Cat-Motion-Improved-v3`，覆盖待机、奔跑、急停、攻击、跳跃/二段跳、落地、受击、击退共 8 组动作 27 帧），项目最终验证并拍板采用 **`96×96` 原生角色画布**（有效角色边界 `66×77 px`），以保留清晰的头身比、五官表情、围巾/尾巴摆动和双骨跑姿细节。与此同时，项目规划中包含体型显著大于主角（`2×` 至 `3×+`）的精英怪与巨型 Boss（如 `chimera_boss`），而 Android 双 ABI debug APK 距 `55,000,000 B` 硬门禁仅剩约 `576 KB` 余量。
+随后在猫娘角色动作原型迭代中（`D4-Cat-Motion-Improved-v3`，覆盖待机、奔跑、急停、攻击、跳跃/二段跳、落地、受击、击退共 8 组动作 27 帧），项目最终验证并拍板采用 **`96×96` 原生角色画布**（有效角色边界 `66×77 px`），以保留清晰的头身比、五官表情、围巾/尾巴摆动和双骨跑姿细节。与此同时，项目规划中包含体型显著大于主角（`2×` 至 `3×+`）的精英怪与巨型 Boss（如 `chimera_boss`），当时 Android 双 ABI debug APK 距已废止的 `55,000,000 B` 硬门禁仅剩约 `576 KB` 余量。
 
 本 ADR 正式确立「保留 `96×96` 角色画布 + 场景层 1:1 比例改造 + 巨型敌人部件化动画」的架构决策，避免后续美术产出与玩法代码反复返工。
 
@@ -39,16 +39,18 @@
    - Boss 房禁止通过把 `Camera2D.zoom` 改为小数（如 `0.75`）来塞下巨型敌人；需要更宽阔视野时，保持 `zoom = Vector2(1, 1)`，通过加宽 Boss 房长度（如 `1600×360`）或在 Boss 房允许 `FollowCamera` 向上微移 `32–48px` 解决。
 
 5. **APK 美术字节硬配额**：
-   - 在约 `576 KB` APK 剩余余量内，全量美术资产总预算锁定为 **`≤ 350 KB`**（留出 `≥ 220 KB` 安全缓冲给后续逻辑、音频与 UI 扩展），单类资产配额写入 `data/art_spec.json` 并纳入自动化校验。
+   - 全量美术 PNG 独立预算为 **`≤ 350 KB`**，单类资产配额写入 `data/art_spec.json` 并纳入自动化校验。
 
 ## 实施状态
 
-[PR #118](https://github.com/Endercloud001/PixelGameDemo/pull/118) 将 `RunController` 接入 `room_01_scale2x.tscn`，保留 `room_01.tscn` 供 1× 单房间回归。主流程使用 96×96 猫娘主体与四武器叠层、奇美拉部件与多判定框，以及按敌人 ID 计量的 PNG 预算。现有角色、敌人与场景图集作为结构验证资产，正式美术由阶段 7 定案。
+[PR #118](https://github.com/Endercloud001/PixelGameDemo/pull/118) 将 `RunController` 接入 `room_01_scale2x.tscn`，保留 `room_01.tscn` 供 1× 单房间回归。主流程使用 96×96 猫娘主体与四武器叠层、奇美拉部件与多判定框，以及按敌人 ID 计量的 PNG 预算。现有角色、敌人与场景图集作为结构验证资产，正式美术由阶段 7 制作。
+
+**后续设计输入（2026-12-15）**。正式名录见[美术圣经](../art_bible.md)。下文三个巨型 Boss 的体积估算沿用决策时的样本，L2 两条路线的资产都要随包交付，现按[协作指南](../guides/art_collaboration_pipeline.md)复核全量预算。
 
 ## 理由
 
 1. **视觉一致性最高**：世界、角色、巨型 Boss 与 `ChillBitmap 16px` UI 全部处于 `640×360` 的 1:1 整数像素网格上，无任何 mixel 割裂。
-2. **包体与产能双赢**：主角 `96×96` 整图烘焙与巨型 Boss 部件化并行，既保留了猫娘精细动作表现力，又把 3 个巨型 Boss 的图集总开销压在 `120 KB` 以内，稳稳守住 `55,000,000 B` APK 门禁。
+2. **包体与产能双赢**：主角 `96×96` 整图烘焙与巨型 Boss 部件化并行，既保留了猫娘精细动作表现力，又把 3 个巨型 Boss 的图集总开销压在 `120 KB` 以内，减少游戏内容占用。
 3. **适配双端协作**：所有规格均固化为 `data/art_spec.json` 与确定性 Python 烘焙脚本，使“外部美术导演（设计母版/脚本/视觉质检）”与“本地工程 Agent（接入 Godot/跑无头测试与 APK 门禁）”具备清晰的机器可验边界。
 
 ## 代价与风险

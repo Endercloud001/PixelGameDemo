@@ -456,8 +456,11 @@ $exeItem = Get-Item -LiteralPath $exePath
 if ($exeItem.Length -lt 1MB) {
     Fail "导出产物过小：$($exeItem.Length) 字节"
 }
-if ($exeItem.Length -gt 90000000) {
-    Fail "导出产物超出 90 MB 门禁（10^6 字节口径）：$($exeItem.Length) 字节"
+. (Join-Path $PSScriptRoot 'measure_windows_content.ps1')
+try {
+    $sizeMetrics = Measure-WindowsGameContent $exePath
+} catch {
+    Fail $_.Exception.Message
 }
 if (-not (Test-Path -LiteralPath $buildInfoPath -PathType Leaf)) {
     Fail "缺少 BUILD_INFO.txt"
@@ -619,6 +622,11 @@ $exeHash = Get-Sha256Hex $exePath
     "godot_version=$godotVersion",
     "exe=$exePath",
     "exe_bytes=$($exeItem.Length)",
+    "raw_bytes=$($sizeMetrics.raw_bytes)",
+    "engine_bytes=$($sizeMetrics.engine_bytes)",
+    "content_bytes=$($sizeMetrics.content_bytes)",
+    "max_content_bytes=$($sizeMetrics.max_content_bytes)",
+    "headroom_bytes=$($sizeMetrics.headroom_bytes)",
     "exe_sha256=$exeHash",
     "build_info_sha256=$buildInfoHash",
     "export_exit=$exportExit",
@@ -639,6 +647,7 @@ $exeHash = Get-Sha256Hex $exePath
 
 Write-Host ""
 Write-Host "SMOKE RUN PASS" -ForegroundColor Green
+Write-Host "  content:  $($sizeMetrics.content_bytes) / $($sizeMetrics.max_content_bytes) bytes"
 Write-Host "  exe:      $exePath ($($exeItem.Length) bytes)"
 Write-Host "  evidence: $evidenceDir"
 Write-Host "  exit:     export=$exportExit normal=$($normal.ExitCode) smoke=$($smoke.ExitCode) run_flow_smoke=$($runSmoke.ExitCode) cold_resume=$($coldResume.ExitCode)"

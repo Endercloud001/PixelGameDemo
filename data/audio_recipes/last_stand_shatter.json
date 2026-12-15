@@ -1,0 +1,8 @@
+{
+  "name": "last_stand_shatter",
+  "layers": [
+    {"sound": "glass/break", "lowpass": 4500, "pitch": -3, "cut": [0.062, 0.46], "fade_out": 0.085},
+    {"sound": "impact/deep", "at": 0.04, "lowpass": 700, "gain": -3, "cut": [0, 0.55], "fade_out": 0.15},
+    {"source": "sine", "hz": 115, "at": 0.04, "dur": 0.38, "decay": 0.16, "gain": -6}
+  ]
+}

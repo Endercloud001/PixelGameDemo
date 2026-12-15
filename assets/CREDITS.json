@@ -1,0 +1,22 @@
+{
+  "audio_earshot_generated": {
+    "tool": "Leonxlnx/earshot",
+    "code_license": "MIT",
+    "source_url": "https://github.com/Leonxlnx/earshot",
+    "description": "基于公有领域录音及参数模型离线生成的音效",
+    "source_license": "CC0-1.0",
+    "sources": [
+      "BigSoundBank",
+      "Kenney",
+      "VCSL",
+      "VSCO-2 CE",
+      "Karoryfer",
+      "Freesound CC0"
+    ],
+    "files": [
+      "assets/audio/sfx/combat/last_stand_shatter.wav",
+      "assets/audio/sfx/pickup/pickup_coin_c5.wav",
+      "assets/audio/sfx/ui/ui_page_next.wav"
+    ]
+  }
+}

@@ -1,0 +1,103 @@
+{
+  "schema_version": "1.0.0",
+  "sfx": [
+    {
+      "path": "assets/audio/sfx/combat/last_stand_shatter.wav",
+      "id": "combat_last_stand_shatter",
+      "mode": "recipe",
+      "design_id": "recipe/last_stand_shatter",
+      "seed": 2,
+      "bytes": 25412,
+      "duration_s": 0.5752381,
+      "sample_rate_hz": 22050,
+      "bit_depth": 16,
+      "channels": 1,
+      "peak_s": 0.25,
+      "onset_s": 0.0,
+      "lufs": -11.7153,
+      "true_peak_dbfs": -1.1495,
+      "harsh_band_3k_6k_ratio": 0.014826,
+      "audit": {
+        "ok": true,
+        "warnings": [],
+        "notes": []
+      },
+      "sha256": "c7273c22c79247693e555faa20a7c1c8b680dc420d81c880e24ad8059f2df8b0",
+      "render_audit": {
+        "ok": true,
+        "warnings": [],
+        "notes": []
+      },
+      "render_lufs_max": -11.5
+    },
+    {
+      "path": "assets/audio/sfx/pickup/pickup_coin_c5.wav",
+      "id": "pickup_coin_scale",
+      "mode": "pitch_scale",
+      "design_id": "note/marimba",
+      "seed": 0,
+      "bytes": 91356,
+      "duration_s": 2.0705669,
+      "sample_rate_hz": 22050,
+      "bit_depth": 16,
+      "channels": 1,
+      "peak_s": 0.04,
+      "onset_s": 0.0,
+      "lufs": -12.0,
+      "true_peak_dbfs": -3.4088,
+      "harsh_band_3k_6k_ratio": 3e-06,
+      "audit": {
+        "ok": true,
+        "warnings": [],
+        "notes": [
+          {
+            "code": "ring",
+            "msg": "metallic comb ring in the tail every 2.7 ms (z 30)"
+          }
+        ]
+      },
+      "sha256": "858b82798f530fa9ccb6c11db4aa6e80b6a3cc5155d502b939a7e1c3eca332a6",
+      "render_audit": {
+        "ok": true,
+        "warnings": [],
+        "notes": [
+          {
+            "code": "ring",
+            "msg": "metallic comb ring in the tail every 2.7 ms (z 30)"
+          }
+        ]
+      },
+      "render_lufs_max": -12.0,
+      "note": "C5"
+    },
+    {
+      "path": "assets/audio/sfx/ui/ui_page_next.wav",
+      "id": "ui_page_next",
+      "mode": "design",
+      "design_id": "next/page",
+      "seed": 0,
+      "bytes": 23676,
+      "duration_s": 0.535873,
+      "sample_rate_hz": 22050,
+      "bit_depth": 16,
+      "channels": 1,
+      "peak_s": 0.329,
+      "onset_s": 0.002,
+      "lufs": -12.4629,
+      "true_peak_dbfs": -1.1464,
+      "harsh_band_3k_6k_ratio": 0.069528,
+      "audit": {
+        "ok": true,
+        "warnings": [],
+        "notes": []
+      },
+      "sha256": "c7f566e7383fd4e1b01a496dc9814872911f2239f7368ea050b0bb4e69a2a060",
+      "render_audit": {
+        "ok": true,
+        "warnings": [],
+        "notes": []
+      },
+      "render_lufs_max": -12.2
+    }
+  ]
+}

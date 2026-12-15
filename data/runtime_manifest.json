@@ -77,6 +77,8 @@
 		"res://data/economy/events.json",
 		"res://data/economy/shop_items.json",
 		"res://data/economy/shop_rules.json",
-		"res://data/art_spec.json"
+		"res://data/art_spec.json",
+		"res://data/audio_spec.json",
+		"res://data/audio_recipes/last_stand_shatter.json"
 	]
 }

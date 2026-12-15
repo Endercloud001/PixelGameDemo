@@ -35,6 +35,24 @@ git diff --exit-code HEAD -- .agents/skills/pixelgame-stage-start .agents/skills
 | 跨引擎 | `shader-programming`、`performance-optimization` | 着色原理、性能采样与瓶颈定位 |
 | 品类与手感 | `roguelike`、`game-feel` | 局内外成长节奏与操作反馈 |
 
+## earshot 技能与音频环境
+
+阶段 7 的离线 SFX 烘焙与音频质检使用 [Leonxlnx/earshot](https://github.com/Leonxlnx/earshot)。它的技能是项目自有覆写版，随仓库跟踪，不由 `skills-lock.json` 恢复：
+
+- `.claude/skills/earshot/SKILL.md` 与 `.agents/skills/earshot/SKILL.md` 内容一致，正文取自上游 `skills/earshot/SKILL.md`，末尾追加「PixelGameDemo 项目本地覆写规则」。
+- 不运行 `npx skills add Leonxlnx/earshot` 或 `npx skills@1.11.0 install` 覆盖该目录；恢复核对用 `git diff --exit-code HEAD -- .agents/skills/earshot`。
+- 音频边界（BGM 红线、SFX 经 `data/audio_spec.json` 与 `scripts/tools/bake_audio_sfx.py` 落盘、`check_audio_budget.py` 门禁）见[根目录 AGENTS.md](../../AGENTS.md#离线音频管线earshot边界)。
+
+在仓库根目录创建轻量档隔离环境 `.venv-audio/`（已写入 `.gitignore`，仅含 `mcp` 与 `measure` 扩展，无需 ffmpeg 与大模型权重）：
+
+```powershell
+python -m venv .venv-audio
+.venv-audio\Scripts\python -m pip install "earshot[mcp,measure] @ git+https://github.com/Leonxlnx/earshot"
+.venv-audio\Scripts\earshot.exe doctor
+```
+
+必须按上述方式从 GitHub `Leonxlnx/earshot` 安装 `earshot[mcp,measure]`，不要执行 `pip install earshot`，PyPI 上的同名包是另一个无关项目。新检出或换工作树时只需重新创建 `.venv-audio/` 并重跑以上命令。如需接入 MCP 常驻进程，可在 `.mcp.json` 指向 `.venv-audio\Scripts\earshot.exe mcp` 并设置 `EARSHOT_THREADS=3`、`EARSHOT_OFFLINE=1`；`listen` 完整听觉档仅在复杂 `build` 调参时按需升级，升级前先按 `pip install torch --index-url https://download.pytorch.org/whl/cpu` 锁定 CPU 版 PyTorch。
+
 ## 分阶段启用
 
 - **阶段 6** 从科技树、选档和暂停界面入手，核对焦点路径、触屏操作与状态更新。

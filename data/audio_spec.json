@@ -1,0 +1,90 @@
+{
+  "schema_version": "1.0.0",
+  "spec_ref": "docs/audio_spec.md",
+  "adr_ref": "docs/ADRs/0009-game-content-budget.md",
+  "budgets": {
+    "total_audio_max_bytes": 10000000,
+    "bgm_max_bytes": 8000000,
+    "sfx_max_bytes": 2000000,
+    "unit_note": "1 MB = 1,000,000 bytes (aligned with ADR-0009)"
+  },
+  "format_rules": {
+    "sfx": {
+      "container": "wav",
+      "sample_rate_hz": 22050,
+      "bit_depth": 16,
+      "channels": 1,
+      "target_lufs_range": [
+        -13.0,
+        -10.0
+      ],
+      "max_true_peak_dbfs": -1.0,
+      "max_harsh_band_3k_6k_ratio": 0.22
+    },
+    "bgm": {
+      "container": "wav",
+      "allowed_sample_rates_hz": [
+        22050,
+        32000
+      ],
+      "channels": 1,
+      "godot_import_compress_mode": "ima_adpcm",
+      "target_lufs_range": [
+        -17.5,
+        -14.5
+      ],
+      "max_true_peak_dbfs": -1.0
+    }
+  },
+  "global_sfx_defaults": {
+    "post_lowpass_hz": 7500,
+    "axes_bias": {
+      "bright": -0.25,
+      "hard": -0.1
+    }
+  },
+  "sfx": [
+    {
+      "id": "ui_page_next",
+      "category": "ui",
+      "output": "assets/audio/sfx/ui/ui_page_next.wav",
+      "mode": "design",
+      "sound": "next/page",
+      "post_lowpass_hz": 3000,
+      "seed": 0,
+      "lufs": -12.0,
+      "axes": {
+        "bright": -0.3,
+        "energy": -0.2
+      },
+      "variations": 1
+    },
+    {
+      "id": "pickup_coin_scale",
+      "category": "pickup",
+      "output_pattern": "assets/audio/sfx/pickup/pickup_coin_{note}.wav",
+      "mode": "pitch_scale",
+      "sound": "note/marimba",
+      "notes": [
+        "C5"
+      ],
+      "seed": 0,
+      "lufs": -12.0,
+      "axes": {
+        "bright": -0.15,
+        "ring": 0.1
+      }
+    },
+    {
+      "id": "combat_last_stand_shatter",
+      "category": "combat",
+      "output": "assets/audio/sfx/combat/last_stand_shatter.wav",
+      "mode": "recipe",
+      "recipe": "data/audio_recipes/last_stand_shatter.json",
+      "seed": 2,
+      "lufs": -11.5,
+      "hit_align_role": "impact_trigger"
+    }
+  ],
+  "bgm_registry": []
+}

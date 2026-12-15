@@ -33,6 +33,10 @@ desktop.ini
 /.agents/skills/*
 !/.agents/skills/pixelgame-stage-start/
 !/.agents/skills/pixelgame-stage-closeout/
+!/.agents/skills/earshot/
+
+# 音频离线烘焙隔离环境（earshot 轻量档，见 docs/agents/external-skills.md）
+.venv-audio/
 
 # 临时文件
 *.tmp

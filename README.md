@@ -36,6 +36,7 @@
 
 ## 协作参考
 
+- 新工作树按[外部游戏开发技能指南](docs/agents/external-skills.md)恢复 19 个项目级技能，使用前核对 Godot 4.3 兼容性。
 - 处理 Issue 或发布工单时查 [Issue tracker](docs/agents/issue-tracker.md) 与 [triage 标签](docs/agents/triage-labels.md)。
 - 讨论术语或架构决策时查[领域文档约定](docs/agents/domain.md)。
 - 派发子代理时查[派发约定](docs/agents/subagent-dispatch.md)。涉及反复修复或多约束调参时，按[试错熔断与数值寻优契约](docs/agents/subagent-dispatch.md#试错熔断与数值寻优契约)执行。

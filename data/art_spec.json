@@ -110,10 +110,7 @@
     }
   },
   "apk_art_budget": {
-    "android_apk_hard_gate_bytes": 55000000,
-    "estimated_headroom_bytes": 576286,
     "total_art_budget_bytes": 358400,
-    "safety_reserve_bytes": 217886,
     "png_compression_policy": "indexed_palette_or_rgba_optimized"
   },
   "player_catgirl": {

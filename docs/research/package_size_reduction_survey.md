@@ -1,5 +1,7 @@
 # 包体减重调研：Windows 单 EXE 与 Android 双 ABI APK
 
+> 历史测量。本文讨论的整包限制与下载目标已废止，现行规则见 [ADR-0009](../ADRs/0009-game-content-budget.md)。
+
 **项目**：PixelGameDemo，2D 横版像素动作游戏，Godot 4.3.stable + GDScript + Compatibility 渲染器
 **基线**：`origin/main` 的 `607c4cc033d20e19bfa73c6fac3b7508545632e1`；工作树 `package-size-research`，分支 `Endercloud001/package-size-research`
 **用途**：启动垂直切片 2 之前，为已验收的 Windows 与 Android 包确定无功能回退的减重路径

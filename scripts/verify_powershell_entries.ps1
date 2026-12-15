@@ -29,7 +29,15 @@ if ($args -contains '--export-release') {
     if ($args[4] -ne 'Windows Desktop' -or $args[5] -ne 'build/windows/PixelGameDemo.exe' -or
         -not (Test-Path -LiteralPath 'build/windows' -PathType Container)) { exit 91 }
     if ($env:PIXEL_ENTRY_CASE -eq 'export-failure') { exit 43 }
-    Set-Content -LiteralPath $args[5] -Value 'fixture' -Encoding ASCII
+    $content = if ($env:PIXEL_ENTRY_CASE -eq 'over-content') { 90000001L } else { 90000000L }
+    $writer = [IO.BinaryWriter]::new([IO.File]::Create((Join-Path $PWD $args[5])))
+    try {
+        $writer.Write([int]0x5a4d)
+        $writer.Write([int]0x43504447)
+        $writer.BaseStream.Position = 4 + $content - 12
+        $writer.Write([long]($content - 12))
+        $writer.Write([int]0x43504447)
+    } finally { $writer.Dispose() }
     exit 0
 }
 if ($env:PIXEL_ENTRY_CASE -eq 'test-failure') { exit 100 }
@@ -65,6 +73,9 @@ function Check-Entry([string]$Entry, [string]$Case, [int]$ExpectedExit, [string[
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot "$Entry.ps1") -Destination $scriptDir
     $env:PIXEL_ENTRY_PROJECT = $project
     $env:PIXEL_ENTRY_CASE = $Case
+    if ($Entry -eq 'export_windows') {
+        Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'measure_windows_content.ps1') -Destination $scriptDir
+    }
     $godotPath = Join-Path $fixtureRoot 'godot.cmd'
     $entryArgs = @()
     if ($Case -eq 'missing-godot') {
@@ -158,7 +169,8 @@ try {
     foreach ($case in 'missing-report', 'invalid-xml', 'zero', 'wrong-root', 'wrong-count', 'no-testcase', 'history') {
         Check-Entry 'run_tests' $case 1 @('test native_exit=0', 'JUnit 校验失败')
     }
-    Check-Entry 'export_windows' 'valid' 0 @('export command=', 'export native_exit=0', 'artifact=', 'build_info=')
+    Check-Entry 'export_windows' 'valid' 0 @('export command=', 'export native_exit=0', 'artifact=', 'build_info=', 'content_bytes=90000000', 'headroom_bytes=0')
+    Check-Entry 'export_windows' 'over-content' 1 @('content_bytes=90000001')
     Check-Entry 'export_windows' 'export-failure' 43 @('export native_exit=43')
     Check-Entry 'export_windows' 'missing-godot' 127 @('godot_path=unavailable', 'godot_version=unavailable')
 } finally {

@@ -1,10 +1,10 @@
 # PixelGameDemo
 
-一个横版、2D、像素风的动作冒险 Roguelike 小游戏。
+《Qliphoth（克莱珀斯）》是一个横版、2D、像素风的动作冒险 Roguelike 小游戏。
 
 - 目标平台：Windows PC 与 Android 手机（iOS 暂不考虑，见[访谈 Q2](docs/grilling/2026-12-04-grilling-session.md)）
 - 画风：可爱、温馨的像素风
-- 流畅优先。增加特效、粒子或弹道前，按[切片规格](docs/archived/vs1-vs2/vertical-slice-1.spec.md)核对目标设备帧率和包体口径（见 [ADR-0002](docs/ADRs/0002-package-size-metrics.md)）。
+- 流畅优先。双端按[游戏内容体积门禁](docs/ADRs/0009-game-content-budget.md)验收，扣除引擎后 Windows ≤90 MB、Android ≤55 MB（1 MB = 10⁶ 字节）。
 - 技术栈：Godot 4.3 + GDScript，Compatibility 渲染器。选型和排除的技术见[引擎 ADR](docs/ADRs/0001-engine-choice.md)。
 
 ## 文档结构
@@ -23,8 +23,9 @@
 
 阶段 1–5 已合入并归档。主线支持三层 24 节点、四武器、存档续跑、分层敌人与 Boss，以及五款小游戏。阶段 5 扩充契约池并完成平衡复查，基础武器数值与换武器转换定价仍由 [#88](https://github.com/Endercloud001/PixelGameDemo/issues/88) 跟踪。 [阶段 5 归档](docs/archived/stage-5/) · [G8 复盘](docs/retro/retro_%2393-%23104_stage5_content_breadth.md)
 
-[PR #118](https://github.com/Endercloud001/PixelGameDemo/pull/118) 已把 96×96 猫娘、四武器叠层和 2× 战斗房接入主流程。奇美拉部件与三主题灰盒图集已具备工程接缝，正式美术待阶段 7 定案。下一阶段入口为阶段 6 科技树与局外解锁规格。 [路线图基线](docs/plans/game_development_roadmap.md#41-当前主线基线) · [科技树方案](docs/plans/tech_tree_v1.md)
+[PR #118](https://github.com/Endercloud001/PixelGameDemo/pull/118) 已把 96×96 猫娘、四武器叠层和 2× 战斗房接入主流程。奇美拉部件与三主题灰盒图集已具备工程接缝，正式美术与音频方向已定，资产待阶段 7 制作。**阶段 6 尚未启动**，下一步是科技树、选档、暂停、换武器、图鉴与结算的规格。 [路线图基线](docs/plans/game_development_roadmap.md#41-当前主线基线) · [科技树方案](docs/plans/tech_tree_v1.md)
 
+- [阶段 6、7 设计基准](docs/plans/game_development_roadmap.md#66-阶段-67-设计基准) · [术语表](GLOSSARY.md) · [世界观](docs/worldbuilding.md) · [角色与 NPC](docs/characters_and_npcs.md) · [体验与交互](docs/game_experience_and_ux.md) · [美术与敌群](docs/art_bible.md) · [音频](docs/audio_spec.md)
 - 构想：[`docs/plans/basic_idea.md`](docs/plans/basic_idea.md)
 - 完整开发路线图：[`docs/plans/game_development_roadmap.md`](docs/plans/game_development_roadmap.md)
 - 科技树与局外成长：[`docs/plans/tech_tree_v1.md`](docs/plans/tech_tree_v1.md)
@@ -91,7 +92,7 @@ Godot 不在 PATH 时用 `-Godot <Godot 可执行文件路径>` 指定。
 
 双击 `PixelGameDemo.exe` 进入当前主流程入口 `res://scenes/run/run.tscn`（主界面 → 栏位选种或续跑 → 三层 24 节点 → 终局入账与同种子重开）；2× 战斗房可用 `godot --path . res://scenes/rooms/room_01_scale2x.tscn` 单独启动。PCK 内嵌在 EXE 中，旁置 `BUILD_INFO.txt` 供试玩前核对完整 Git SHA、UTC 构建时间、Godot 版本和平台。按 F2 可查看包内记录与判定框。预设见 `export_presets.cfg`。`addons/`、`tests/`、`reports/`、`docs/` 不进入产物，运行时 GDScript 随包导出，`build/` 已被忽略。
 
-实测字节数不在本文写死：本地按 `scripts/export_windows.ps1` 的输出核对，CI 的 `scripts/smoke_windows_export.ps1` 按 [ADR-0002](docs/ADRs/0002-package-size-metrics.md) 断言 EXE 原始产物 `≤ 90 MB`（10⁶ 字节口径）。阶段 1 的基线字节、下载体积与门禁解释记录在 [`docs/archived/stage-1/`](docs/archived/stage-1/) 历史快照中；官方默认 export template 本身已占大部分体积，30 MB 级下载体积属模板裁剪后的 stretch，不是原始 EXE 的硬门禁。
+本地导出与 CI 烟测共用 [PCK 计量脚本](scripts/measure_windows_content.ps1)，内嵌 PCK 含尾部合计 ≤90,000,000 字节。EXE 总大小仅供记录。
 
 ### 操作设置
 
@@ -122,7 +123,7 @@ adb shell am start -n org.pixelgamedemo.vs1/com.godot.game.GodotApp
 
 游戏内部以 640×360 的逻辑视口渲染，再按能放进设备屏幕的最大整数倍放大，屏幕多出的部分留黑边；设备的物理分辨率因机型而异，不等于 640×360。用左侧摇杆移动，右侧两个按钮跳跃和挥砍。官方模板中的两套 ABI 均会进入 APK。生成的 `android/`、签名文件和 `build/` 保留在本地。
 
-实测字节数、SHA-256 与 ADR-0002 三口径（原始产物、下载压缩、未压缩条目总和）以 `scripts/export_android.ps1` 和 `scripts/verify_android_apk.ps1` 的门禁输出为准：debug APK 原始产物硬门禁为 `≤ 55 MB`，真机性能口径为最低完整秒 `≥ 45 FPS`、`TOTAL PSS ≤ 250 MB`。阶段 1 的基线采样（双 ABI APK、小米 `22041211AC` 24 节点通关与 12 场完整战斗）记录在 [`docs/archived/stage-1/`](docs/archived/stage-1/)；单次采样证据写入已被忽略的 `reports/`，不随仓库提交。
+双 ABI debug APK 扣除两套 Godot 与 C++ 运行库的包内压缩字节后，内容须 ≤55,000,000 字节。其他库、DEX 和封装开销计入。验包报告列出 SHA-256、整包、引擎、内容、限额和余量，另列压缩参考与未压缩条目总和。真机仍要求最低完整秒 ≥45 FPS、TOTAL PSS ≤250 MB，单次采样写入已忽略的 `reports/`。
 
 ### CI（GitHub Actions）
 

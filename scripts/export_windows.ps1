@@ -106,6 +106,11 @@ try {
         if (-not (Test-Path -LiteralPath $outputPath -PathType Leaf)) {
             throw "找不到导出产物 $outputPath。"
         }
+        . (Join-Path $PSScriptRoot 'measure_windows_content.ps1')
+        $sizeMetrics = Measure-WindowsGameContent $outputPath
+        foreach ($metric in $sizeMetrics.PSObject.Properties) {
+            Write-Diagnostic "$($metric.Name)=$($metric.Value)"
+        }
         $buildInfoPath = Join-Path $outputDirectory 'BUILD_INFO.txt'
         [IO.File]::WriteAllText($buildInfoPath, $buildInfo, [Text.UTF8Encoding]::new($false))
         Write-Diagnostic "build_info=$buildInfoPath"

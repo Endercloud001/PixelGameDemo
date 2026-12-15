@@ -1,6 +1,6 @@
 ﻿# Validate the packaged Android debug build with Android SDK Build-Tools 34.
-# Reports the ADR-0002 size metrics (raw bytes, in-memory deflate ZIP reference,
-# uncompressed entry total), the <= 55,000,000-byte hard gate and optional
+# Reports the ADR-0009 size metrics (raw bytes, in-memory deflate ZIP reference,
+# uncompressed entry total), the <= 55,000,000-byte content gate and optional
 # baseline deltas / largest-entry growth attribution.
 #
 # Runtime resources and JSON tables come from data/runtime_manifest.json, the
@@ -78,10 +78,15 @@ $apkFile = Get-Item -LiteralPath $Apk
 if ($apkFile.PSIsContainer -or $apkFile.Length -eq 0) {
     throw "Missing or empty APK: $Apk"
 }
-# ADR-0002 hard gate: the raw Android debug APK must stay <= 55,000,000 bytes.
-if ($apkFile.Length -gt $MaxBytes) {
-    throw "APK exceeds the ADR-0002 hard limit: actual=$($apkFile.Length) bytes, max_bytes=$MaxBytes bytes."
-}
+# Only the two shipped engine libraries per ABI are exempt.
+$enginePaths = @(
+    foreach ($abi in @('arm64-v8a', 'x86_64')) {
+        "lib/$abi/libgodot_android.so"
+        "lib/$abi/libc++_shared.so"
+    }
+)
+$engineBytes = 0L
+$seenEnginePaths = @{}
 
 function ConvertTo-ApkAssetPath([string]$ResourcePath) {
     if ($ResourcePath -notmatch '^res://') {
@@ -260,16 +265,30 @@ try {
     if ($BuildSha -and $resolvedBuildSha -cne $BuildSha) {
         throw "APK build SHA mismatch: expected=$BuildSha embedded=$resolvedBuildSha"
     }
-    # ADR-0002 install-size reference: the total uncompressed size of every APK
+    # ADR-0009 install-size reference: the total uncompressed size of every APK
     # entry. The package uses extractNativeLibs=true, so this is much larger
     # than the raw artifact and is reported, not gated.
     foreach ($entry in $archive.Entries) {
+        if ($enginePaths -ccontains $entry.FullName) {
+            if ($seenEnginePaths.ContainsKey($entry.FullName) -or $entry.Length -eq 0) {
+                throw "Duplicate or empty engine library: $($entry.FullName)"
+            }
+            $seenEnginePaths[$entry.FullName] = $true
+            $engineBytes += [long]$entry.CompressedLength
+        }
         $uncompressedEntriesBytes += [long]$entry.Length
         $entries.Add([pscustomobject]@{
             path = [string]$entry.FullName
             compressed_bytes = [long]$entry.CompressedLength
             uncompressed_bytes = [long]$entry.Length
         })
+    }
+    if ($seenEnginePaths.Count -ne $enginePaths.Count) {
+        throw "Missing engine libraries: $($enginePaths.Where({ -not $seenEnginePaths.ContainsKey($_) }) -join ', ')"
+    }
+    $contentBytes = [long]$apkFile.Length - $engineBytes
+    if ($contentBytes -le 0 -or $contentBytes -gt $MaxBytes) {
+        throw "APK content exceeds ADR-0009 hard limit: content_bytes=$contentBytes max_content_bytes=$MaxBytes"
     }
     $mainScene = Read-MainScene (Get-ApkEntry $archive 'assets/project.binary')
     if ($mainScene -cnotmatch '^res://[^\r\n]+\.tscn$') {
@@ -300,11 +319,10 @@ try {
     $archive.Dispose()
 }
 
-# ADR-0002 download reference: deflate the finished APK as one ZIP entry inside
+# ADR-0009 download reference: deflate the finished APK as one ZIP entry inside
 # a MemoryStream with CompressionLevel.Optimal (no temporary file is written).
-# This is a size reference only, not a gate: the <= 25 MB Android download
-# target is defined on an AAB arm64 release build, which this script does not
-# produce or measure.
+# This diagnostic does not measure store download size.
+
 $deflateZipBytes = [long]0
 $zipStream = [IO.MemoryStream]::new()
 try {
@@ -414,7 +432,10 @@ if (-not [string]::IsNullOrWhiteSpace($WriteBaselinePath)) {
         raw_bytes = [long]$apkFile.Length
         deflate_zip_bytes = $deflateZipBytes
         uncompressed_entries_bytes = $uncompressedEntriesBytes
-        max_bytes = $MaxBytes
+        engine_bytes = $engineBytes
+        content_bytes = $contentBytes
+        max_content_bytes = $MaxBytes
+        headroom_bytes = $MaxBytes - $contentBytes
         entries = @($entries)
     } | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $WriteBaselinePath -Encoding UTF8
 }
@@ -433,8 +454,11 @@ Write-Output "android_sdk=$(if ($SkipToolChecks) { 'skipped' } else { $androidSd
 Write-Output "android_tool_checks=$(if ($SkipToolChecks) { 'skipped' } else { 'pass' })"
 Write-Output "bytes=$($apkFile.Length)"
 Write-Output "raw_bytes=$($apkFile.Length)"
-Write-Output "max_bytes=$MaxBytes"
-Write-Output "headroom_bytes=$([long]$MaxBytes - [long]$apkFile.Length)"
+Write-Output "engine_bytes=$engineBytes"
+Write-Output "content_bytes=$contentBytes"
+Write-Output "max_content_bytes=$MaxBytes"
+Write-Output "headroom_bytes=$($MaxBytes - $contentBytes)"
+
 Write-Output "deflate_zip_bytes=$deflateZipBytes"
 Write-Output "deflate_zip_note=AAB arm64 release download size is not measured by this script"
 Write-Output "uncompressed_entries_bytes=$uncompressedEntriesBytes"

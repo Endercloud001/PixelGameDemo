@@ -1,6 +1,6 @@
 # ADR-0002：包体大小的分口径目标
 
-- 状态：已采纳
+- 状态：已废止，2026-12-15 由 [ADR-0009 游戏内容体积门禁](0009-game-content-budget.md) 整体取代。下文所有目标、限制与验收规则只作历史记录。
 - 影响范围：产品目标、验收口径、README、切片规格、交接文档
 - 关联：[ADR-0001 引擎选型](0001-engine-choice.md)、[包体减重调研](../research/package_size_reduction_survey.md)
 

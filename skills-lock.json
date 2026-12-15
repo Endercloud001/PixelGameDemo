@@ -1,0 +1,138 @@
+{
+  "skills": {
+    "audio-design": {
+      "commit": "5e8c07b9b0298fc565b7336cc5f6e4f2fe655509",
+      "computedHash": "25322f6d81b0eb243bcfe2c890252cb6fc986481ed1ff6995dfb9c0dc31ea2d6",
+      "skillPath": "skills/disciplines/audio-design/SKILL.md",
+      "source": "gamedev-skills/awesome-gamedev-agent-skills",
+      "sourceType": "github"
+    },
+    "create-game-assets": {
+      "commit": "5e8c07b9b0298fc565b7336cc5f6e4f2fe655509",
+      "computedHash": "5cd1533c1c73bc90f133de95316046542e20ff29291cacb6e6641d00ad9cd933",
+      "skillPath": "skills/disciplines/create-game-assets/SKILL.md",
+      "source": "gamedev-skills/awesome-gamedev-agent-skills",
+      "sourceType": "github"
+    },
+    "game-feel": {
+      "commit": "5e8c07b9b0298fc565b7336cc5f6e4f2fe655509",
+      "computedHash": "313577a7f9c68e466a0156f3c553d246625d0e031a6af8fc4e4be0312c8f639a",
+      "skillPath": "skills/disciplines/game-feel/SKILL.md",
+      "source": "gamedev-skills/awesome-gamedev-agent-skills",
+      "sourceType": "github"
+    },
+    "game-ui-ux": {
+      "commit": "5e8c07b9b0298fc565b7336cc5f6e4f2fe655509",
+      "computedHash": "f28b9259f5970cc366da9af0ec321a4eb050debc4105d2968939b43333dcd227",
+      "skillPath": "skills/disciplines/game-ui-ux/SKILL.md",
+      "source": "gamedev-skills/awesome-gamedev-agent-skills",
+      "sourceType": "github"
+    },
+    "godot-2d-movement": {
+      "commit": "5e8c07b9b0298fc565b7336cc5f6e4f2fe655509",
+      "computedHash": "f4b977fe47aa839a472a41009fdeac71c19d4fb4442356ec076e28bb911498d6",
+      "skillPath": "skills/godot/godot-2d-movement/SKILL.md",
+      "source": "gamedev-skills/awesome-gamedev-agent-skills",
+      "sourceType": "github"
+    },
+    "godot-animation": {
+      "commit": "5e8c07b9b0298fc565b7336cc5f6e4f2fe655509",
+      "computedHash": "cf23a75abc01f97089faf93c63f3845831293e3f7afbccfcffb64afb5bbddb53",
+      "skillPath": "skills/godot/godot-animation/SKILL.md",
+      "source": "gamedev-skills/awesome-gamedev-agent-skills",
+      "sourceType": "github"
+    },
+    "godot-audio": {
+      "commit": "5e8c07b9b0298fc565b7336cc5f6e4f2fe655509",
+      "computedHash": "1c16da6ab1bb155d9246c6cd87fb24ffa9290bde010409ad0e7195075f30e27b",
+      "skillPath": "skills/godot/godot-audio/SKILL.md",
+      "source": "gamedev-skills/awesome-gamedev-agent-skills",
+      "sourceType": "github"
+    },
+    "godot-export": {
+      "commit": "5e8c07b9b0298fc565b7336cc5f6e4f2fe655509",
+      "computedHash": "af55d74fec09bc9c34924c5d967f12f1e1cb4c900ac6ffa7d723581cbb5d4220",
+      "skillPath": "skills/godot/godot-export/SKILL.md",
+      "source": "gamedev-skills/awesome-gamedev-agent-skills",
+      "sourceType": "github"
+    },
+    "godot-nodes-scenes": {
+      "commit": "5e8c07b9b0298fc565b7336cc5f6e4f2fe655509",
+      "computedHash": "b667f9743d914c0a2e99905ad54060810095e237d37809bf619889dc349627fe",
+      "skillPath": "skills/godot/godot-nodes-scenes/SKILL.md",
+      "source": "gamedev-skills/awesome-gamedev-agent-skills",
+      "sourceType": "github"
+    },
+    "godot-physics": {
+      "commit": "5e8c07b9b0298fc565b7336cc5f6e4f2fe655509",
+      "computedHash": "39a48785cd2ae808f2bce8367c0c12eb18b8bfe4f4b11bdffbdf9a4f95013add",
+      "skillPath": "skills/godot/godot-physics/SKILL.md",
+      "source": "gamedev-skills/awesome-gamedev-agent-skills",
+      "sourceType": "github"
+    },
+    "godot-resources": {
+      "commit": "5e8c07b9b0298fc565b7336cc5f6e4f2fe655509",
+      "computedHash": "e713a6c179c71d8553a7e21690cce9ac76b8301fe3de8e95f5bcc31cfa7ed336",
+      "skillPath": "skills/godot/godot-resources/SKILL.md",
+      "source": "gamedev-skills/awesome-gamedev-agent-skills",
+      "sourceType": "github"
+    },
+    "godot-shaders": {
+      "commit": "5e8c07b9b0298fc565b7336cc5f6e4f2fe655509",
+      "computedHash": "0c30cc67509b47d5d04f7964f10ba924a81717bbf3dc84af993920f5b22887f9",
+      "skillPath": "skills/godot/godot-shaders/SKILL.md",
+      "source": "gamedev-skills/awesome-gamedev-agent-skills",
+      "sourceType": "github"
+    },
+    "godot-signals-groups": {
+      "commit": "5e8c07b9b0298fc565b7336cc5f6e4f2fe655509",
+      "computedHash": "8410b67e338a61368e04a1a5e724af690a943b454723304392b86392d538919a",
+      "skillPath": "skills/godot/godot-signals-groups/SKILL.md",
+      "source": "gamedev-skills/awesome-gamedev-agent-skills",
+      "sourceType": "github"
+    },
+    "godot-tilemap": {
+      "commit": "5e8c07b9b0298fc565b7336cc5f6e4f2fe655509",
+      "computedHash": "b7b7f3341aeea8612f28fa45888a7dba851887f036e817e7c47ad1bcf6435940",
+      "skillPath": "skills/godot/godot-tilemap/SKILL.md",
+      "source": "gamedev-skills/awesome-gamedev-agent-skills",
+      "sourceType": "github"
+    },
+    "godot-ui-control": {
+      "commit": "5e8c07b9b0298fc565b7336cc5f6e4f2fe655509",
+      "computedHash": "6ac06999e1db7884597fb9cbcf1cf8409aeffe07d8cbba732dd6e22e4095310d",
+      "skillPath": "skills/godot/godot-ui-control/SKILL.md",
+      "source": "gamedev-skills/awesome-gamedev-agent-skills",
+      "sourceType": "github"
+    },
+    "performance-optimization": {
+      "commit": "5e8c07b9b0298fc565b7336cc5f6e4f2fe655509",
+      "computedHash": "7aaf85b65b68260b20be3b740aacddb15b610f9409387c5444d68bcbf54185e2",
+      "skillPath": "skills/disciplines/performance-optimization/SKILL.md",
+      "source": "gamedev-skills/awesome-gamedev-agent-skills",
+      "sourceType": "github"
+    },
+    "roguelike": {
+      "commit": "5e8c07b9b0298fc565b7336cc5f6e4f2fe655509",
+      "computedHash": "3499ea41d885ca8d526095fda4777f5b110276a9c55ecb752f9db1867df1b2af",
+      "skillPath": "skills/genres/roguelike/SKILL.md",
+      "source": "gamedev-skills/awesome-gamedev-agent-skills",
+      "sourceType": "github"
+    },
+    "router": {
+      "commit": "5e8c07b9b0298fc565b7336cc5f6e4f2fe655509",
+      "computedHash": "b97e3de42e6b534be257c5d824508c1f5b2902a3d16dfc0f0e984b3d44b4c33e",
+      "skillPath": "router/SKILL.md",
+      "source": "gamedev-skills/awesome-gamedev-agent-skills",
+      "sourceType": "github"
+    },
+    "shader-programming": {
+      "commit": "5e8c07b9b0298fc565b7336cc5f6e4f2fe655509",
+      "computedHash": "dc7f24232d932a3abf1505617fda1bd433574932a786a9dff5802216218b4b12",
+      "skillPath": "skills/disciplines/shader-programming/SKILL.md",
+      "source": "gamedev-skills/awesome-gamedev-agent-skills",
+      "sourceType": "github"
+    }
+  },
+  "version": 2
+}

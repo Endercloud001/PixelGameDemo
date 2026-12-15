@@ -29,6 +29,11 @@ desktop.ini
 .idea/
 /.orca/
 
+# 外部技能由 skills-lock.json 恢复，项目自有技能随仓库跟踪
+/.agents/skills/*
+!/.agents/skills/pixelgame-stage-start/
+!/.agents/skills/pixelgame-stage-closeout/
+
 # 临时文件
 *.tmp
 *.log

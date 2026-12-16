@@ -1,0 +1,165 @@
+# Agent Sprite Forge
+
+言語：[English](./README.md) | [繁體中文](./README.zh-TW.md) | [简体中文](./README.zh-CN.md) | [日本語](./README.ja.md) | [한국어](./README.ko.md)
+
+<p align="center">
+  <img src="./src/banner.png" alt="Agent Sprite Forge banner" width="900" />
+</p>
+
+<p align="center">
+  <a href="https://trendshift.io/repositories/42911?utm_source=repository-badge&amp;utm_medium=badge&amp;utm_campaign=badge-repository-42911" target="_blank" rel="noopener noreferrer"><img src="https://trendshift.io/api/badge/repositories/42911" alt="0x0funky%2Fagent-sprite-forge | Trendshift" width="250" height="55"/></a>
+</p>
+
+<p align="center">
+  <img src="./src/v040/asf-v040-teaser.gif" alt="Agent Sprite Forge 0.4 teaser" width="720" />
+  <br />
+  <em>0.4 ティザー：すべてのフレームが ASF の実際の出力です。</em>
+</p>
+
+> このページは英語版と同期した要約です。詳しい説明は [English README](./README.md) が正です（繁體中文は全訳）。
+
+## 一枚の原画 → ゲームで使えるスプライト一式
+
+**Claude Code**（プラグイン）、**Codex**、**Grok** 向けのエージェント skills です。エージェントが手元で最良の画像生成経路で原画（master still）を一枚作り、その原画からアクションごとに一本の image-to-video 動画を生成します。決定的な Python ツールが各アクションを検査、キー抜き、位置合わせ、ループ選択、リタイム、仕上げ（finish）、パッケージ化し、Godot、Aseprite、Web ゲームに渡します。
+
+<p align="center">
+  <img src="./src/v040/aria-set.gif" alt="Aria の 6 アクションを実時間で再生：idle、歩き、走りのループと、攻撃、ジャンプ、被ダメージのワンショット" width="600" />
+  <br />
+  <img src="./src/v040/aria-in-scene.gif" alt="生成した草原の背景を Aria が走り、剣を突き出してまた走り出す" width="760" />
+  <br />
+  <em>原画一枚（ローカル Codex CLI で生成）→ アクションごとに Grok の image-to-video → 6 アクション。すべてのフレームは 2026-10-06 の実機実行の出力です。</em>
+</p>
+
+## v0.7 の新機能：AI の絵を本物のピクセルに、v0.6 より良く
+
+<p align="center">
+  <img src="./src/pixel-v07/cast.gif" alt="神社の護衛剣士、旅の女剣士、ハンマーを持つ Forge Bot、笠をかぶった狸の妖怪が夕暮れの戦場で待機している" width="800" />
+  <br />
+  <em>v0.7 で作った 4 体を 1x で描画し 2 倍で表示：それぞれ約 80 px、48 色。待機では体はスプライト自身のピクセルで呼吸し、髪・リボン・アンテナ・しっぽの揺れは画像から動画への生成クリップから。背景は生成画像を 480x270・64 色に落としたもの。</em>
+</p>
+
+v0.7 は v0.6 の pixel looks のアップグレードです。同じデザイン・同じ画像モデルを v0.6.0 と v0.7.0 で 1 回ずつ：80 px の弓使いの目は v0.6.0 ではなく、v0.7.0 は整数ピクセルの目。AI のピクセル画像の読み取りは v0.6.0 が 4 枚中 2 枚正解（誤読の 1 枚は半分のサイズで顔が崩れる）、v0.7.0 は 4 枚すべて正解。護衛剣士の待機で元画像と違うマスは v0.6.0 で 44%、v0.7.0 で 10%。サイズは v0.6.0 では画像任せ（今回 100 px）、v0.7.0 は計画どおり 80 px。
+
+**良くなった理由：** 画像モデルは本物のピクセルを置けません。絵をそのまま縮小すると輪郭がぼやけ、色は千を超え、小さな目は消えます。「ピクセルアート」を頼むと、ブロックの大きさがばらばらで、1 マスに何色も混ざります。v0.7 は承認済みのキャラクターを、デザインから作った定規の隣で、**キャラクター自身のピクセルグリッドの上に**もう一度描かせ、1 マスずつ読み戻します。1 マス 1 色、顔と細部はデザインのまま、高さは計画どおりです。同じ弓使いで比べると、縮小は 1,419 色で目が消え、AI に直接描かせると 75,873 色で 38% のマスに複数の色、ASF v0.7 は 48 色・1 マス 1 色・整数ピクセルの目。
+
+<p align="center">
+  <img src="./src/pixel-v07/steps-design.png" alt="デザイン" width="200" />
+  <img src="./src/pixel-v07/steps-ruler.png" alt="80 px の定規（3 倍表示）" width="198" />
+  <img src="./src/pixel-v07/steps-redraw.png" alt="定規の隣で描き直した画像（3/8 に縮小）" width="196" />
+  <img src="./src/pixel-v07/steps-master.png" alt="読み戻した 1x マスター（3 倍表示）" width="198" />
+  <br />
+  <em>左から：承認したデザイン → 定規（hibit で 80 px、生成なし）→ グリッドに沿った描き直し → 読み戻したマスター（66x81、48 色）。</em>
+</p>
+
+- **`pixel_look.py ask-redraw` / `redraw`**（generate2dsprite）：デザインを計画した高さの定規にし、その隣で描き直します。7 px のセルにも収まらない横長のキャラクターは高さを自動で下げます。目は整数ピクセルで描くよう求めます（同じ定規と同じ説明で、80 px の弓使いの目：v0.6.0 はなし、v0.7.0 は白 1・緑 2）。最小のセルでは顔全体も同様です。
+- **まずサイズ**：生成前に `lineup` で定規を並べて確認できます。サイズから作るキャラクター 1 体に画像は 2 枚（デザインと描き直し）。自由に描かれた画像のグリッドは FFT とコームで探します（テスト画像で正解：v0.6.0 は 4 枚中 2 枚、誤読の 1 枚は半分のサイズに。v0.7.0 は 4 枚）。
+- **`pixel_motion.py`**（video2dsprite）：アクションに必要な余白を自動で確保（60x57 の攻撃：頭上 11 セル → 37 セル）、切れたりぼやけたフレームを避けて選びます（刀が切れたフレーム：6 枚中 3 枚 → 0 枚）。待機は 1 秒以上、体をスプライトに固定して自分のピクセルで呼吸します（同じキャラクターの待機で元画像と違うマス：v0.6.0 44% → v0.7.0 10%）。Forge Bot も新しい方法で作り直しました。
+- 詳しくは [English README](./README.md#new-in-v07-real-pixels-from-ai-pictures-better-than-v06) と [references/pixel-looks.md](./skills/generate2dsprite/references/pixel-looks.md)。
+
+## 新機能：Antigravity CLI を画像生成の経路に
+
+Google の Antigravity CLI（`agy`）は Codex CLI と同じく画像生成モデルを内蔵しています。これがローカルの画像生成経路 `antigravity-cli` になりました。ご自身のサインインとサブスクリプションの枠で動き、API キーは使いません。画像の生成と参考画像による編集ができ、動画は作りません。API キーがない場合、画像は Codex、Antigravity、Grok の順に試します。`--route antigravity-cli` で直接指定することもできます。`agy` をインストールし、ご自身のターミナルで一度 `agy` を開いてサインインすると、`forge_doctor.py` にこの経路が表示されます。詳細は [cli-routes.md](./skills/generate2dmedia/references/cli-routes.md#antigravity-local-cli)。
+
+## 新機能：pixel looks、参考画像に沿った 1x ピクセルスプライト
+
+<p align="center">
+  <img src="./src/pixel-looks/battle.gif" alt="384x216 の背景での戦闘：剣士が登場してスケルトンナイトに斬られ、反撃し、魔法使いの魔法でナイトが倒れ、フロストドラゴンが吠えて飛びかかり、最後の一撃で倒れ、剣士が剣を掲げる" width="768" />
+  <br />
+  <em>この戦闘のキャラクターと動作は pixel looks の出力です（1x でレンダリング、2 倍表示）：1x キャラクター 4 体（マスターは 33x55〜87x86）、image-to-video から読み戻した 14 セット・168 枚の動作。背後の背景は、生成した絵を 384x216・40 色に落としたものです。白いヒットフラッシュとスケルトンナイトのフェードはデモ側の演出です。</em>
+</p>
+
+画像モデルに「ピクセルアート」を頼むと、描かれるのは「ピクセルのように見える絵」です。ブロックの大きさは不揃い（この絵では 15〜30 px）、小さなキャラクター 1 体に 88,410 色、輪郭はぼやけています。スプライトのサイズにそのまま縮小しても 1,033 色が残ります。hibit はそもそもピクセルアートを頼みません。**pixel looks** はその逆で、「好きなルックに沿った」クラシックな小さなスプライトのための経路です。ルックは言葉で説明せず、気に入ったスプライト 1 枚をキャスト全体の参考にして、モデルが描いた絵を本物のグリッドに読み戻します：絵自身のグリッドを見つけ、ブロックごとにフラットな 1 色を取り、キャラクターの比率を保ち、色数をパレットにまとめ、輪郭線をルールで閉じます。結果は数えられます：33x55 ピクセル、48 色、アルファは 0 か 255 のみ。
+
+<p align="center">
+  <img src="./src/pixel-looks/kael-picture.png" alt="画像モデルが描いた銀髪の剣士" width="340" />
+  <img src="./src/pixel-looks/kael-plain-resize.png" alt="同じ絵をそのまま 33x55 に縮小、7 倍表示" width="259" />
+  <img src="./src/pixel-looks/kael-master.png" alt="同じ絵から作った 1x スプライト、7 倍表示" width="259" />
+  <br />
+  <em>左：モデルが描いた絵（1254x1254、キャラクターだけで 88,410 色）。中：そのまま 33x55 に縮小（1,033 色）。右：<code>pixel_look.py master</code>（33x55、48 色、半透明ピクセルなし）。</em>
+</p>
+
+- **`pixel_look.py`**（generate2dsprite）：`ask-master` / `master` で 1x のマスタースプライトを作り、`ask-cast` / `cast` で他のキャラクターをマスターの隣に描かせてピクセルサイズと身長を揃え、`ask-pose` / `pose` と `ask-view` / `view` でマスターからポーズと横・後ろ向きを作り、`lineup` で高さを確認します。
+- **`pixel_motion.py`**（video2dsprite）：`prepare`、`frames`、`finish`、`measure`、`breath`。image-to-video の各フレームをスプライトのグリッドとパレットに読み戻し（攻撃：145 フレームから 21 枚）、nearest サンプリングの `animation.json` 3.0 を出力します。
+- **指定したときだけ動きます。**他は何も変わりません：HD・ピクセル・hibit の各 finish と既定値はそのままです。参考画像が決めるのはルックだけで、キャラクターは自分のものを使ってください。詳細は [English README](./README.md#new-pixel-looks-1x-sprites-that-follow-a-reference) と [references/pixel-looks.md](./skills/generate2dsprite/references/pixel-looks.md)。
+
+## 新機能：hibit、フラットな AI 画を本物のピクセルアートに
+
+<p align="center">
+  <img src="./src/hibit/hibit-gameplay.gif" alt="Pip's Star Grove：キツネの魔法使い Pip が両側から這い寄る溶岩スライムに流れ星を落とし、コインが落ちる" width="960" />
+  <br />
+  <em>Pip's Star Grove：hibit の出力だけで作った 1 画面のデモ。オートパイロットの実機プレイ（ネイティブ 480x270、2 倍表示）。エフェクト：Patch による <a href="https://github.com/patch-gg/pixelfx">pixelfx</a>（MIT）。</em>
+</p>
+
+画像モデルに「ピクセルアート」を描かせないでください。**hibit** スタイルはモデルにフラットな線なしの絵を描かせ、ピクセルは後処理で作ります。キャラクターごとに元画素から学習した 1 つのパレット、8x8 の多数決縮小（混色しない）、ちらつきを抑えるヒステリシス、目のハイライトを残す掃除、二値アルファ、そしてキャラクター自身の色から取る 1 px のアウトライン（`--outline auto`、固定のオレンジは使いません）。
+
+<p align="center">
+  <img src="./src/hibit/hibit-master-to-pixels.png" alt="Pip のフラットな原画、80 px の hibit 仕上げ（4 倍表示）と 17 色パレット" width="520" />
+  <img src="./src/hibit/hibit-cast.gif" alt="Pip と溶岩スライムの各アクション、2 倍・実時間" width="360" />
+</p>
+
+- **`master_still.py --finish hibit`**：フラットな線なしの原画。**`finish_frames.py hibit`** / **`sprite_set.py plan --finish hibit`**：パレット、多数決縮小、ヒステリシス、アウトライン（80 px、12 fps）。**`hibit_plate.py`**：480x270 の背景、14 色、シェードマップ付き。
+- **エフェクトは 2 ルート**（`fx_pixelfx.py check` が選択、指定があればそれが優先）：**A：Patch による [pixelfx](https://github.com/patch-gg/pixelfx) を推奨**（独立した MIT プロジェクト。各自 `git clone`、Node 18+ が必要。エフェクトごとに 16-91 フレーム、無料、`render` は `CREDITS.txt` を同梱）。**B：画像生成ルート**（2x2 のエフェクトシート → `process --scale-strategy registered` → `hibit_fx.py pixelize`、エフェクトごとに 4 フレーム、ゲームと同じ画風と配色）。
+
+<p align="center">
+  <img src="./src/hibit/hibit-fx-pixelfx.gif" alt="ルート A：pixelfx のエフェクト" width="420" />
+  <img src="./src/hibit/hibit-fx-imagegen.gif" alt="ルート B：画像生成のエフェクト" width="420" />
+  <br />
+  <em>左：A（pixelfx）、右：B（画像生成）。50 秒のフルプレイ：<a href="./src/hibit/pip-star-grove-pixelfx.mp4">pixelfx 版 MP4</a> · <a href="./src/hibit/pip-star-grove-imagegen.mp4">画像生成版 MP4</a>。詳細は <a href="./README.md#new-hibit-real-pixel-art-from-flat-ai-art">English README</a>。</em>
+</p>
+
+## 0.4 の新機能：大型アップグレード
+
+| 実機での計測 | 以前 | 0.4 |
+|---|---:|---:|
+| ピクセルの狐（48x64、8 フレーム）：フレームあたりの色数 | 594–709 | **16–19** |
+| ピクセルの狐：アルファ段階 / フレームあたりの孤立ピクセル（平均） | 199 / 732 | **2 / 75** |
+| キー抜き：紫フリンジ（外周の色漏れ、平均） | 0.704 | **0** |
+| キー抜き：145 フレームで漏れたキー画素 / 処理時間 | 7,780 / 271 秒 | **0 / 44 秒** |
+| 攻撃：ワンショットの長さ | 4.1 秒 | **0.7 秒** |
+| カラーロック：隣接フレーム間の色相反転（走りループ） | 352 | **170** |
+| QC：誤って却下された良いテイク | 24 本中 18 本 | **24 本中 0 本** |
+
+- **画像生成が最優先：** すべての画像と動画は `route_media.py` を通ります。設定済みの API キー（OpenAI、Google Gemini、xAI、BytePlus、fal.ai）→ サインイン済みのローカル Codex / Antigravity / Grok CLI → 最後の手段としてコードアート（codeart2d）。
+- **原画一枚：** `master_still.py` が候補を生成し、編集で直し、`master.json` として承認します。
+- **アクション一式：** `sprite_set.py` がアクションごとに動画を生成し、自動 QC とリテイク、ソフトマット（紫フリンジなし）、位置合わせ、ループの自動選択、ワンショットの自動リタイム、HD カラーロック、既定の HD 仕上げ（依頼があればくっきりしたピクセル仕上げ）、エンジン書き出しまで行います。
+- **エンジン書き出し：** animation.json 3.0、PNG アトラス、WebM alpha、packed MP4、Godot SpriteFrames / Sprite3D、Aseprite JSON。マップは Tiled、Godot、LDtk。
+
+ビフォー・アフターの画像と詳細：[What's new](./README.md#whats-new-in-04--the-big-upgrade)、[CHANGELOG](./CHANGELOG.md)、[実機記録](./docs/validation-2026-10-06.md)。
+
+## クイックスタート
+
+1. **インストール。** Claude Code：
+
+   ```bash
+   claude plugin marketplace add 0x0funky/agent-sprite-forge --sparse .claude-plugin skills
+   claude plugin install agent-sprite-forge@agent-sprite-forge
+   python -m pip install "numpy>=1.26" "Pillow>=10.1" "scipy>=1.11"
+   ```
+
+   Codex / Grok：`git clone https://github.com/0x0funky/agent-sprite-forge.git`、`python -m pip install -r requirements.txt`、続けて `python tools/install_skills.py --apply --host codex`（Grok は `--host grok`）。動画には ffmpeg 5.1+ が必要です。
+2. **原画：** `Use $generate2dsprite to make a master still of <あなたのキャラクター>, side view, facing right, HD.`
+3. **アクション一式：** `Use $video2dsprite to animate the approved master: idle, walk, run, attack, jump and hurt.`
+
+## 生成経路と API キー
+
+| 順序 | 経路 | 使う場面 |
+|---|---|---|
+| 1 | API：設定済みのキー（OpenAI、Gemini、xAI、BytePlus、fal.ai：Kling v3、Veo 3.1、Luma、MiniMax、Wan、Vidu、LTX） | キーの設定が同意とみなされ、毎回の確認はありません |
+| 2 | ローカル CLI：サインイン済みの Codex（`image_gen`）、Antigravity（画像、参考画像による編集）または Grok（画像、ACP モードの動画） | キーがない、またはアカウント理由で API が拒否したとき。サブスクリプションの枠を使用 |
+| 3 | コードアート（codeart2d） | 最後の手段：経路がまったくないとき、または明示的に依頼されたとき |
+
+キーは環境変数（`OPENAI_API_KEY`、`GEMINI_API_KEY`、`XAI_API_KEY`、`ARK_API_KEY`、`FAL_KEY`）またはユーザー設定ファイル（Windows：`%APPDATA%\agent-sprite-forge\config.json`、macOS／Linux：`~/.config/agent-sprite-forge/config.json`）に置きます。詳細は [Routes and providers](./README.md#routes-and-providers)。
+
+## リンク
+
+- [パイプラインとエンジン書き出し](./README.md#pipeline-master--set--finish--export)、[マップ](./README.md#maps)、[Showcase](./README.md#showcase-games-made-with-agent-sprite-forge)、[ツール](./README.md#tools)、[必要環境](./README.md#requirements)
+- エンジン／エディタへのインポートは未検証：[Engine exports](./README.md#engine-exports) を参照
+- [既知の制限](./docs/known-limitations.md)、[生成アセットのライセンス](./README.md#generated-assets-and-licensing)
+
+## サードパーティのクレジット
+
+オプションのピクセルエフェクト経路（`fx_pixelfx.py`、hibit スタイル向け）は、Patch による [pixelfx](https://github.com/patch-gg/pixelfx) を実行します。pixelfx は MIT ライセンスの独立したプロジェクトで、各自で clone して使います（このリポジトリには同梱していません）。pixelfx 自身も Hugo Duprez の Sprite Fusion ピクセルアート VFX（MIT）と rehan-remade の Hollow Crown（MIT）をクレジットしています。render のたびに pixelfx のライセンスと告知を収めた `CREDITS.txt` を書き出すので、フレームと一緒に保持し、ゲーム内で pixelfx をクレジットしてください。詳細は [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md)。
+
+## ライセンス
+
+MIT。[LICENSE](./LICENSE) を参照。

@@ -42,3 +42,6 @@ desktop.ini
 *.tmp
 *.log
 .scratch/
+
+# 美术管线中间产物
+/art_work/

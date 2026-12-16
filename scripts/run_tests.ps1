@@ -25,6 +25,13 @@ $gdignore = Join-Path $projectRoot "reports/.gdignore"
 if (-not (Test-Path -LiteralPath $gdignore -PathType Leaf)) {
     New-Item -ItemType File -Path $gdignore -Force | Out-Null
 }
+$artWorkDir = Join-Path $projectRoot "art_work"
+if (Test-Path -LiteralPath $artWorkDir -PathType Container) {
+    $artWorkGdignore = Join-Path $artWorkDir ".gdignore"
+    if (-not (Test-Path -LiteralPath $artWorkGdignore -PathType Leaf)) {
+        New-Item -ItemType File -Path $artWorkGdignore -Force | Out-Null
+    }
+}
 
 # R2：机器可读清单。导入或测试失败时也尽量保留已有字段，便于诊断。
 $manifest = [ordered]@{
@@ -224,6 +231,24 @@ Push-Location -LiteralPath $projectRoot
 $godotExit = 0
 $importFailed = $false
 try {
+    # 全量运行先验证门禁自身，再扫描登记资产。点跑 Godot 套件保持原有行为。
+    if ($suitePath -eq 'res://tests') {
+        foreach ($pythonArgs in @(
+            @('-B', '-m', 'unittest', 'scripts/tools/test_check_art_quality.py'),
+            @('-B', '-m', 'unittest', 'scripts/tools/test_import_asf_clip.py'),
+            @('-B', 'scripts/tools/check_art_quality.py')
+        )) {
+            Write-Diagnostic "python $($pythonArgs -join ' ')"
+            $global:LASTEXITCODE = $null
+            & python @pythonArgs | ForEach-Object { Write-Diagnostic "$_" }
+            if ($global:LASTEXITCODE -ne 0) {
+                $manifest.entry_exit = 1
+                Write-Diagnostic "entry_exit=1 python_exit=$global:LASTEXITCODE"
+                Write-TestManifest
+                exit 1
+            }
+        }
+    }
     Invoke-Godot "version" @("--version") ([ref]$godotExit)
     $manifest.godot_version = $script:godotVersion
     Invoke-Godot "import" @("--headless", "--path", $projectRoot, "--import") ([ref]$godotExit)

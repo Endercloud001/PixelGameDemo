@@ -18,5 +18,30 @@
       "assets/audio/sfx/pickup/pickup_coin_c5.wav",
       "assets/audio/sfx/ui/ui_page_next.wav"
     ]
-  }
+  },
+  "tools": [
+    {
+      "name": "agent-sprite-forge",
+      "repository": "https://github.com/0x0funky/agent-sprite-forge.git",
+      "version": "v0.7.0",
+      "commit": "7c9266a681eb78b0061fe3a497274b4576acf71a",
+      "license": "MIT",
+      "copyright": "Copyright (c) 2026 0x0funky",
+      "license_file": "third_party/agent-sprite-forge/LICENSE",
+      "purpose": "离线制作和检查像素精灵、动画图集、场景瓦片及特效。生成素材按实际来源另行登记。"
+    }
+  ],
+  "third_party_assets": [],
+  "ai_assisted_assets": [
+    {
+      "id": "fern_beetle",
+      "tier": "regular_enemy",
+      "files": [
+        "assets/sprites/enemies/regular_enemy/fern_beetle/fern_beetle_sheet.png",
+        "assets/sprites/enemies/regular_enemy/fern_beetle/fern_beetle_meta.json"
+      ],
+      "pipeline": "agent-sprite-forge v0.7.0 (pixel_look ask-redraw/redraw + palette_tool build/apply + pixel_motion breath + import_asf_clip.py)",
+      "notes": "阶段 5.5 端到端样片验证：AI 辅助生成平涂母版与标尺重绘，经离线确定性像素反读、23 色受控色板锁定与 2 帧呼吸待机打包产出。"
+    }
+  ]
 }

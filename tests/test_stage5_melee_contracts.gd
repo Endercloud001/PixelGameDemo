@@ -498,7 +498,7 @@ func test_enhanced_signature_surplus_uses_the_stage4_rate_and_cap() -> void:
 	assert_int(preview["candidates"].size()).is_equal(6)
 
 
-# --- 阶段 4 旧 v2 存档零迁移 -------------------------------------------------
+# --- 阶段 4 旧 v2 存档迁移 -------------------------------------------------
 
 
 func test_new_mechanic_marks_load_from_a_frozen_stage4_v2_checkpoint() -> void:
@@ -514,7 +514,7 @@ func test_new_mechanic_marks_load_from_a_frozen_stage4_v2_checkpoint() -> void:
 	state["selected_marks"].append(contract["mark"].duplicate(true))
 	state["selected_marks"].append(contract["negative_mark"].duplicate(true))
 	state["next_claim_id"] = 5
-	assert_bool(RunSaveCodec.validation_error(record["payload"], 1).is_empty()).is_true()
+	assert_str(RunSaveCodec.validation_error(record["payload"], 1, int(record["schema_version"]))).is_empty()
 	var decoded := RunSaveCodec.decode(record, 1)
 	assert_int(int(decoded["error"])).is_equal(OK)
 	var restored := decoded["state"] as RunState

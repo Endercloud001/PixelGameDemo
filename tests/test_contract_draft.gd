@@ -558,7 +558,7 @@ func test_legacy_events_keep_floor_limits_when_new_pool_changes() -> void:
 
 
 func test_general_pools_and_legacy_membership() -> void:
-	var counts := {0: 0, 1: 0, 2: 0, 17: 0}
+	var families := {0: {}, 1: {}, 2: {}, 17: {}}
 	var catalog := _real_catalog()
 	for entry: Dictionary in catalog:
 		var weapon: String = "bow" if entry.mark.kind == "general" else entry.mark.kind
@@ -566,12 +566,25 @@ func test_general_pools_and_legacy_membership() -> void:
 		if entry.mark.kind != "general":
 			continue
 		var node := int(entry.get("unlock_node", -1))
-		assert_bool(counts.has(node)).is_true()
-		if counts.has(node):
-			counts[node] += 1
+		assert_bool(families.has(node)).is_true()
+		if not families.has(node):
+			continue
+		var tiers: Array = families[node].get_or_add(ContractDraft.tier_family(entry.id), [])
+		tiers.append(entry.rarity)
 		assert_bool(ContractDraft.in_pool(entry, weapon, RunContent.opening())).is_equal(node == 0)
 		assert_bool(ContractDraft.in_pool(entry, weapon, RunContent.opening([1, 2, 17]))).is_true()
-	assert_array(counts.values()).is_equal([12, 12, 12, 12])
+	for pool: Dictionary in families.values():
+		assert_int(pool.size()).is_equal(4)
+		for tiers: Array in pool.values():
+			assert_array(tiers).has_size(3)
+			assert_array(tiers).contains(["common", "rare", "epic"])
+
+
+func test_contract_unlock_rejects_invalid_nodes() -> void:
+	var entry := _contract("bad_unlock", "common")
+	for invalid in [-1, 1.5, "2", 22]:
+		entry.unlock_node = invalid
+		assert_bool(_has_error(ContractDraft.validate_contract(entry, "bad_unlock"), "unlock_node")).is_true()
 
 
 func test_general_gifts_upgrade_without_changing_the_penalty_then_purify() -> void:
@@ -580,26 +593,22 @@ func test_general_gifts_upgrade_without_changing_the_penalty_then_purify() -> vo
 		by_id[entry.id] = entry
 	for family in ["opening_strike", "crit_damage", "hitstun", "low_guard", "slow_strength", "knockback_speed"]:
 		var common: Dictionary = by_id[family + "_common"]
-		var state := RunState.new(11, [], "bow", [1, 2, 17])
+		var route := RouteGenerator.generate(11)
+		RouteGenerator.node_at(route, 0, 1).type = RouteGenerator.TYPE_REST
+		RouteGenerator.node_at(route, 0, 2).type = RouteGenerator.TYPE_SHOP
+		var state := RunState.new(11, route, "bow", [1, 2, 17])
 		assert_bool(state.advance_to(0, 0)).is_true()
 		state.begin_battle()
 		assert_bool(state.report_battle_result(true)).is_true()
 		assert_bool(state.claim_contract_reward(state.pending_reward_id(), common)).is_true()
-		var snapshot := state.snapshot()
-		snapshot.node_index = 5
-		snapshot.current_node_type = RouteGenerator.TYPE_REST
-		snapshot.node_settled = false
-		state = RunState.from_snapshot(snapshot)
+		assert_bool(state.advance_to(0, 1)).is_true()
 		assert_bool(state.begin_node_option()).is_true()
 		assert_bool(state.commit_rest_enhance(0)).is_true()
 		assert_float(state.positive_marks[0].amount).is_equal(by_id[family + "_rare"].mark.amount)
 		assert_float(state.negative_marks[0].amount).is_equal(common.negative_mark.amount)
-		snapshot = state.snapshot()
-		snapshot.node_index = 3
-		snapshot.current_node_type = RouteGenerator.TYPE_SHOP
-		snapshot.node_settled = false
-		snapshot.currency = 500
-		state = RunState.from_snapshot(snapshot)
+		state = RunState.from_snapshot(state.snapshot(), route)
+		state.currency = 500
+		assert_bool(state.advance_to(0, 2)).is_true()
 		assert_bool(state.begin_node_option()).is_true()
 		assert_bool(state.commit_shop_purify()).is_true()
 		assert_array(state.negative_marks).is_empty()

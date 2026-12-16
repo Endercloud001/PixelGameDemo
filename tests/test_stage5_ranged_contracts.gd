@@ -570,7 +570,7 @@ func test_siphon_orb_direct_penalty_disappears_after_purify() -> void:
 	assert_array(_raw_damage(hits)).is_equal([3])
 
 
-# --- 预算与 8 槽弹道守护 ----------------------------------------------------
+# --- 叠加伤害与 8 槽弹道守护 ----------------------------------------------------
 
 
 func test_stacked_ranged_mechanics_exceed_triple_damage() -> void:

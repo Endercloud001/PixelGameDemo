@@ -27,6 +27,11 @@
 4. **音频门禁**：每次修改 `data/audio_spec.json`、烘焙脚本或 `assets/audio/` 下的资产后，运行 `python -B scripts/tools/check_audio_budget.py`，退出码非零即停下修复。Godot 音频代码遵守下节 API 护栏（音量统一 `linear_to_db`）。
 5. **技能分工与阶段 7 闸门**：`earshot` 只负责离线 SFX 生产与测量，`audio-design` 提供混音、响度与自适应音乐口径，`godot-audio` 提供 Godot 4.3 音频节点、总线与导入设置；G1–G8 仍由 Matt 工作流与 `pixelgame-stage-start` / `pixelgame-stage-closeout` 主持，`earshot` 只在 G2 候选试听、G4 契约、G6 烘焙与 G7/G8 证据中作为工具。
 
+## Agent Sprite Forge（`third_party/agent-sprite-forge`）边界
+
+1. **仅限美术生产与离线 QA**：制作母版、动画、色板、视差、TileSet 或特效前读 [ASF 美术操作手册](docs/guides/asf_art_pipeline.md)。中间产物仅放 `art_work/`。
+2. **引擎与验收沿用项目规范**：禁用 ASF Godot 导出器。动画交给 `SpriteMetadataLoader`，巨型 Boss 交给 `ModularRigController`。ASF 检查不能替代 `scripts/tools/check_art_budget.py` 或下方 Godot 4.3 护栏。
+
 ## Godot 4.3.stable API 护栏
 
 外部技能默认按 Godot 4.7.x 编写示例。本项目工具链锁定为 **Godot 4.3.stable + GDScript + Compatibility 渲染器**，任何生成代码与审查均须遵守以下兼容护栏，禁止引入 Godot 4.4–4.7 新增 API：

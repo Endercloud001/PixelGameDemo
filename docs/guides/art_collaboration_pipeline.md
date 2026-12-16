@@ -4,6 +4,7 @@
 
 所有机器可校验的画布、锚点、动画与体积上限以 [`data/art_spec.json`](../../data/art_spec.json) 为唯一事实来源。
 
+使用 Agent Sprite Forge 时，按 [ASF 美术操作手册](asf_art_pipeline.md) 在 `art_work/` 制作和复核。第 5 步用 `scripts/tools/import_asf_clip.py` 桥接动作包，按实际来源在 [`assets/CREDITS.json`](../../assets/CREDITS.json) 登记第三方工具、素材和 AI 辅助记录。第 6 步先跑 `scripts/tools/check_art_quality.py` 和 `scripts/tools/check_art_budget.py`，再做引擎与双端验收。所有批次共用第四节的 358,400 B 总额。
 
 > **结构原型与正式制作**。已入库的猫娘、奇美拉和灰盒图集仍用于验证比例、锚点、判定框与字节预算。正式制作遵循[美术圣经](../art_bible.md)、[角色与 NPC](../characters_and_npcs.md)和[体验与交互](../game_experience_and_ux.md)。配置里的旧访谈提示记录原型交付时的状态。程序化生成结合手绘精修，AI 像素图只作参考，美术补缺限 CC0 并登记 `assets/CREDITS.json`。
 

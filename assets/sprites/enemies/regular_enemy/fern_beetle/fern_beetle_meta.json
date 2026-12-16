@@ -1,0 +1,59 @@
+{
+  "schema_version": "1.1.0",
+  "character_id": "fern_beetle",
+  "cell_size": [
+    96,
+    96
+  ],
+  "pivot_in_cell": [
+    48,
+    84
+  ],
+  "body_sheet": {
+    "columns": 2,
+    "rows": 1,
+    "pose_count": 2,
+    "file_size_bytes": 1300,
+    "path": "assets/sprites/enemies/regular_enemy/fern_beetle/fern_beetle_sheet.png"
+  },
+  "frames": [
+    {
+      "index": 0,
+      "col": 0,
+      "row": 0,
+      "rect": [
+        0,
+        0,
+        96,
+        96
+      ]
+    },
+    {
+      "index": 1,
+      "col": 1,
+      "row": 0,
+      "rect": [
+        96,
+        0,
+        96,
+        96
+      ]
+    }
+  ],
+  "actions": {
+    "idle": {
+      "loop": true,
+      "cues": [
+        [
+          0,
+          37
+        ],
+        [
+          1,
+          31
+        ]
+      ],
+      "events": []
+    }
+  }
+}

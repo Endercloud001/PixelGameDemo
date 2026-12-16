@@ -1,0 +1,165 @@
+# Agent Sprite Forge
+
+语言：[English](./README.md) | [繁體中文](./README.zh-TW.md) | [简体中文](./README.zh-CN.md) | [日本語](./README.ja.md) | [한국어](./README.ko.md)
+
+<p align="center">
+  <img src="./src/banner.png" alt="Agent Sprite Forge banner" width="900" />
+</p>
+
+<p align="center">
+  <a href="https://trendshift.io/repositories/42911?utm_source=repository-badge&amp;utm_medium=badge&amp;utm_campaign=badge-repository-42911" target="_blank" rel="noopener noreferrer"><img src="https://trendshift.io/api/badge/repositories/42911" alt="0x0funky%2Fagent-sprite-forge | Trendshift" width="250" height="55"/></a>
+</p>
+
+<p align="center">
+  <img src="./src/v040/asf-v040-teaser.gif" alt="Agent Sprite Forge 0.4 teaser" width="720" />
+  <br />
+  <em>0.4 宣传预告：每一帧都是 ASF 的真实输出。</em>
+</p>
+
+> 本页是与英文版同步的摘要。完整说明以 [English README](./README.md) 为准（繁體中文为完整翻译）。
+
+## 一张原画 → 整套可进游戏的 sprite
+
+面向 **Claude Code**（插件）、**Codex** 与 **Grok** 的 agent 技能。Agent 用你手上最好的生图路径做出一张原画（master still），再从这张原画为每个动作各生成一段图生视频（image-to-video），然后由确定性的 Python 工具逐一把关、抠图、对位、挑循环、重新计时、后期处理（finish）并打包，交给 Godot、Aseprite 或网页游戏。
+
+<p align="center">
+  <img src="./src/v040/aria-set.gif" alt="Aria 的六个动作按真实时间播放：idle、走、跑循环，攻击、跳跃、受击单次动作" width="600" />
+  <br />
+  <img src="./src/v040/aria-in-scene.gif" alt="Aria 跑过生成的草原背景，刺出一剑后继续奔跑" width="760" />
+  <br />
+  <em>一张原画（本机 Codex CLI 生成）→ 每个动作一段 Grok 图生视频 → 六个动作。每一帧都来自 2026-10-06 的实机运行。</em>
+</p>
+
+## v0.7 新功能：AI 图转真像素，比 v0.6 更好
+
+<p align="center">
+  <img src="./src/pixel-v07/cast.gif" alt="神社护卫剑士、流浪女剑士、拿着锤子的 Forge Bot 和戴斗笠的狸猫妖站在夕阳下的战场上待机" width="800" />
+  <br />
+  <em>四个用 v0.7 做出来的角色，以 1x 渲染、2 倍显示：每个约 80 px 高、48 色。待机时身体用 sprite 自己的像素呼吸，头发、缎带、天线和尾巴的飘动来自图生视频。背景是一张生成的图，缩成 480x270、64 色。</em>
+</p>
+
+v0.7 是 v0.6 pixel looks 的升级。同一张设计图、同一个 AI，用 v0.6.0 和 v0.7.0 各做一次：80 px 弓箭手的眼睛，v0.6.0 没有，v0.7.0 是整格的眼睛；读 AI 画的像素图，v0.6.0 4 张读对 2 张（读错的一张变成一半大小、脸糊掉），v0.7.0 4 张全对；护卫剑士的待机和原图不一样的格子，v0.6.0 44%，v0.7.0 10%；大小 v0.6.0 由图决定（这次 100 px），v0.7.0 就是规划的 80 px。
+
+**为什么比较好：** AI 画不出真正的像素：直接缩小会糊、颜色上千种、小眼睛会不见；直接让 AI 画「像素图」，放大后网格大小不一、一格里混着好几种颜色。v0.7 让 AI 在**角色自己的像素网格上**重画一次（旁边放一把用你的设计图做的尺规），再一格一格读回来：每格一种颜色，脸和细节留着，大小就是你规划的。同一个弓箭手：直接缩小 1,419 色、眼睛不见；AI 直接画 75,873 色、38% 的格子不止一种颜色；ASF v0.7 48 色、每格一种颜色、整格的眼睛。
+
+<p align="center">
+  <img src="./src/pixel-v07/steps-design.png" alt="设计图" width="200" />
+  <img src="./src/pixel-v07/steps-ruler.png" alt="80 px 的尺规，3 倍显示" width="198" />
+  <img src="./src/pixel-v07/steps-redraw.png" alt="图像模型在尺规旁边重画的图，缩小成 3/8" width="196" />
+  <img src="./src/pixel-v07/steps-master.png" alt="读回的 1x 母图，3 倍显示" width="198" />
+  <br />
+  <em>左起：你确认的设计图 → 尺规（hibit 后期做成 80 px，不用生成）→ 按网格重画 → 读回的母图（66x81、48 色）。</em>
+</p>
+
+- **`pixel_look.py ask-redraw` / `redraw`**（generate2dsprite）：设计图做成规划高度的尺规，再在旁边重画；7 px 网格都放不下的宽角色会自动降低高度。眼睛要求用整格像素（同一把尺规、同样的描述，80 px 弓箭手的眼睛：v0.6.0 没有，v0.7.0 一格白、两格绿）；网格最小时整张脸都是。
+- **先定大小**：用 `lineup` 在生成前把尺规排在一起看。按大小做一个像素角色要两张图：设计图和重画。自由画的图改用 FFT 加梳子找网格（测试图找对：v0.6.0 4 张中 2 张，读错的一张变成一半大小；v0.7.0 4 张）。
+- **`pixel_motion.py`**（video2dsprite）：动作自动留足空间（60x57 的攻击：头上 11 格 → 37 格），挑帧避开被切到或糊掉的帧（刀被切到：6 张中 3 张 → 0 张）；待机至少 1 秒、身体锁回 sprite、用自己的像素呼吸（同一个角色的待机和原图不一样的格子：v0.6.0 44% → v0.7.0 10%）。Forge Bot 也用新做法重做了。
+- 详见 [English README](./README.md#new-in-v07-real-pixels-from-ai-pictures-better-than-v06) 与 [references/pixel-looks.md](./skills/generate2dsprite/references/pixel-looks.md)。
+
+## 新功能：Antigravity CLI 也能作为生图路径
+
+Google 的 Antigravity CLI（`agy`）和 Codex CLI 一样内置生图模型，现在它是一条本机生图路径 `antigravity-cli`：使用你自己的登录和订阅额度，从不使用 API key。它能生图，也能用参考图改图，不生成视频。没有 API key 时，生图依次尝试 Codex、Antigravity、Grok；`--route antigravity-cli` 可以直接指定。安装 `agy` 后在你自己的终端里打开一次 `agy` 完成登录，`forge_doctor.py` 就会列出这条路径。详见 [cli-routes.md](./skills/generate2dmedia/references/cli-routes.md#antigravity-local-cli)。
+
+## 新功能：pixel looks，照着一张参考图做出 1x 像素小人
+
+<p align="center">
+  <img src="./src/pixel-looks/battle.gif" alt="384x216 背景上的一场战斗：剑士进场被骷髅骑士砍中、反击，法师施法后骑士倒下，冰龙咆哮、扑咬，最后一击后冰龙倒下，剑士举剑" width="768" />
+  <br />
+  <em>这场战斗的角色和动作都是 pixel looks 的产出，以 1x 渲染、2 倍显示：四个 1x 角色（母图 33x55 到 87x86）、14 组动作共 168 张图（从图生视频读回来）。后面的背景是一张生成的图，缩成 384x216、40 色。白色的受击闪光和骷髅骑士的淡出是 demo 加的。</em>
+</p>
+
+让图像模型画“像素画”，它画出来的是一张“长得像像素”的图：方块大小不一（15 到 30 px）、一个小角色就有 88,410 种颜色、边缘发糊；直接缩小到 sprite 的尺寸，还是有 1,033 种颜色。hibit 的做法是根本不让模型画像素；**pixel looks** 反过来，专门做“照着你喜欢的风格”的经典像素小人：风格不用文字描述，由一张你喜欢的 sprite 作为整组角色的参考，再把模型画的图读回真正的网格：找出图里自己的网格、每个方块取一个平涂色、保留角色比例、把颜色收敛成调色板、按规则封闭描边。结果数得出来：33x55 格、48 色、alpha 只有 0 或 255。
+
+<p align="center">
+  <img src="./src/pixel-looks/kael-picture.png" alt="图像模型画的银发剑士" width="340" />
+  <img src="./src/pixel-looks/kael-plain-resize.png" alt="同一张图直接缩成 33x55，7 倍显示" width="259" />
+  <img src="./src/pixel-looks/kael-master.png" alt="同一张图做出的 1x sprite，7 倍显示" width="259" />
+  <br />
+  <em>左：模型画的图（1254x1254，角色本身 88,410 色）。中：直接缩成 33x55（1,033 色）。右：<code>pixel_look.py master</code>（33x55、48 色、没有半透明像素）。</em>
+</p>
+
+- **`pixel_look.py`**（generate2dsprite）：`ask-master` / `master` 做出 1x 母图；`ask-cast` / `cast` 让其他角色站在母图旁边画，像素大小与身高一致；`ask-pose` / `pose`、`ask-view` / `view` 从母图做出姿势与侧面、背面；`lineup` 核对身高。
+- **`pixel_motion.py`**（video2dsprite）：`prepare`、`frames`、`finish`、`measure`、`breath`：把图生视频的每一帧读回 sprite 的网格与调色板（攻击：从 145 帧视频挑出 21 张），导出 nearest 采样的 `animation.json` 3.0。
+- **需要你指定才会运行。**其他都不变：HD、像素、hibit 三种后期及其默认值没有改动。参考图只决定风格，角色必须是你自己的。详见 [English README](./README.md#new-pixel-looks-1x-sprites-that-follow-a-reference) 与 [references/pixel-looks.md](./skills/generate2dsprite/references/pixel-looks.md)。
+
+## 新功能：hibit，把平涂 AI 图变成真正的像素画
+
+<p align="center">
+  <img src="./src/hibit/hibit-gameplay.gif" alt="Pip's Star Grove：狐狸法师 Pip 对两侧爬来的熔岩史莱姆施放落星，金币掉落" width="960" />
+  <br />
+  <em>Pip's Star Grove：完全用 hibit 产出做的单画面小游戏，自动驾驶实机游玩（原生 480x270，2 倍显示）。特效：Patch 制作的 <a href="https://github.com/patch-gg/pixelfx">pixelfx</a>（MIT）。</em>
+</p>
+
+不要让图像模型画“像素画”。**hibit** 风格让模型画干净的平涂无线稿图，像素在后期才产生：每个角色从原始像素学一套调色板，8x8 多数决缩图（绝不混色），迟滞（hysteresis）压闪烁，保留眼睛，二值 alpha，再加一圈颜色取自角色本身的 1 px 描边（`--outline auto`，不会固定用橙色）。
+
+<p align="center">
+  <img src="./src/hibit/hibit-master-to-pixels.png" alt="Pip 的平涂原画、80 px hibit 后期（4 倍显示）与 17 色调色板" width="520" />
+  <img src="./src/hibit/hibit-cast.gif" alt="Pip 与熔岩史莱姆的各个动作，2 倍、真实时间" width="360" />
+</p>
+
+- **`master_still.py --finish hibit`**：平涂无线稿原画。**`finish_frames.py hibit`** / **`sprite_set.py plan --finish hibit`**：调色板、多数决缩图、迟滞与描边（80 px、12 fps）。**`hibit_plate.py`**：480x270 背景，14 色，附 shade map。
+- **特效两条路径**（`fx_pixelfx.py check` 自动选择，你指定的优先）：**A：推荐 Patch 制作的 [pixelfx](https://github.com/patch-gg/pixelfx)**（独立 MIT 项目，请自行 `git clone`，需要 Node 18+；每个特效 16-91 帧、免费，`render` 附 `CREDITS.txt`）；**B：生图路径**（2x2 特效 sheet → `process --scale-strategy registered` → `hibit_fx.py pixelize`，每个特效 4 帧，风格与配色和游戏一致）。
+
+<p align="center">
+  <img src="./src/hibit/hibit-fx-pixelfx.gif" alt="A 路径：pixelfx 特效" width="420" />
+  <img src="./src/hibit/hibit-fx-imagegen.gif" alt="B 路径：生图特效" width="420" />
+  <br />
+  <em>左：A（pixelfx）；右：B（生图）。完整 50 秒游玩：<a href="./src/hibit/pip-star-grove-pixelfx.mp4">pixelfx 版 MP4</a> · <a href="./src/hibit/pip-star-grove-imagegen.mp4">生图版 MP4</a>。详见 <a href="./README.md#new-hibit-real-pixel-art-from-flat-ai-art">English README</a>。</em>
+</p>
+
+## 0.4 新功能：大升级
+
+| 实机测量 | 升级前 | 0.4 |
+|---|---:|---:|
+| 像素狐狸（48x64，8 帧）：每帧颜色数 | 594–709 | **16–19** |
+| 像素狐狸：alpha 阶数 / 每帧孤立像素（平均） | 199 / 732 | **2 / 75** |
+| 抠图：紫边（外圈溢色，平均） | 0.704 | **0** |
+| 抠图：145 帧中漏出的 key 像素 / 用时 | 7,780 / 271 秒 | **0 / 44 秒** |
+| 攻击：单次动作长度 | 4.1 秒 | **0.7 秒** |
+| 颜色锁定：每对相邻帧的色相翻转（跑步循环） | 352 | **170** |
+| QC：被误判淘汰的好 take | 24 段中 18 段 | **24 段中 0 段** |
+
+- **生图优先：** 所有图片和视频都经过 `route_media.py`：已配置的 API key（OpenAI、Google Gemini、xAI、BytePlus、fal.ai）→ 你已登录的本机 Codex / Antigravity / Grok CLI → 最后才是代码绘制（codeart2d）。
+- **一张原画：** `master_still.py` 生成候选、用编辑修正、核准为 `master.json`。
+- **整套动作：** `sprite_set.py` 为每个动作生成一段视频，自动 QC 与重拍、soft matte 抠图（无紫边）、对位、自动挑循环、单次动作自动重新计时、HD 颜色锁定，默认 HD 后期，可选清晰的像素后期，并导出引擎文件。
+- **引擎导出：** animation.json 3.0、PNG atlas、WebM alpha、packed MP4；Godot SpriteFrames / Sprite3D；Aseprite JSON；地图导出 Tiled、Godot、LDtk。
+
+前后对比图与完整说明：[What's new](./README.md#whats-new-in-04--the-big-upgrade)、[CHANGELOG](./CHANGELOG.md)、[实机记录](./docs/validation-2026-10-06.md)。
+
+## 快速开始
+
+1. **安装。** Claude Code：
+
+   ```bash
+   claude plugin marketplace add 0x0funky/agent-sprite-forge --sparse .claude-plugin skills
+   claude plugin install agent-sprite-forge@agent-sprite-forge
+   python -m pip install "numpy>=1.26" "Pillow>=10.1" "scipy>=1.11"
+   ```
+
+   Codex / Grok：`git clone https://github.com/0x0funky/agent-sprite-forge.git`，`python -m pip install -r requirements.txt`，然后 `python tools/install_skills.py --apply --host codex`（Grok 用 `--host grok`）。视频需要 ffmpeg 5.1+。
+2. **原画：** `Use $generate2dsprite to make a master still of <你的角色>, side view, facing right, HD.`
+3. **整套动作：** `Use $video2dsprite to animate the approved master: idle, walk, run, attack, jump and hurt.`
+
+## 生成路径与 API key
+
+| 顺序 | 路径 | 何时使用 |
+|---|---|---|
+| 1 | API：已配置的 key（OpenAI、Gemini、xAI、BytePlus、fal.ai：Kling v3、Veo 3.1、Luma、MiniMax、Wan、Vidu、LTX） | 配置了 key 即视为同意，不再逐次询问 |
+| 2 | 本机 CLI：你已登录的 Codex（`image_gen`）、Antigravity（图片、参考图改图）或 Grok（图片、ACP 模式视频） | 没有 key 或 API 因账号原因拒绝时；使用订阅额度 |
+| 3 | 代码绘制（codeart2d） | 最后手段：没有任何路径或你明确要求时 |
+
+Key 放在环境变量（`OPENAI_API_KEY`、`GEMINI_API_KEY`、`XAI_API_KEY`、`ARK_API_KEY`、`FAL_KEY`）或用户配置文件（Windows：`%APPDATA%\agent-sprite-forge\config.json`；macOS／Linux：`~/.config/agent-sprite-forge/config.json`）。详见 [Routes and providers](./README.md#routes-and-providers)。
+
+## 链接
+
+- [流程与引擎导出](./README.md#pipeline-master--set--finish--export)、[地图](./README.md#maps)、[Showcase](./README.md#showcase-games-made-with-agent-sprite-forge)、[工具](./README.md#tools)、[需求](./README.md#requirements)
+- 引擎／编辑器导入尚未验证：见 [Engine exports](./README.md#engine-exports)
+- [已知限制](./docs/known-limitations.md)、[生成素材的授权说明](./README.md#generated-assets-and-licensing)
+
+## 第三方致谢
+
+可选的像素特效路径（`fx_pixelfx.py`，搭配 hibit 风格）调用 Patch 制作的 [pixelfx](https://github.com/patch-gg/pixelfx)：独立的 MIT 授权项目，需自行 clone，本仓库并未内置。pixelfx 另外致谢 Hugo Duprez 的 Sprite Fusion 像素特效（MIT）与 rehan-remade 的 Hollow Crown（MIT）。每次 render 都会写出附 pixelfx 授权与声明的 `CREDITS.txt`，请随 frames 一起保留，并在游戏中注明 pixelfx。详见 [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md)。
+
+## 授权
+
+MIT，见 [LICENSE](./LICENSE)。

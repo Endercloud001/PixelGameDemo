@@ -202,7 +202,14 @@
       }
     }
   },
-  "enemy_sprites": {},
+  "enemy_sprites": {
+    "fern_beetle": {
+      "tier": "regular_enemy",
+      "pngs": [
+        "assets/sprites/enemies/regular_enemy/fern_beetle/fern_beetle_sheet.png"
+      ]
+    }
+  },
   "boss_prototypes": {
     "chimera_boss": {
       "atlas_png": "assets/sprites/enemies/chimera_boss_parts.png",

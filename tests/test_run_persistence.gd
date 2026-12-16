@@ -233,7 +233,7 @@ func _advance_until(type: String) -> int:
 
 func _event_seed(event_id: String) -> int:
 	var pool := EventCatalog.events().filter(func(entry: Dictionary) -> bool:
-		return int(entry["floor_min"]) <= 1 and 1 <= int(entry["floor_max"])
+		return EventCatalog.in_pool(entry, 1, RunContent.opening())
 	)
 	for seed_value in range(1, 600):
 		for node: Dictionary in RouteGenerator.generate(seed_value):

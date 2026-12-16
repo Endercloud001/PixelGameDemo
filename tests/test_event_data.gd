@@ -286,7 +286,7 @@ func test_reachable_history_accepts_three_floor_exclusive_and_current_mixed_cata
 			events[index]["floor_min"] = 3
 			events[index]["floor_max"] = 3
 	assert_str(_errors(data)).is_empty()
-	# 正式目录：12 条共享 + 每层 2 条专属，精确守护仍通过。
+	# 正式目录的初始池和旧局池也应通过。
 	assert_str(_errors(_data())).is_empty()
 
 
@@ -451,3 +451,88 @@ func test_counting_anti_stall_rejects_count_passing_but_exhausted_layer() -> voi
 	assert_int(entries.size()).is_equal(12)
 	assert_int(EventCatalog.min_unseen_for_floor(entries, 2)).is_equal(1)
 	assert_int(EventCatalog.min_unseen_for_floor(entries, 3)).is_equal(3)
+
+
+func test_event_packs_and_minigame_unlocks_across_all_floors() -> void:
+	var entries := EventCatalog.events()
+	assert_int(entries.size()).is_equal(31)
+	var counts := {}
+	var reused := {}
+	for entry: Dictionary in entries:
+		var node := int(entry.get("unlock_node", -1))
+		if node in [7, 8, 16] and RunContent.LEGACY_EVENTS.has(entry.id):
+			reused[node] = reused.get(node, 0) + 1
+			assert_array([int(entry.floor_min), int(entry.floor_max)]).is_equal(RunContent.LEGACY_EVENTS[entry.id])
+		counts[node] = counts.get(node, 0) + 1
+		if entry.id in SHARED_IDS:
+			assert_int(node).is_zero()
+	assert_dict(reused).is_equal({7: 1, 8: 1, 16: 2})
+	assert_dict(counts).is_equal({0: 13, 7: 4, 8: 4, 9: 1, 10: 1, 11: 1, 12: 1, 16: 6})
+	var games := {"stack_sort_stall": 0, "buried_wire": 9, "klotski_box": 10, "dealer_corner": 11, "card_rack": 12}
+	for id: String in games:
+		var event := EventCatalog.find(id)
+		var unlocked := RunContent.opening([] if games[id] == 0 else [games[id]])
+		for level in [1, 2, 3]:
+			assert_bool(EventCatalog.in_pool(event, level, RunContent.opening())).is_equal(games[id] == 0)
+			assert_bool(EventCatalog.in_pool(event, level, unlocked)).is_true()
+			assert_bool(EventCatalog.in_pool(event, level, RunContent.legacy())).is_equal(level >= (3 if id == "buried_wire" else 2))
+	var archive := EventCatalog.find("seed_archive")
+	assert_bool(archive.is_empty()).is_false()
+	if not archive.is_empty():
+		assert_bool(EventCatalog.in_pool(archive, 2, RunContent.opening())).is_false()
+		assert_bool(EventCatalog.in_pool(archive, 2, RunContent.opening([16]))).is_true()
+		assert_str(archive.choices[0].minigame.id).is_equal("stack_sort")
+		assert_array(archive.choices[0].minigame.tiers).is_not_equal(EventCatalog.find("stack_sort_stall").choices[0].minigame.tiers)
+
+
+func test_locked_entries_cannot_rescue_a_short_or_exhausted_opening_pool() -> void:
+	var data := _data()
+	for index in 2:
+		data.events[index].unlock_node = 7
+	assert_str(_errors(data)).contains("stage6 requires at least 12")
+	data = _data()
+	for index in 8:
+		data.events[index].floor_max = 2
+	# 初始池的 5 个跨层事件可被前两层抽掉 4 个，全开时却有余量。
+	assert_str(_errors(data)).contains("stage6 floor 3 can be exhausted")
+	data = _data()
+	for index in 10:
+		data.events[index].id = "replacement_%d" % index
+	assert_str(_errors(data)).contains("stage5_compat requires at least 12")
+
+
+func test_every_unlock_subset_and_legacy_keep_two_unseen_events_per_floor() -> void:
+	var nodes := [7, 8, 9, 10, 11, 12, 16]
+	var entries := EventCatalog.events()
+	var snapshots := [RunContent.legacy()]
+	for mask in (1 << nodes.size()):
+		var unlocked := []
+		for bit in nodes.size():
+			if mask & (1 << bit):
+				unlocked.append(nodes[bit])
+		snapshots.append(RunContent.opening(unlocked))
+	for snapshot: Dictionary in snapshots:
+		var pool := []
+		var per_floor := [0, 0, 0]
+		for event: Dictionary in entries:
+			var levels := []
+			for level in [1, 2, 3]:
+				if EventCatalog.in_pool(event, level, snapshot):
+					levels.append(level)
+					per_floor[level - 1] += 1
+			if not levels.is_empty():
+				pool.append({"id": event.id, "floor_min": levels.front(), "floor_max": levels.back()})
+		if snapshot.content_mode == RunContent.LEGACY:
+			assert_int(pool.size()).is_equal(21)
+			for event: Dictionary in pool:
+				assert_array([event.floor_min, event.floor_max]).is_equal(RunContent.LEGACY_EVENTS[event.id])
+		else:
+			var expected := 13
+			for node in snapshot.unlocked_gameplay_nodes:
+				expected += {7: 4, 8: 4, 16: 6}.get(node, 1)
+			assert_int(pool.size()).is_equal(expected)
+		for level in [1, 2, 3]:
+			# 两个模式均含 12 条共享事件，前面每层抽走两条共享事件即可达到下界。
+			var minimum := EventCatalog.min_unseen_for_floor(pool, level)
+			assert_int(minimum).is_equal(per_floor[level - 1] - 2 * (level - 1))
+			assert_int(minimum).is_greater_equal(2)

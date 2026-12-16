@@ -82,6 +82,7 @@ func _start_at_event(
 	_last_floor = floor_index
 	_last_node = node_index
 	var snapshot := {
+		"run_start_snapshot": RunContent.opening([9, 10, 11, 12]),
 		"seed_value": seed_value, "floor_index": floor_index, "node_index": node_index,
 		"weapon_id": "longsword", "initial_weapon_id": "longsword",
 		"current_node_type": RouteGenerator.TYPE_EVENT,

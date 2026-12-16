@@ -131,7 +131,7 @@ func _start_at_event(
 
 func _event_seed(event_id: String) -> int:
 	var pool := EventCatalog.events().filter(func(entry: Dictionary) -> bool:
-		return int(entry["floor_min"]) <= 1 and 1 <= int(entry["floor_max"])
+		return EventCatalog.in_pool(entry, 1, RunContent.opening())
 	)
 	for seed_value in range(1, 900):
 		var route := RouteGenerator.generate(seed_value)
@@ -354,7 +354,7 @@ func test_bow_conflict_cancel_returns_to_the_same_three_candidates() -> void:
 
 func _find_bow_rapid_seed() -> Vector2i:
 	var pool := EventCatalog.events().filter(func(entry: Dictionary) -> bool:
-		return int(entry["floor_min"]) <= 1 and 1 <= int(entry["floor_max"])
+		return EventCatalog.in_pool(entry, 1, RunContent.opening())
 	)
 	for seed_value in range(1, 900):
 		var route := RouteGenerator.generate(seed_value)

@@ -32,7 +32,8 @@ Orca 返回 `ready` 后，由 worker 开工时报告任务 ID、实际模型及�
 
 ## 基线与恢复契约
 
-- 派发前把目标 ref 解析为完整 40 位 SHA（`git rev-parse <ref>^{commit}`），不把 `main`、`origin/main` 或已删除工作树路径当基线。
+- 合入 PR 后，等父工作树的 `git pull` 或 `git reset` 以退出码 `0` 结束，再调用 `dispatch_worker.py --worktree new-child` 创建子工作树，避免争用 `.git` 锁。
+- 派发前把目标 ref 解析为完整 40 位 SHA（`git rev-parse '<ref>^{commit}'`），不把 `main`、`origin/main` 或已删除工作树路径当基线。
 - 回执后校验新树 `HEAD` 等于记录的基线 SHA，并记录 local/remote ref 差异：本地 `main` 领先 `origin/main` 时，派发记录必须写明起点是哪一个 SHA。
 - 派发记录至少保留 task/dispatch、精确 workspace 标识、实际模型及 effort、基线 SHA、当前 HEAD、未提交文件与最近证据路径。
 - `ready` 只表示派发状态，不等于开工或完成；以 worker 回执核对上述字段后才视为开工。
@@ -70,7 +71,7 @@ Orca 返回 `ready` 后，由 worker 开工时报告任务 ID、实际模型及�
 
 ## 验收回报
 
-回报总长不超过 25 行，过程细节写入产出文件。
+worker 只交付实现、TDD 与单元和集成测试证据。`worker_done` 只填以下 5 项，总长不超过 25 行，过程细节写入产出文件。
 
 1. **产出**列文件路径与行数，有提交时附 SHA。
 2. **结论**最多五条，每条一行。
@@ -78,8 +79,4 @@ Orca 返回 `ready` 后，由 worker 开工时报告任务 ID、实际模型及�
 4. **风险或阻塞**为空时填「无」。
 5. **验证证据**列实际命令、原始退出码或关键输出；有 JUnit、日志或截图时附 `reports/<run-id>/` 下的相对路径。
 
-主控先读产出文件的前 30 行与回报点名的章节，再按验收缺口检查差异和证据。批次集成前独立复核干净检出和发布候选。
-
-## 审查边界
-
-worker 只交付实现、TDD 与单/集成测试证据，不承担双轴审查；验收回报不需要也不应重复声明「未跑双轴 `code-review`」。双轴 `code-review`（Standards + Spec）与「阶段 × 动作」矩阵回归统一由主控在集成前执行，发现问题时再由主控决定回退或追加派发。
+主控先读产出文件的前 30 行与回报点名的章节，再按验收缺口检查差异和证据。集成前，主控独立复核干净检出和发布候选，统一执行双轴 `code-review`（Standards + Spec）与「阶段 × 动作」矩阵回归，发现问题时决定回退或追加派发。

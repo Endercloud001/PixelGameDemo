@@ -8,7 +8,7 @@
 
 | 占位 | 含义 | 来源 |
 | --- | --- | --- |
-| `<候选 SHA>` | 40 位候选提交 | `git rev-parse <候选 ref>^{commit}` |
+| `<候选 SHA>` | 40 位候选提交 | `git rev-parse '<候选 ref>^{commit}'` |
 | `<清单路径>` | `run_tests.ps1` 写出的 `test_manifest.json` | `reports/test-*` |
 | `<评审输出目录>` | 主控持有的快照交接目录 | `reports/<run-id>/review-<候选短 SHA>/` |
 | `<base SHA>` | 候选的合入基线 | `git merge-base <目标基线 ref> <候选 SHA>` |
@@ -20,7 +20,7 @@
 ### C1 冻结候选
 
 ```powershell
-git rev-parse <候选 ref>^{commit}
+git rev-parse '<候选 ref>^{commit}'
 git rev-parse HEAD
 git status --short
 ```

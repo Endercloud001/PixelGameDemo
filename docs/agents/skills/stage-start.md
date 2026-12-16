@@ -19,7 +19,7 @@
 ### S1 解析基线并取证
 
 ```powershell
-git rev-parse <目标基线 ref>^{commit}
+git rev-parse '<目标基线 ref>^{commit}'
 gh issue list --state open
 gh pr list --state merged --limit 10
 python -B scripts/sync_issue_deps.py --dry-run
@@ -70,9 +70,9 @@ python -B scripts/sync_issue_deps.py --dry-run
 ### S7 停点：规格合入目标基线（切 worktree 前）
 
 ```powershell
-git rev-parse <规格提交或分支>^{commit}
-git rev-parse <路线图提交或分支>^{commit}
-git rev-parse <目标基线 ref>^{commit}
+git rev-parse '<规格提交或分支>^{commit}'
+git rev-parse '<路线图提交或分支>^{commit}'
+git rev-parse '<目标基线 ref>^{commit}'
 git merge-base --is-ancestor <规格 SHA> <目标基线 SHA>
 git merge-base --is-ancestor <路线图 SHA> <目标基线 SHA>
 ```

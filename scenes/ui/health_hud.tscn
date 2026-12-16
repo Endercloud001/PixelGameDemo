@@ -5,11 +5,47 @@
 [node name="HealthHud" type="CanvasLayer"]
 script = ExtResource("1_health_hud")
 
+[node name="Bar" type="Panel" parent="."]
+anchor_right = 1.0
+offset_bottom = 40.0
+mouse_filter = 2
+
+[node name="Currency" type="Label" parent="Bar"]
+offset_left = 158.0
+offset_top = 8.0
+offset_right = 239.0
+offset_bottom = 32.0
+vertical_alignment = 1
+text = "古币 0"
+
+[node name="Weapon" type="Label" parent="Bar"]
+offset_left = 482.0
+offset_top = 8.0
+offset_right = 550.0
+offset_bottom = 32.0
+vertical_alignment = 1
+
+[node name="Route" type="HBoxContainer" parent="Bar"]
+offset_left = 244.0
+offset_top = 4.0
+offset_right = 464.0
+offset_bottom = 36.0
+mouse_filter = 2
+
+[node name="Pause" type="Button" parent="Bar"]
+process_mode = 3
+offset_left = 566.0
+offset_top = 2.0
+offset_right = 636.0
+offset_bottom = 38.0
+focus_mode = 0
+text = "暂停"
+
 [node name="Lives" type="Control" parent="."]
 layout_mode = 3
 anchors_preset = 0
-offset_left = 16.0
-offset_top = 16.0
+offset_left = 32.0
+offset_top = 10.0
 offset_right = 66.0
 offset_bottom = 30.0
 mouse_filter = 2

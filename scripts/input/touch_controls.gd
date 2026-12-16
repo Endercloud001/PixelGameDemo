@@ -11,6 +11,14 @@ const MARK_COLOR := Color(0.92, 0.96, 1.0, 0.78)
 @export var layout: TouchControlLayout
 @export var player: Player
 
+const PauseView = preload("res://scripts/ui/pause_menu_view.gd")
+
+var _pause_menu: PauseView
+var _hud: HealthHud
+var _paused_here := false
+var _has_run := false
+var _pause_finger := NO_TOUCH
+var _stick_center := Vector2.ZERO
 var _source: DeviceInputSource
 var _active_touches: Dictionary = {}
 var _move_touch := NO_TOUCH
@@ -32,11 +40,63 @@ func _ready() -> void:
 	_visual.draw.connect(_draw_controls)
 	_settings.preferences_changed.connect(_apply_preferences)
 	_settings.menu_toggled.connect(_on_menu_toggled)
+	_setup_pause()
 	_apply_preferences()
 	_sync_visibility()
 	if player != null:
+		player.last_stand_triggered.connect(_settings.trigger_haptic.bind(32))
+		var combat := get_node_or_null("../RoomCombat") as RoomCombat
+		if combat != null:
+			combat.contact_damage_dealt.connect(func(_amount): _settings.trigger_haptic(18))
+			combat.enemy_hit.connect(func(_damage, _direction, lethal):
+				if lethal:
+					_settings.trigger_haptic(12)
+			)
 		player.input_source_changed.connect(_bind_input_source)
 		_bind_input_source(player.get_input_source())
+
+
+func _setup_pause() -> void:
+	_hud = get_node_or_null("../HealthHud") as HealthHud
+	if _hud == null:
+		return
+	_pause_menu = PauseView.new()
+	add_child(_pause_menu)
+	_hud.pause_requested.connect(_toggle_pause)
+	_pause_menu.resume_requested.connect(_toggle_pause)
+	_pause_menu.settings_requested.connect(_settings.open_menu)
+	var host := get_parent()
+	while host != null and not host.has_method("get_run_state"):
+		host = host.get_parent()
+	if host == null:
+		_pause_menu.get_node("Choices/Title").disabled = true
+		return
+	_has_run = true
+	var state: RunState = host.get_run_state()
+	var start := state.floor_index * RouteGenerator.NODES_PER_FLOOR
+	_hud.set_currency(state.currency)
+	_hud.set_weapon(state.weapon_id)
+	_hud.set_route_progress(host.get_route().slice(start, start + RouteGenerator.NODES_PER_FLOOR), state.node_index)
+	_pause_menu.set_marks(state.positive_marks, state.negative_marks)
+	_pause_menu.return_to_title_requested.connect(Callable(host, "_show_title"))
+	_settings.get_node("Open").hide()
+
+
+func _toggle_pause() -> void:
+	if not _gameplay_enabled or _settings.is_menu_open():
+		return
+	if not _paused_here and (get_tree().paused or not get_parent().can_process()):
+		return
+	_paused_here = not _paused_here
+	get_tree().paused = _paused_here
+	_active_touches.clear()
+	_clear_captures()
+	if _paused_here:
+		_pause_menu.open()
+	else:
+		_pause_menu.close()
+	_sync_attack_availability()
+	_sync_visibility()
 
 
 func _bind_input_source(source: InputSource) -> void:
@@ -67,6 +127,10 @@ func get_active_layout() -> TouchControlLayout:
 
 
 func _apply_preferences() -> void:
+	_visual.modulate.a = _settings.button_opacity
+	if _pause_menu != null:
+		_pause_menu.theme = _settings.theme
+		_hud.get_node("Bar").theme = _settings.theme
 	if player != null:
 		player.fixed_jump_height = _settings.fixed_jump_height
 		player.aim_mode = _settings.aim_mode
@@ -74,6 +138,13 @@ func _apply_preferences() -> void:
 
 
 func _on_menu_toggled() -> void:
+	if _has_run:
+		_settings.get_node("Open").hide()
+	if _paused_here:
+		if _settings.is_menu_open():
+			_pause_menu.close()
+		else:
+			_pause_menu.open()
 	_clear_captures()
 	_sync_attack_availability()
 	_sync_visibility()
@@ -81,27 +152,52 @@ func _on_menu_toggled() -> void:
 
 func _sync_attack_availability() -> void:
 	if _source != null:
-		_source.set_attack_enabled(_gameplay_enabled and not _settings.is_menu_open())
-	if is_instance_valid(player) and (not _gameplay_enabled or _settings.is_menu_open()):
+		_source.set_attack_enabled(_gameplay_enabled and not _paused_here and not _settings.is_menu_open())
+	if is_instance_valid(player) and (not _gameplay_enabled or _paused_here or _settings.is_menu_open()):
 		player.cancel_attack_input()
 
 
 func _sync_visibility() -> void:
-	_settings.visible = _gameplay_enabled
+	_settings.visible = _gameplay_enabled and (not _paused_here or _settings.is_menu_open())
 	_visual.visible = _settings.visible and _touchscreen_available and not _settings.is_menu_open()
 
 
 func _input(event: InputEvent) -> void:
+	if _gameplay_enabled and _pause_menu != null and event.is_action_pressed("ui_cancel"):
+		if _settings.is_menu_open():
+			_settings.close_menu()
+		elif _paused_here:
+			_pause_menu.resume_requested.emit()
+		else:
+			_hud.pause_requested.emit()
+		get_viewport().set_input_as_handled()
+		return
 	if _source != null:
 		_source.observe_release(event)
 		if event is InputEventMouseButton and event.is_action_pressed("attack_mouse"):
 			var mouse_point: Vector2 = get_final_transform().affine_inverse() * event.position
-			if _settings.blocks_mouse_attack(mouse_point):
+			if _settings.blocks_mouse_attack(mouse_point) or _hits_pause(mouse_point):
 				_source.mouse_attack_requires_release = true
 	if not (event is InputEventScreenTouch or event is InputEventScreenDrag):
 		return
 	# Window 已处理整数缩放与黑边，这里只把视口坐标换成控件画布坐标。
 	var point: Vector2 = get_final_transform().affine_inverse() * event.position
+	if _pause_menu != null and _gameplay_enabled and not _settings.is_menu_open():
+		if event is InputEventScreenTouch:
+			if event.pressed and _hits_pause(point):
+				_pause_finger = event.index
+				get_viewport().set_input_as_handled()
+				return
+			if not event.pressed and event.index == _pause_finger:
+				_pause_finger = NO_TOUCH
+				get_viewport().set_input_as_handled()
+				if not event.canceled and _hits_pause(point):
+					_hud.pause_requested.emit()
+				return
+		if _pause_menu.visible:
+			get_viewport().set_input_as_handled()
+			_pause_menu.handle_touch(event, point)
+			return
 	if _settings.visible and (_active_touches.is_empty() or _settings.is_menu_open()) \
 			and _settings.handle_touch(event, point):
 		if event is InputEventScreenTouch and (event.canceled or not event.pressed):
@@ -124,6 +220,10 @@ func _input(event: InputEvent) -> void:
 		touch_input.emit(event)
 
 
+func _hits_pause(point: Vector2) -> bool:
+	return _hud != null and _hud.get_node("Bar/Pause").get_global_rect().has_point(point)
+
+
 func _press_touch(index: int, point: Vector2) -> void:
 	if _active_touches.has(index):
 		return
@@ -135,6 +235,7 @@ func _press_touch(index: int, point: Vector2) -> void:
 	var active_layout := get_active_layout()
 	if _move_touch == NO_TOUCH and _hits_movement(point, active_layout):
 		_move_touch = index
+		_stick_center = point if _settings.dynamic_joystick else active_layout.joystick_center
 		_update_movement(point)
 	elif _jump_touch == NO_TOUCH and active_layout.jump_button.has_point(point):
 		_jump_touch = index
@@ -147,6 +248,8 @@ func _press_touch(index: int, point: Vector2) -> void:
 func _hits_movement(point: Vector2, active_layout: TouchControlLayout) -> bool:
 	if active_layout.uses_direction_buttons():
 		return active_layout.move_left_button.has_point(point) or active_layout.move_right_button.has_point(point)
+	if _settings.dynamic_joystick:
+		return Rect2(0, 180, 320, 180).has_point(point)
 	return point.distance_to(active_layout.joystick_center) <= active_layout.joystick_radius
 
 
@@ -155,7 +258,10 @@ func _update_movement(point: Vector2) -> void:
 	if active_layout.uses_direction_buttons():
 		_direction_axis = float(active_layout.move_right_button.has_point(point)) - float(active_layout.move_left_button.has_point(point))
 	else:
-		_stick_offset = ((point - active_layout.joystick_center) / active_layout.joystick_radius).limit_length()
+		var offset := point - _stick_center
+		_stick_offset = (offset / active_layout.joystick_radius).limit_length()
+		if _settings.dynamic_joystick:
+			_stick_center = point - _stick_offset * active_layout.joystick_radius
 	_publish()
 
 
@@ -203,12 +309,16 @@ func _notification(what: int) -> void:
 	match what:
 		NOTIFICATION_WM_WINDOW_FOCUS_OUT, NOTIFICATION_APPLICATION_FOCUS_OUT, NOTIFICATION_APPLICATION_PAUSED:
 			_active_touches.clear()
+			_pause_finger = NO_TOUCH
 			_clear_captures()
 			if is_instance_valid(_settings):
 				_settings.reset_touch()
 
 
 func _exit_tree() -> void:
+	if _paused_here:
+		get_tree().paused = false
+		_paused_here = false
 	if is_instance_valid(player) and player.input_source_changed.is_connected(_bind_input_source):
 		player.input_source_changed.disconnect(_bind_input_source)
 	_active_touches.clear()
@@ -222,7 +332,7 @@ func _draw_controls() -> void:
 		_draw_direction(active_layout.move_left_button, -1.0)
 		_draw_direction(active_layout.move_right_button, 1.0)
 	else:
-		var center := active_layout.joystick_center
+		var center := active_layout.joystick_center if _move_touch == NO_TOUCH else _stick_center
 		var radius := active_layout.joystick_radius
 		_visual.draw_circle(center, radius, IDLE_COLOR if _move_touch == NO_TOUCH else HELD_COLOR)
 		_visual.draw_circle((center + _stick_offset * radius * 0.65).round(), roundf(radius * 0.28), MARK_COLOR)

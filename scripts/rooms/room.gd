@@ -6,6 +6,7 @@ extends CombatSimulation
 ## 节点模式下胜负各自只发一次，且同一场只会出现其中之一。
 signal battle_won
 signal battle_lost
+signal wave_spawned(enemies: Array[Enemy], robot_boss: bool)
 
 const WeaponActionsScript := preload("res://scripts/combat/weapon_actions.gd")
 const RobotBossEncounter := preload("res://scripts/rooms/robot_boss_encounter.gd")
@@ -412,6 +413,7 @@ func _spawn_robot_batch() -> void:
 		var spawn_x := anchor - index * gap
 		_acquire_enemy(EnemyWaveCatalog.kind_for_role(role), spawn_x,
 			RobotBossEncounter.summon_profile(role))
+	wave_spawned.emit(get_enemies(), true)
 
 
 func _on_summon_health_changed(health: int, _max_health: int) -> void:
@@ -522,6 +524,7 @@ func _spawn_wave(
 			spawn_x = to_global(Vector2(spawn_xs[index] * world_scale, 0.0)).x
 		var profile: Dictionary = profiles[index] if index < profiles.size() else {}
 		_acquire_enemy(kinds[index], spawn_x, profile)
+	wave_spawned.emit(get_enemies(), false)
 
 
 func _acquire_enemy(kind: String, spawn_x: float, profile: Dictionary = {}) -> Enemy:

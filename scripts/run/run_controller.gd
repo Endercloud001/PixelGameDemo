@@ -128,6 +128,7 @@ func _ready() -> void:
 	add_child(_tech_tree_view)
 	_tech_tree_view.back_requested.connect(_show_title)
 	_title_view.tech_tree_requested.connect(_show_tech_tree)
+	_title_view.settings_requested.connect(_show_settings)
 	_title_view.start_requested.connect(_show_slots)
 	_title_view.reset_confirmed.connect(_on_reset_meta_confirmed)
 	_slot_view.back_requested.connect(_show_title)
@@ -161,6 +162,22 @@ func _ready() -> void:
 	terminal_receipt_saved.connect(_on_terminal_receipt_saved)
 	_settlement = SettlementCoordinator.new(_save_root, {}, RunSaveCodec.validation_error)
 	_show_title()
+
+
+func _show_settings() -> void:
+	var settings := preload("res://scenes/ui/touch_settings.tscn").instantiate() as TouchSettings
+	_title_view.get_node("Main").hide()
+	_title_view.add_child(settings)
+	settings.bind_codex(_settlement, true)
+	settings.menu_toggled.connect(func():
+		if not settings.is_menu_open():
+			settings.hide()
+			settings.queue_free()
+			_title_view.get_node("Main").show()
+			_title_view.get_node("Main/SettingsButton").grab_focus()
+			_title_view.arm_input_grace()
+	)
+	settings.open_menu()
 
 
 func _show_tech_tree() -> void:
@@ -359,6 +376,7 @@ func _show_checkpoint() -> void:
 			_present_map(true)
 		RunSaveCodec.CONTRACT_DRAFT:
 			_awaiting_contract = true
+			# 恢复旧候选不推定历史遇见，也不在迁移读取时写档。
 			_contract_view.show_contracts(_offered, _run_state)
 		RunSaveCodec.SHOP, RunSaveCodec.REST, RunSaveCodec.EVENT_CHOICE, \
 				RunSaveCodec.EVENT_LETHAL_CONFIRM, RunSaveCodec.EVENT_RESULT:
@@ -728,7 +746,7 @@ func choose_event_top_reward(branch: String) -> bool:
 	_minigame_session.top_branch = "contract"
 	_minigame_view.visible = false
 	_awaiting_event_contract = true
-	_contract_view.show_contracts(_minigame_contracts, _run_state)
+	_show_draft(_minigame_contracts)
 	return true
 
 
@@ -888,7 +906,7 @@ func _present_rest() -> void:
 	else:
 		_rest_view.hide()
 		_awaiting_contract = true
-		_contract_view.show_contracts(offers, _run_state)
+		_show_draft(offers)
 
 
 func submit_rest_heal() -> bool:
@@ -935,7 +953,10 @@ func submit_shop_purify(negative_index: int = 0) -> bool:
 
 ## 花 15 G 重抽整架 6 个槽位；成功后界面保持驻留。
 func submit_shop_refresh() -> bool:
-	return _submit_shop_action(func() -> bool: return _run_state.commit_shop_refresh())
+	if not _submit_shop_action(func() -> bool: return _run_state.commit_shop_refresh()):
+		return false
+	_record_shelf()
+	return true
 
 
 ## 商店操作共用前置校验、失败解锁与成功回灌；离开需要额外收尾，单独处理。
@@ -1085,10 +1106,12 @@ func _enter_node_option(node_type: String) -> void:
 	_show_node_option(node_type)
 	match node_type:
 		RouteGenerator.TYPE_SHOP:
+			_record_shelf()
 			_checkpoint(RunSaveCodec.SHOP)
 		RouteGenerator.TYPE_REST:
 			_checkpoint(RunSaveCodec.REST)
 		RouteGenerator.TYPE_EVENT:
+			_record_seen("events", [_run_state.current_event().id])
 			_checkpoint(RunSaveCodec.EVENT_CHOICE)
 
 
@@ -1172,6 +1195,37 @@ func _on_node_option_submitted(action: String) -> void:
 	_show_map(true)
 
 
+func _record_seen(chapter: String, ids: Array) -> void:
+	# 无栏位的演示与烟测不写玩家的局外存档。
+	if _slot_index >= 0 and not ids.is_empty():
+		_settlement.record_encounters({chapter: ids})
+
+
+func _on_wave_spawned(enemies: Array[Enemy], robot_boss: bool) -> void:
+	var ids := []
+	if robot_boss:
+		ids.append(CodexCatalog.ROBOT_BOSS)
+	for enemy in enemies:
+		ids.append(enemy.get_profile().get("id", enemy.get_kind()))
+	_record_seen("enemies", ids)
+
+
+func _show_draft(offers: Array) -> void:
+	_contract_view.show_contracts(offers, _run_state)
+	var ids := []
+	for offer: Dictionary in offers:
+		ids.append(ContractDraft.tier_family(offer.id))
+	_record_seen("contracts", ids)
+
+
+func _record_shelf() -> void:
+	var ids := []
+	for slot: Variant in _run_state.shop_slots():
+		if slot is Dictionary and slot.category == ShopInventory.CATEGORY_CONTRACT and not slot.sold:
+			ids.append(ContractDraft.tier_family(slot.item_id))
+	_record_seen("contracts", ids)
+
+
 func _enter_battle(node_type: String = RouteGenerator.TYPE_COMBAT) -> void:
 	_run_state.begin_battle()
 	var floor_index := _run_state.floor_index
@@ -1180,6 +1234,7 @@ func _enter_battle(node_type: String = RouteGenerator.TYPE_COMBAT) -> void:
 	var route_entry := RouteGenerator.node_at(_route, floor_index, node_index)
 	var route_variant := str(route_entry.get("variant", ""))
 	_room = ROOM_SCENE.instantiate() as BattleRoom
+	_room.wave_spawned.connect(_on_wave_spawned)
 	_room.set_node_mode(true)
 	# 进战按当前节点坐标读取既有 route.variant，切换二层共享地形主题外观。
 	_room.configure_scene_theme(battle_theme_id(_route, floor_index, node_index))
@@ -1199,6 +1254,7 @@ func _enter_battle(node_type: String = RouteGenerator.TYPE_COMBAT) -> void:
 			profiles[0]["modular_rig_meta"] = CHIMERA_RIG_META
 		_room.configure_wave(kinds, [], profiles)
 	_room_slot.add_child(_room)
+	_room.get_node("TouchControls/Settings").bind_codex(_settlement)
 	_room.parameters.edit(
 		"enemy.max_health", int(ENEMY_MAX_HEALTH_BY_TYPE.get(node_type, 30))
 	)
@@ -1294,7 +1350,7 @@ func _on_battle_won() -> void:
 	# 怜悯在玩家选择前结算，重开界面不会重掷或再次累加。
 	_run_state.apply_pity_update(ContractDraft.next_offset(_run_state.pity_offset_permille, _offered))
 	_awaiting_contract = true
-	_contract_view.show_contracts(_offered, _run_state)
+	_show_draft(_offered)
 	_checkpoint(RunSaveCodec.CONTRACT_DRAFT)
 
 

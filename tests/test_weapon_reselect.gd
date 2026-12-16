@@ -155,6 +155,7 @@ func test_bow_carryover_cancel_keeps_points_and_confirm_selects_without_committi
 	var view := auto_free(load("res://scenes/ui/weapon_reselect_view.tscn").instantiate()) as WeaponReselectView
 	add_child(view)
 	view.show_reselect(state)
+	view.begin_reshape()
 	assert_bool(view.select_target("bow")).is_true()
 	assert_bool(view.select_candidate(rapid_index)).is_true()
 	var dialog := view.get_node("ConflictDialog") as ContractConflictDialog
@@ -369,6 +370,7 @@ func test_run_controller_swap_advances_map_saves_weapon_and_rejects_duplicate_ev
 	assert_int(visible_screens).is_equal(1)
 
 	# 真实换武器（不是 continue），提交后视图关闭、存档武器更新、地图前进。
+	view.begin_reshape()
 	assert_bool(view.select_target("bow")).is_true()
 	assert_bool(view.submit_confirm()).is_true()
 	assert_bool(view.visible).is_false()
@@ -447,3 +449,67 @@ func test_cached_rest_enhance_options_are_isolated_copies() -> void:
 	assert_float(float(again[0]["contract"]["mark"]["amount"])).is_equal_approx(
 		original_amount, 0.0001
 	)
+
+
+func test_three_steps_backtrack_without_reroll_or_checkpoint_mutation() -> void:
+	var state := _ready_to_swap("longsword", ["longsword_guard_barrier"])
+	var before := state.snapshot()
+	var view := auto_free(load("res://scenes/ui/weapon_reselect_view.tscn").instantiate()) as WeaponReselectView
+	add_child(view)
+	view.show_reselect(state)
+	var reshape := view.get_node_or_null("Actions/Reshape") as Control
+	assert_object(reshape).is_not_null()
+	if reshape == null:
+		return
+	var bow := view.get_node("Actions/bow") as Button
+	var back := view.get_node("Actions/Back") as Control
+	assert_bool(bow.visible).is_false()
+	var accept := InputEventAction.new()
+	accept.action = "ui_accept"
+	accept.pressed = true
+	reshape.gui_input.emit(accept)
+	assert_bool(bow.visible).is_true()
+	assert_bool(view.get_continue_button().visible).is_false()
+	back.gui_input.emit(accept)
+	assert_bool(reshape.visible).is_true()
+	reshape.gui_input.emit(accept)
+	bow.pressed.emit()
+	assert_bool(bow.visible).is_false()
+	var first := view.get_preview()
+	assert_array(first.candidates).is_not_empty()
+	back.gui_input.emit(accept)
+	assert_bool(view.submit_confirm()).is_false()
+	bow.pressed.emit()
+	assert_dict(view.get_preview()).is_equal(first)
+	assert_dict(state.snapshot()).is_equal(before)
+	view.show_reselect(state)
+	assert_bool(reshape.visible).is_true()
+	assert_dict(view.get_preview()).is_empty()
+	assert_bool(view.submit_continue()).is_true()
+
+
+func test_android_swap_taps_use_visible_actions_and_zero_point_preview() -> void:
+	var view := auto_free(load("res://scenes/ui/weapon_reselect_view.tscn").instantiate()) as WeaponReselectView
+	add_child(view)
+	var submitted: Array[String] = []
+	view.submitted.connect(func(target: String, _ids: Array[String], _confirmed: Array[String]) -> void:
+		submitted.append(target)
+	)
+	for target: String in ["bow", "staff"]:
+		view.show_reselect(_ready_to_swap("longsword", []))
+		assert_bool(view.select_target(target)).is_false()
+		_touch_at(Vector2(432, 196))
+		_touch_at(Vector2(397 if target == "bow" else 551, 176))
+		assert_str(view.get_body_text()).contains("对位转换 0").contains("折算点数 0")
+		assert_bool(view.get_node("Actions/Candidate0").visible).is_false()
+		_touch_at(Vector2(528, 330))
+		assert_bool(view.is_locked()).is_true()
+	assert_array(submitted).is_equal(["bow", "staff"])
+
+
+func _touch_at(point: Vector2) -> void:
+	for pressed in [true, false]:
+		var touch := InputEventScreenTouch.new()
+		touch.position = point
+		touch.pressed = pressed
+		get_viewport().push_input(touch, true)

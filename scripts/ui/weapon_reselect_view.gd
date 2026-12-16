@@ -10,6 +10,12 @@ signal submitted(target: String, candidate_ids: Array[String], confirmed_ids: Ar
 const CANDIDATES_TOP := 156
 const CANDIDATE_WIDTH := 298
 
+enum Step { INTENT, TARGET, PREVIEW }
+const TRAITS := ["近战 · 均衡", "近战 · 快攻", "远程 · 蓄力", "远程 · 法术"]
+var _step := Step.INTENT
+var _reshape: ColorRect
+var _back: ColorRect
+var _previews := {}
 var _state: RunState
 var _target := ""
 var _preview: Dictionary = {}
@@ -34,8 +40,8 @@ func _ready() -> void:
 	_title.text = "重选主武器"
 	for index in ContractDraft.WEAPONS.size():
 		var weapon_id := ContractDraft.WEAPONS[index]
-		var button := _make_button(weapon_id, Rect2(16 + index * 154, 56, 146, 38))
-		button.text = ContractView.weapon_name(weapon_id)
+		var button := _make_button(weapon_id, Rect2(16 + index * 154, 140, 146, 72))
+		button.text = ContractView.weapon_name(weapon_id) + "\n" + TRAITS[index]
 		button.pressed.connect(select_target.bind(weapon_id))
 		_accept_touch(button, select_target.bind(weapon_id))
 		_target_buttons.append(button)
@@ -54,8 +60,10 @@ func _ready() -> void:
 	_details_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_details.add_child(_details_label)
 	_actions.add_child(_details)
-	_continue_button = _button(_actions, "ContinueButton", Rect2(16, 312, 184, 36),
-		"继续当前武器", submit_continue, SECONDARY_FILL)
+	_continue_button = _button(_actions, "ContinueButton", Rect2(108, 170, 200, 52),
+		"保持当前武器", submit_continue, SECONDARY_FILL)
+	_reshape = _button(_actions, "Reshape", Rect2(332, 170, 200, 52), "重塑主武器", begin_reshape)
+	_back = _button(_actions, "Back", Rect2(16, 312, 158, 36), "返回", go_back, SECONDARY_FILL)
 	_confirm_button = _make_button("ConfirmSwap", Rect2(432, 312, 192, 36))
 	_confirm_button.text = "确认换武器"
 	_confirm_button.pressed.connect(submit_confirm)
@@ -72,25 +80,53 @@ func show_reselect(state: RunState) -> void:
 	_locked = false
 	_conflict.dismiss()
 	visible = true
-	select_target(state.weapon_id)
+	_step = Step.INTENT
+	_previews.clear()
+	_preview = {}
+	_render()
 	_continue_button.grab_focus()
 
 
+func begin_reshape() -> void:
+	if _locked or not visible or _step != Step.INTENT:
+		return
+	_step = Step.TARGET
+	_render()
+	for button in _target_buttons:
+		if not button.disabled:
+			button.grab_focus()
+			break
+
+
+func go_back() -> void:
+	if _locked or not visible or _conflict.visible or _step == Step.INTENT:
+		return
+	_step = Step.TARGET if _step == Step.PREVIEW else Step.INTENT
+	_preview = {}
+	_render()
+	if _step == Step.INTENT:
+		_reshape.grab_focus()
+	else:
+		_target_buttons[ContractDraft.WEAPONS.find(_target)].grab_focus()
+
+
 func select_target(target: String) -> bool:
-	if _locked or _conflict.visible or not visible or _state == null or not ContractDraft.is_weapon(target):
+	if _locked or _conflict.visible or not visible or _state == null or _step != Step.TARGET:
 		return false
-	if target == _target:
-		_render()
-		return true
-	var preview := _state.preview_weapon_reselect(target)
-	if preview.is_empty() and target != _state.weapon_id:
+	if not ContractDraft.is_weapon(target) or target == _state.weapon_id:
 		return false
+	if not _previews.has(target):
+		_previews[target] = _state.preview_weapon_reselect(target)
+	if _previews[target].is_empty():
+		return false
+	_step = Step.PREVIEW
 	_target = target
 	_details.scroll_horizontal = 0
-	_preview = preview
+	_preview = _previews[target]
 	_selected.clear()
 	_confirmed.clear()
 	_render()
+	_confirm_button.grab_focus()
 	return true
 
 
@@ -131,7 +167,7 @@ func _add_selection(id: String, conflict_confirmed: bool) -> void:
 
 func submit_continue() -> bool:
 	var empty: Array[String] = []
-	return _submit(_state.weapon_id, empty, empty) if _state != null else false
+	return _submit(_state.weapon_id, empty, empty) if _state != null and _step == Step.INTENT else false
 
 
 func submit_confirm() -> bool:
@@ -179,13 +215,21 @@ func get_preview() -> Dictionary:
 
 
 func _render() -> void:
+	_continue_button.visible = _step == Step.INTENT
+	_reshape.visible = _step == Step.INTENT
+	_back.visible = _step != Step.INTENT
+	_confirm_button.visible = _step == Step.PREVIEW
 	for index in _target_buttons.size():
 		var button := _target_buttons[index]
-		button.toggle_mode = true
-		button.set_pressed_no_signal(ContractDraft.WEAPONS[index] == _target)
-	_confirm_button.visible = not _preview.is_empty()
+		button.visible = _step == Step.TARGET
+		button.disabled = ContractDraft.WEAPONS[index] == _state.weapon_id
+	_title.text = ["是否更换当前主武器？", "选择目标武器", "预览重塑 · " + ContractView.weapon_name(_target)][_step]
 	_body.text = "当前武器：%s" % ContractView.weapon_name(_state.weapon_id)
-	_status.text = "已通过第 %d 层  货币: %d" % [_state.floors_cleared, _state.currency]
+	_status.text = "已通过第 %d 层  古币 %d" % [_state.floors_cleared, _state.currency]
+	if _step == Step.INTENT:
+		_status.text += "    保持当前武器将直接进入下一层"
+	elif _step == Step.PREVIEW:
+		_status.text += "    确认后剩余点数作废"
 	var draft := WeaponCarryoverScript.select(_preview, _selected, _confirmed)
 	var candidates: Array = draft.get("candidates", [])
 	if not draft.is_empty():

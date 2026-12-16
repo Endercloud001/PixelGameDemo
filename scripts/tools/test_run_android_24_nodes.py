@@ -33,6 +33,21 @@ WHITE = (235, 235, 235)
 
 
 class WeaponCheckpointTests(unittest.TestCase):
+    def test_three_step_swap_and_fixed_footer(self):
+        mapping = subject.compute_viewport_mapping(640, 360)
+        adb = Mock()
+        self.assertEqual(subject.RESTART_FILL_RECT, (98, 286, 294, 326))
+        self.assertEqual(subject.FIRST_RESUME_FILL, (374, 68, 474, 108))
+        self.assertEqual(subject.EMPTY_SLOT_FILLS[2], (374, 232, 602, 272))
+        self.assertEqual(subject.SEED_CONFIRM_FILL, (128, 256, 304, 300))
+        for weapon, x in (("bow", 397), ("staff", 551)):
+            with patch.object(subject, "tap_viewport") as tap, patch.object(subject.time, "sleep"):
+                subject.reshape_weapon(adb, mapping, weapon)
+            self.assertEqual(tap.call_args_list, [
+                call(adb, mapping, 432, 196), call(adb, mapping, x, 176),
+                call(adb, mapping, 528, 330),
+            ])
+
     def test_invalid_checkpoint_is_reported_as_route_failure(self):
         for invalid in ("truncated", "{}"):
             adb = Mock()

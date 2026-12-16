@@ -94,6 +94,9 @@ var negative_marks: Array = []
 ## 下一个奖励序号，从 0 开始。
 var reward_index: int = 0
 var character_id := "hermo"
+var skin_id := "default"
+var collected_coins := 0
+var chosen_contract_ids: Array[String] = []
 var _opening := RunContent.opening()
 var run_start_snapshot: Dictionary:
 	get:
@@ -139,6 +142,9 @@ func _init(
 func reset(run_seed: int, saved_route: Array[Dictionary] = [], starting_weapon: String = ContractDraft.DEFAULT_WEAPON, gameplay_nodes: Array = []) -> void:
 	seed_value = run_seed
 	character_id = "hermo"
+	skin_id = "default"
+	collected_coins = 0
+	chosen_contract_ids.clear()
 	_opening = RunContent.opening(gameplay_nodes)
 	weapon_id = ContractDraft.DEFAULT_WEAPON if starting_weapon == "sword" else starting_weapon
 	initial_weapon_id = weapon_id
@@ -354,8 +360,9 @@ func report_battle_result(
 	# 下场战斗补给物在战斗结算时到期；本层补给物等到跨层才清理。
 	_clear_supplements_with_scope("next_battle")
 	if won:
-		currency += currency_reward_for_node_type(_current_node_type)
-		currency += _benediction_battle_bounty()
+		var income := currency_reward_for_node_type(_current_node_type) + _benediction_battle_bounty()
+		currency += income
+		collected_coins += income
 		if _current_node_type == RouteGenerator.TYPE_ELITE:
 			elite_wins += 1
 			_reward_pending = true
@@ -412,6 +419,7 @@ func commit_weapon_reselect(target := "", candidate_ids: Array = [], confirmed_i
 		if draft.is_empty():
 			return false
 		var old_max := effective_max_health()
+		chosen_contract_ids.append_array(candidate_ids)
 		weapon_id = target
 		positive_marks = draft["positive_marks"]
 		negative_marks = draft["negative_marks"]
@@ -843,6 +851,7 @@ func _apply_event_choice(
 			current_event_state["event_id"], choice["id"], raw_gain, grant,
 		])
 	currency += grant
+	collected_coins += grant
 	event_income_this_floor += grant
 	event_income_total += grant
 	current_event_state["choice_index"] = index
@@ -1144,6 +1153,7 @@ func _reprice_shop_slots() -> void:
 
 ## 购买和战斗奖励应用整份契约，事件可单独应用其中一枚印记。
 func _apply_contract_marks(contract: Dictionary) -> void:
+	chosen_contract_ids.append(contract["id"])
 	if ContractSelectionScript.apply(contract, positive_marks, negative_marks, selected_marks, _next_claim_id):
 		_next_claim_id += 1
 
@@ -1381,6 +1391,9 @@ func commit_node_leave() -> bool:
 func snapshot() -> Dictionary:
 	return {
 		"character_id": character_id,
+		"skin_id": skin_id,
+		"collected_coins": collected_coins,
+		"chosen_contract_ids": chosen_contract_ids.duplicate(),
 		"run_start_snapshot": _opening.duplicate(true),
 		"seed_value": seed_value,
 		"weapon_id": weapon_id,
@@ -1449,6 +1462,9 @@ static func from_snapshot(data: Dictionary, saved_route: Array[Dictionary] = [])
 		int(data.get("seed_value", 0)), saved_route, str(data.get("weapon_id", ContractDraft.DEFAULT_WEAPON))
 	)
 
+	state.collected_coins = int(data.get("collected_coins", 0))
+	state.chosen_contract_ids.assign(data.get("chosen_contract_ids", []))
+	state.skin_id = str(data.get("skin_id", "default"))
 	state.character_id = str(data.get("character_id", "hermo"))
 	state._opening = data.get("run_start_snapshot", RunContent.opening()).duplicate(true)
 	state._opening.unlocked_gameplay_nodes = state._opening.unlocked_gameplay_nodes.map(

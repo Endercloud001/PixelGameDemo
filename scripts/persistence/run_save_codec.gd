@@ -215,8 +215,15 @@ static func validation_error(
 
 static func _state_error(state: Dictionary, version: int) -> String:
 	if version >= 3:
-		if not DataValidator.is_non_empty_string(state.get("character_id")):
+		if not CharacterSkinCatalog.ALTERNATES.has(state.get("character_id")):
 			return "character_id"
+		if state.get("skin_id", "default") not in ["default", "alternate"]:
+			return "skin_id"
+		if not _integer(state.get("collected_coins", 0), 0, SaveSchema.MAX_ENVELOPE_INTEGER):
+			return "collected_coins"
+		var history: Variant = state.get("chosen_contract_ids", [])
+		if not history is Array or not history.all(DataValidator.is_non_empty_string):
+			return "chosen_contract_ids"
 		if not RunContent.valid(state.get("run_start_snapshot")):
 			return "run_start_snapshot"
 	if not ContractDraft.is_weapon(state.get("weapon_id")):

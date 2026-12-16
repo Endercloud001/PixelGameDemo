@@ -98,7 +98,7 @@ ROUTE = (
 )
 
 # `scenes/run/run.tscn` 中 RestartSameSeedButton/Fill 的视口矩形
-# (left, top, right, bottom)：按钮 (48,142)-(148,164)，Fill 内缩 1 px。
+# (left, top, right, bottom)：固定页脚按钮 (96,284)-(296,328)，Fill 内缩 2 px。
 RESTART_FILL_RECT = (98.0, 286.0, 294.0, 326.0)
 # 与 run.tscn 的 Color(0.24, 0.48, 0.34) 一致。
 RESTART_FILL_RGB = (61, 122, 87)
@@ -364,6 +364,13 @@ def start_run_from_title(adb: AdbClient, mapping: ViewportMapping) -> None:
     tap_viewport(adb, mapping, 137 + 122 * WEAPON_IDS.index(START_WEAPON), 195)
     if not tap_save_menu_button(adb, mapping, (SEED_CONFIRM_FILL,)):
         raise RuntimeError("Could not find the default-seed confirmation")
+
+
+def reshape_weapon(adb: AdbClient, mapping: ViewportMapping, weapon: str) -> None:
+    """同一视图依次点击重塑、目标与确认，等上一帧布局切换完成。"""
+    for x, y in ((432, 196), (89 + 154 * WEAPON_IDS.index(weapon), 176), (528, 330)):
+        tap_viewport(adb, mapping, x, y)
+        time.sleep(0.25)
 
 
 def read_run_checkpoints(adb: AdbClient, package: str) -> dict[int, dict]:
@@ -1875,8 +1882,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 elif node_type == "boss" and floor_index < 2:
                     time.sleep(0.35)
                     weapon_id = BOSS_SWAP_WEAPONS[floor_index]
-                    tap_viewport(adb, mapping, 89 + 154 * WEAPON_IDS.index(weapon_id), 75)
-                    tap_viewport(adb, mapping, 528, 330)
+                    reshape_weapon(adb, mapping, weapon_id)
                     if not wait_for_map(adb, mapping, ROUTE[index + 1], timeout=10):
                         raise RuntimeError(f"Floor {floor_index + 1} weapon swap did not restore the map")
                     saved = read_run_checkpoints(adb, args.package).get(run_slot)
@@ -1887,6 +1893,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                     log(f"Floor {floor_index + 1} swap checkpoint: {swap}")
                 elif node_type == "boss" and floor_index == 2:
                     time.sleep(1.0)
+                    raw = capture_raw(adb)  # 黑场结束后重新采样固定页脚。
                     capture_png(adb, out_dir / "victory_summary_android.png")
                     summary_log = adb.shell("logcat", "-d", "-s", "godot:*")
                     if not is_restart_screen(raw, mapping) or "RUN_SUMMARY seed=1 completed=true" not in summary_log:

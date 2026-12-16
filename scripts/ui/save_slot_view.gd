@@ -1,13 +1,25 @@
 class_name SaveSlotView
 extends SaveMenuView
 
-signal start_requested(slot_index: int, seed_value: int, weapon_id: String)
+signal start_requested(slot_index: int, seed_value: int, weapon_id: String, character: String, skin: String)
 signal resume_requested(slot_index: int, run_id: String)
 signal abandon_requested(slot_index: int, run_id: String)
 signal back_requested
 
 const SlotStatus = SettlementCoordinator.SlotStatus
 
+const CHARACTERS := {"hermo": "赫默", "lina": "莉娜", "gnosis": "诺希斯", "lumi": "露米"}
+const NODE_NAMES := {
+	RouteGenerator.TYPE_COMBAT: "战斗", RouteGenerator.TYPE_BOSS: "首领",
+	RouteGenerator.TYPE_EVENT: "事件", RouteGenerator.TYPE_ELITE: "精英",
+	RouteGenerator.TYPE_SHOP: "商店", RouteGenerator.TYPE_REST: "休息处",
+}
+
+var _characters := Control.new()
+var _skin := Button.new()
+var _owned: Array = []
+var _skins: Dictionary = {}
+var _character := "hermo"
 var _main: ColorRect
 var _cards: Control
 var _notice: Label
@@ -38,18 +50,37 @@ func _ready() -> void:
 		"返回", back_requested.emit, SECONDARY_FILL)
 
 	_dialog = _panel(self, "Dialog", Rect2(0, 0, 640, 360), background)
-	_dialog_title = _label(_dialog, "Heading", Rect2(80, 32, 480, 40))
+	_dialog_title = _label(_dialog, "Heading", Rect2(20, 8, 600, 32))
 	_dialog_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_dialog_hint = _label(_dialog, "Hint", Rect2(80, 124, 480, 36))
+	_dialog_hint = _label(_dialog, "Hint", Rect2(20, 218, 600, 34))
 	_dialog_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_seed_input = LineEdit.new()
 	_seed_input.name = "SeedInput"
-	_seed_input.position = Vector2(188, 76)
+	_seed_input.position = Vector2(80, 48)
 	_seed_input.size = Vector2(264, 42)
 	_seed_input.alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_seed_input.virtual_keyboard_type = LineEdit.KEYBOARD_TYPE_NUMBER
 	_seed_input.text_submitted.connect(func(_text: String) -> void: _confirm_dialog())
 	_dialog.add_child(_seed_input)
+	_skin.name = "Skin"
+	_skin.position = Vector2(356, 48)
+	_skin.size = Vector2(204, 42)
+	_skin.pressed.connect(_toggle_skin)
+	_accept_touch(_skin, _toggle_skin)
+	_dialog.add_child(_skin)
+	_characters.name = "Characters"
+	_dialog.add_child(_characters)
+	var group := ButtonGroup.new()
+	for id: String in CHARACTERS:
+		var choice := Button.new()
+		choice.name = id
+		choice.position = Vector2(80 + 122 * _characters.get_child_count(), 100)
+		choice.size = Vector2(114, 62)
+		choice.toggle_mode = true
+		choice.button_group = group
+		choice.pressed.connect(_pick_character.bind(id))
+		_accept_touch(choice, _pick_character.bind(id))
+		_characters.add_child(choice)
 	_weapons = Control.new()
 	_weapons.name = "Weapons"
 	_dialog.add_child(_weapons)
@@ -71,6 +102,29 @@ func _ready() -> void:
 	UiFont.apply_tree(self)
 	UiFont.apply_emphasis($Main/Heading)
 	UiFont.apply_emphasis(_dialog_title)
+
+
+func configure_collection(meta: SaveStore.ReadResult) -> void:
+	var payload: Dictionary = meta.envelope.get("payload", {})
+	_owned = payload.get("unlocked_nodes", [])
+	_skins = payload.get("collection_prefs", {}).get("character_skins", {}).duplicate()
+
+
+func _pick_character(id: String) -> void:
+	var available := CharacterSkinCatalog.available_skins(id, _owned)
+	if available.is_empty():
+		return
+	_character = id
+	(_characters.get_node(id) as Button).button_pressed = true
+	_skin.disabled = available.size() < 2
+	_skin.text = "默认皮肤 · 科技树解锁" if _skin.disabled else (
+		"皮肤：替换配色" if _skins.get(id) == "alternate" else "皮肤：默认"
+	)
+
+
+func _toggle_skin() -> void:
+	_skins[_character] = "default" if _skins.get(_character) == "alternate" else "alternate"
+	_pick_character(_character)
 
 
 func show_slots(slots: Array[SettlementCoordinator.SlotResult], notice: String = "") -> void:
@@ -128,13 +182,14 @@ func _build_card(row: int, slot_index: int, result: SettlementCoordinator.SlotRe
 	match result.status:
 		SlotStatus.RESUMABLE:
 			var state: Dictionary = payload["run_state"]
-			status.text += "   %s   种子：%d" % [
-				ContractView.weapon_name(state["weapon_id"]), int(state["seed_value"]),
+			status.text += "  %s · %s  种子：%d" % [
+				CHARACTERS[state.get("character_id", "hermo")],
+				ContractView.weapon_name(state.weapon_id), int(state.seed_value),
 			]
-			details.text = "%d层 %d节点  生命 %d/%d  金币 %d" % [
-				int(state["floor_index"]) + 1, int(state["node_index"]) + 1,
-				int(state["health"]), RunState.max_health_for_marks(state["positive_marks"], state["negative_marks"]),
-				int(state["currency"]),
+			details.text = "L%d [%s]  生命 %d/%d  古币 %d" % [
+				maxi(1, int(state.floor_index) + 1), NODE_NAMES.get(state.current_node_type, "起点"),
+				int(state.health), RunState.max_health_for_marks(state.positive_marks, state.negative_marks),
+				int(state.currency),
 			]
 			_button(card, "PrimaryButton", Rect2(352, 16, 104, 44),
 				"读档", resume_requested.emit.bind(slot_index, run_id))
@@ -157,7 +212,12 @@ func _build_card(row: int, slot_index: int, result: SettlementCoordinator.SlotRe
 
 
 func _show_seed_dialog(slot_index: int) -> void:
-	_open_dialog(slot_index, true, "输入种子", "")
+	_open_dialog(slot_index, true, "输入种子 · 选择角色与武器", "")
+	for choice: Button in _characters.get_children():
+		var id := str(choice.name)
+		choice.disabled = CharacterSkinCatalog.available_skins(id, _owned).is_empty()
+		choice.text = CHARACTERS[id] + ("\n科技树招募" if choice.disabled else "")
+	_pick_character("hermo")
 	_seed_input.text = str(RouteView.DEFAULT_SEED)
 	(_weapons.get_child(0) as Button).button_pressed = true
 	# Default focus lets touch players confirm the supplied seed without opening the keyboard.
@@ -178,6 +238,8 @@ func _open_dialog(slot_index: int, is_seed: bool, heading: String, hint: String)
 	_dialog_hint.text = hint
 	_seed_input.visible = is_seed
 	_weapons.visible = is_seed
+	_characters.visible = is_seed
+	_skin.visible = is_seed
 	_dialog.show()
 	arm_input_grace()
 
@@ -200,4 +262,5 @@ func _confirm_dialog() -> void:
 	if seed_value < 0:
 		_dialog_hint.text = RouteView.SEED_ERROR_TEXT
 		return
-	start_requested.emit(_picked_slot, seed_value, str(_weapon_group.get_pressed_button().name))
+	start_requested.emit(_picked_slot, seed_value, str(_weapon_group.get_pressed_button().name),
+		_character, _skins.get(_character, "default"))

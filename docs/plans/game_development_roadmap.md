@@ -53,6 +53,7 @@
 | 阶段 3.5（`640×360` 逻辑视口与 `ChillBitmap 16px` 单字库专项） | [阶段 3.5 原决策计划（历史）](https://github.com/Endercloud001/PixelGameDemo/blob/7e38a742276758e3224182a0e94a5d5787c8ff4b/docs/plans/phase3.5-resolution-decision-plan.md) | [访谈纪要](../grilling/2026-12-09-phase3.5-resolution-grilling.md) · [ADR-0005](../ADRs/0005-logical-resolution-and-ui-font.md) · 原型指针 `origin/prototype/ui-clarity@0615e82`（不合入 `main`） |
 | 阶段 4（武器与构筑广度，Issues `#75–#81`） | [`../archived/stage-4/`](../archived/stage-4/) | [G8 复盘](../retro/retro_%2375-%2381_stage4_weapons_and_build.md) · [ADR-0006](../ADRs/0006-four-weapons-and-build-carryover.md) |
 | 阶段 5（内容广度，Issues `#93–#104`） | [`../archived/stage-5/`](../archived/stage-5/) | [G8 复盘](../retro/retro_%2393-%23104_stage5_content_breadth.md) · [ADR-0007](../ADRs/0007-stage5-content-breadth-architecture.md) · 原型指针 `origin/prototype/t5-5-telegraph@e3e296a`、`origin/prototype/d4-cat@fad574e`（不合入 `main`） |
+| 阶段 6（局外成长与重开循环，Issues `#124–#133`） | [`../archived/stage-6/`](../archived/stage-6/) | [G8 复盘](../retro/retro_%23124-%23133_stage6_meta_progression.md) · [G1 访谈](../grilling/2026-12-16-stage6-grilling.md) · [ADR-0010](../ADRs/0010-stage6-meta-progression-and-save-migration.md) |
 
 表中的 PR 编号只作历史追溯，不代表当前状态；`docs/archived/` 由归档只读守卫保护，内容不再更新。
 
@@ -104,7 +105,7 @@
 | 呈现层工程基线已接入正常开局。主战斗房为 `room_01_scale2x.tscn`（`1280×360`、`world_scale = 2.0`、`zoom = (1, 1)`）；接入 96×96 猫娘与四武器叠层、奇美拉部件和多判定框、三主题 32×32 灰盒图集及逐敌人 PNG 预算。 | [ADR-0008](../ADRs/0008-art-pipeline-96px-and-modular-boss.md) · [美术协作指南](../guides/art_collaboration_pipeline.md) · [PR #118](https://github.com/Endercloud001/PixelGameDemo/pull/118) |
 | PR #118 通过 Windows 导出烟测和 Android API 34 模拟器的 24 节点回归。 | 同一轮 [PR CI](https://github.com/Endercloud001/PixelGameDemo/pull/118/checks) 可追溯。目标设备的触屏、完整战斗 FPS 与 PSS 由真实设备单独复验，阶段 5 真机数据有自己的候选 SHA。 |
 
-**阶段 6 尚未启动。** §6.6 的五份定案是规格输入。阶段 6 落地局外成长与交互，阶段 7 制作正式视听资产并在双端验证。跨阶段的换武器数值校准由 [#88](https://github.com/Endercloud001/PixelGameDemo/issues/88) 跟踪；阶段 5 已完成契约池扩充和复查，剩余工作聚焦基础武器数值及转换定价。
+**阶段 6 已收口并归档**（Issues `#124–#133`，[阶段 6 归档](../archived/stage-6/) · [G8 复盘](../retro/retro_%23124-%23133_stage6_meta_progression.md) · [ADR-0010](../ADRs/0010-stage6-meta-progression-and-save-migration.md)）：已交付 25 节点 / 55 M 科技树、局外 `v1→v2` 与局内 `v1→v2→v3` 显式迁移及开局快照、176 契约与 31 事件（五款小游戏跨三层）、四角色选人、三栏状态卡、纯景观主界面、暂停与统一设置（三套 UI 主题/双音量/触屏微调）、图鉴书本目录、单视图三步重选武器与终局下滚结算。**阶段 7 尚未启动**，下一步按 §6.6 定案与 ASF / earshot 管线制作正式视听资产并在双端复验。跨阶段平衡跟踪见 [#88](https://github.com/Endercloud001/PixelGameDemo/issues/88)（已按 ADR-0010 新口径完成双池最低验证与反套利复查）。
 
 ### 4.2 历史基线（截至阶段 3.5 收口）
 

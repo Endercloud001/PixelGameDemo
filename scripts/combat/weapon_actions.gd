@@ -70,6 +70,7 @@ var melee_mechanics: Dictionary = {}
 var melee_landed := false
 var is_second_slash := false
 var _mechanics: Dictionary = {}
+var _hit_triggers: Dictionary = {}
 
 var _longsword: LongswordSlash
 var _blades := LongswordSlash.new(2, 3, 6, 5, Rect2(6, -10, 25, 20))
@@ -112,6 +113,12 @@ func reset() -> void:
 func configure_mechanics(marks: Array) -> void:
 	var previous := _mechanics
 	_mechanics = RunBuild.mechanic_parameters(marks, weapon_id)
+	_hit_triggers.clear()
+	for key: String in _mechanics:
+		var id := key.trim_prefix("-")
+		var definition: Dictionary = ContractDraft.MECHANICS[id]
+		if definition.has("trigger"):
+			_hit_triggers[id] = definition.trigger
 	for id in ["super_beam", "petrification", "ice_lance", "time_distortion"]:
 		if previous.has(id) != _mechanics.has(id):
 			_staff_charge_hp = 0
@@ -206,6 +213,44 @@ func mechanic(id: String) -> Dictionary:
 
 func penalty(id: String, key: String, fallback: float) -> float:
 	return float(mechanic("-" + id).get(key, fallback))
+
+
+## 在扣血前一次性判定。正负栏各自生效，净化不影响命中收益。
+func hit_modifiers(player: Player, enemy: Enemy, kind: String, world_scale: float) -> Dictionary:
+	var result := {}
+	for id: String in _hit_triggers:
+		if _matches_hit(_hit_triggers[id], player, enemy, kind, world_scale):
+			var params := mechanic(id)
+			if params.is_empty():
+				continue
+			var key: String = ContractDraft.MECHANICS[id].upgrade
+			if key == "damage_scale":
+				result[key] = result.get(key, 1.0) * params[key]
+			else:
+				result[key] = result.get(key, 0.0) + params[key]
+		else:
+			result["damage_scale"] = result.get("damage_scale", 1.0) * penalty(id, "direct_damage_scale", 1.0)
+	return result
+
+
+func _matches_hit(trigger: String, player: Player, enemy: Enemy, kind: String, world_scale: float) -> bool:
+	match trigger:
+		"opener": return not is_second_slash and enemy.get_health() == enemy.get_max_health()
+		"weakened": return enemy.get_health() * 2 <= enemy.get_max_health()
+		"fresh": return enemy.get_health() == enemy.get_max_health()
+		"injured": return enemy.get_health() < enemy.get_max_health()
+		"healthy": return player.get_health() * 2 > player.get_max_health()
+		"wounded": return player.get_health() * 2 <= player.get_max_health()
+		"shield": return player.get_barrier() > 0
+		"first": return not is_second_slash
+		"second": return is_second_slash
+		"near", "far":
+			var distance := player.get_visual_anchor().distance_to(enemy.get_visual_anchor())
+			return (distance <= 80.0 * world_scale) == (trigger == "near")
+		"tap": return kind == "tap"
+		"hold": return kind == "hold"
+		"cast": return kind in ["hold", "super_beam"]
+	return false
 
 
 func allows_bow_charge() -> bool:

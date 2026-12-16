@@ -151,6 +151,8 @@ static func replacement_text(contract: Dictionary, positive: Array) -> String:
 static func describe_mark(mark: Variant) -> String:
 	if not mark is Dictionary:
 		return NO_NEGATIVE_TEXT
+	if mark.get("enhanced", false) and mark.has("enhanced_description"):
+		return str(mark.enhanced_description)
 	if mark.has("description"):
 		return str(mark["description"])
 	var effect: String = str(mark.get("effect", ""))

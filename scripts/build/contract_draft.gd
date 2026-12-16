@@ -83,6 +83,54 @@ const MECHANICS := {
 			"slow_ticks", "direct_damage_scale"]},
 	"siphon_orb": {"weapon": "staff", "group": "", "upgrade": "heal_ratio",
 		"params": ["heal_ratio", "barrier_ratio", "direct_damage_scale"]},
+	"first_edge": {"weapon": "longsword", "group": "", "upgrade": "damage_scale", "trigger": "fresh",
+		"params": ["damage_scale", "direct_damage_scale"]},
+	"ambush": {"weapon": "dual_blades", "group": "", "upgrade": "damage_scale", "trigger": "opener",
+		"params": ["damage_scale", "direct_damage_scale"]},
+	"long_draw": {"weapon": "bow", "group": "", "upgrade": "damage_scale", "trigger": "far",
+		"params": ["damage_scale", "direct_damage_scale"]},
+	"iron_oath": {"weapon": "longsword", "group": "", "upgrade": "barrier_ratio", "trigger": "healthy",
+		"params": ["barrier_ratio", "direct_damage_scale"]},
+	"cross_guard": {"weapon": "dual_blades", "group": "", "upgrade": "barrier_ratio", "trigger": "first",
+		"params": ["barrier_ratio", "direct_damage_scale"]},
+	"close_guard": {"weapon": "bow", "group": "", "upgrade": "barrier_ratio", "trigger": "near",
+		"params": ["barrier_ratio", "direct_damage_scale"]},
+	"red_return": {"weapon": "longsword", "group": "", "upgrade": "heal_ratio", "trigger": "wounded",
+		"params": ["heal_ratio", "direct_damage_scale"]},
+	"second_wind": {"weapon": "dual_blades", "group": "", "upgrade": "heal_ratio", "trigger": "second",
+		"params": ["heal_ratio", "direct_damage_scale"]},
+	"quick_drain": {"weapon": "bow", "group": "", "upgrade": "heal_ratio", "trigger": "tap",
+		"params": ["heal_ratio", "direct_damage_scale"]},
+	"bell_strike": {"weapon": "longsword", "group": "", "upgrade": "echo_ratio", "trigger": "shield",
+		"params": ["echo_ratio", "direct_damage_scale"]},
+	"twin_echo": {"weapon": "dual_blades", "group": "", "upgrade": "echo_ratio", "trigger": "second",
+		"params": ["echo_ratio", "direct_damage_scale"]},
+	"split_echo": {"weapon": "bow", "group": "", "upgrade": "echo_ratio", "trigger": "hold",
+		"params": ["echo_ratio", "direct_damage_scale"]},
+	"ankle_cut": {"weapon": "longsword", "group": "", "upgrade": "slow_ratio", "trigger": "injured",
+		"params": ["slow_ratio", "direct_damage_scale"]},
+	"frost_fang": {"weapon": "dual_blades", "group": "", "upgrade": "slow_ratio", "trigger": "first",
+		"params": ["slow_ratio", "direct_damage_scale"]},
+	"pin_shot": {"weapon": "bow", "group": "", "upgrade": "slow_ratio", "trigger": "fresh",
+		"params": ["slow_ratio", "direct_damage_scale"]},
+	"last_stand": {"weapon": "longsword", "group": "", "upgrade": "damage_scale", "trigger": "wounded",
+		"params": ["damage_scale", "direct_damage_scale"]},
+	"blood_chase": {"weapon": "dual_blades", "group": "", "upgrade": "damage_scale", "trigger": "injured",
+		"params": ["damage_scale", "direct_damage_scale"]},
+	"finisher": {"weapon": "bow", "group": "", "upgrade": "damage_scale", "trigger": "weakened",
+		"params": ["damage_scale", "direct_damage_scale"]},
+	"iron_echo": {"weapon": "longsword", "group": "", "upgrade": "echo_ratio", "trigger": "healthy",
+		"params": ["echo_ratio", "direct_damage_scale"]},
+	"blade_vault": {"weapon": "dual_blades", "group": "", "upgrade": "barrier_ratio", "trigger": "second",
+		"params": ["barrier_ratio", "direct_damage_scale"]},
+	"mana_shell": {"weapon": "staff", "group": "", "upgrade": "barrier_ratio", "trigger": "tap",
+		"params": ["barrier_ratio", "direct_damage_scale"]},
+	"ward_break": {"weapon": "longsword", "group": "", "upgrade": "damage_scale", "trigger": "shield",
+		"params": ["damage_scale", "direct_damage_scale"]},
+	"fatal_dance": {"weapon": "dual_blades", "group": "", "upgrade": "damage_scale", "trigger": "second",
+		"params": ["damage_scale", "direct_damage_scale"]},
+	"pulse_echo": {"weapon": "staff", "group": "", "upgrade": "echo_ratio", "trigger": "cast",
+		"params": ["echo_ratio", "direct_damage_scale"]},
 }
 ## 已注册、能在 Player/RoomCombat 中真实结算的契约效果键。
 const EFFECTS: Array[String] = [
@@ -110,6 +158,11 @@ const INITIAL_OFFSET_PERMILLE := -500
 const RARITY_WEIGHTS_PERMILLE := {"common": 6000, "rare": 3700, "epic": 300}
 const OFFSET_STEP_PERMILLE := 50
 const OFFSET_CAP_PERMILLE := 2000
+
+
+static var _mechanics_by_id := {}
+static var _mechanics_by_mark := {}
+static var _paired_ids := {}
 
 
 static func load_catalog(path: String) -> Array:
@@ -180,11 +233,54 @@ static func is_available(contract: Dictionary, weapon_id: String) -> bool:
 	return kind == "general" or kind == weapon_id or (kind == "sword" and weapon_id == DEFAULT_WEAPON)
 
 
+static func _index_mechanics() -> void:
+	if not _mechanics_by_id.is_empty():
+		return
+	var catalog := load_catalog(CATALOG_PATH)
+	_paired_ids = load_counterparts(catalog)
+	for entry: Dictionary in catalog:
+		if entry.has("mechanic_id"):
+			_mechanics_by_id[entry.id] = entry
+			_mechanics_by_mark[entry.mark.id] = entry
+			_mechanics_by_mark[entry.negative_mark.id] = entry
+
+
+static func mechanic_for_mark(mark: Dictionary) -> Dictionary:
+	_index_mechanics()
+	var entry: Dictionary = _mechanics_by_mark.get(mark.get("id"), {})
+	if entry.is_empty() or "mechanic." + str(entry.mechanic_id) != mark.get("effect"):
+		return {}
+	return entry
+
+
+## 同组映射对称且可传递。只要本局可抽到组内来源，过层后就能继承目标。
+## 旧局只认冻结目录，不借当前节点或新增对位扩大范围。
+static func can_hold_mechanic(mark: Dictionary, opening: Dictionary, floors_cleared: int) -> bool:
+	var entry := mechanic_for_mark(mark)
+	if entry.is_empty() or mark.get("source_contract_id", entry.id) != entry.id:
+		return false
+	if in_pool(entry, mark.kind, opening):
+		return true
+	if floors_cleared < 1 or opening.content_mode != RunContent.CURRENT:
+		return false
+	for source in _paired_ids[entry.id].values():
+		if source != null and RunContent.includes(_mechanics_by_id[source], opening):
+			return true
+	return false
+
+
 static func in_pool(contract: Dictionary, weapon_id: String, snapshot: Dictionary) -> bool:
 	if not is_available(contract, weapon_id):
 		return false
 	if snapshot.get("content_mode") == RunContent.LEGACY:
 		return contract.id in RunContent.LEGACY_CONTRACTS
+	# 旧候选可能没有节点字段。不能用存档自报的节点给锁定机制放行。
+	if contract.has("mechanic_id") and snapshot.get("content_mode") == RunContent.CURRENT:
+		_index_mechanics()
+		var canonical: Dictionary = _mechanics_by_id.get(contract.id, {})
+		if canonical.is_empty() or canonical.mechanic_id != contract.mechanic_id:
+			return false
+		return RunContent.includes(canonical, snapshot)
 	return RunContent.includes(contract, snapshot)
 
 
@@ -375,7 +471,7 @@ static func next_mark_contract(catalog: Array, mark: Dictionary) -> Dictionary:
 				var upgraded := contract.duplicate(true)
 				upgraded["params"].merge(contract["enhanced"], true)
 				upgraded["mark"]["amount"] = 1.0
-				upgraded["mark"]["description"] = "强化 " + candidate["description"]
+				upgraded["mark"]["description"] = candidate.get("enhanced_description", "强化 " + candidate["description"])
 				return upgraded
 			continue
 		if not source.is_empty() and tier_family(contract["id"]) != family:

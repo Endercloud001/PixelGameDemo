@@ -193,7 +193,7 @@ func test_two_routes_per_weapon_split_sweep_from_single_target_burst() -> void:
 func test_shared_sweep_goal_pairs_bidirectionally_while_signature_epics_stay_null() -> void:
 	var catalog := _catalog()
 	var mappings := ContractDraft.load_counterparts(catalog)
-	assert_int(mappings.size()).is_equal(104)
+	assert_array(mappings.keys().filter(func(id): return id in RunContent.LEGACY_CONTRACTS)).has_size(104)
 	assert_str(mappings["longsword_cleave_arc"]["dual_blades"]).is_equal("dual_blades_whirl_blades")
 	assert_str(mappings["dual_blades_whirl_blades"]["longsword"]).is_equal("longsword_cleave_arc")
 	# T5c 按 G1-C Q2 把同一「范围清场」目标补齐到远程：稀有横扫组扩成四武器同档。
@@ -281,7 +281,7 @@ func test_execution_penalizes_healthy_targets() -> void:
 
 ## 商店净化去掉 -execution 后，健康目标不再吃 0.7 降伤，主判定恢复全额。
 func test_purified_execution_restores_full_damage_on_healthy_targets() -> void:
-	var state := RunState.new(5)
+	var state := RunState.new(5, [], "longsword", [3])
 	var shop := _advance_with_contracts(state, RouteGenerator.TYPE_SHOP, ["longsword_execution"])
 	assert_bool(state.advance_to(0, shop)).is_true()
 	assert_bool(state.begin_node_option()).is_true()
@@ -390,7 +390,7 @@ func test_rest_enhance_covers_every_new_mechanic(contract_id: String, weapon: St
 			["dual_blades_overdrive", "dual_blades", "damage_bonus_scale", 1.4],
 		]) -> void:
 	var contract := _contract(contract_id)
-	var state := RunState.new(11, [], weapon)
+	var state := RunState.new(11, [], weapon, [3, 4])
 	assert_bool(state.advance_to(0, 0)).is_true()
 	state.begin_battle()
 	assert_bool(state.report_battle_result(true)).is_true()
@@ -428,7 +428,7 @@ func test_shop_purify_covers_every_new_mechanic(contract_id: String, weapon: Str
 			["dual_blades_overdrive", "dual_blades"],
 		]) -> void:
 	var contract := _contract(contract_id)
-	var state := RunState.new(5, [], weapon)
+	var state := RunState.new(5, [], weapon, [3, 4])
 	var shop := _advance_with_contracts(state, RouteGenerator.TYPE_SHOP, [contract_id])
 	assert_bool(state.advance_to(0, shop)).is_true()
 	assert_bool(state.begin_node_option()).is_true()
@@ -541,7 +541,7 @@ func _tracked_mark(contract: Dictionary, key: String, claim_id: int) -> Dictiona
 
 
 func _pending_reward(weapon_id: String, ids: Array) -> RunState:
-	var state := RunState.new(1, [], weapon_id)
+	var state := RunState.new(1, [], weapon_id, [3, 4])
 	state.advance_to(0, 0)
 	state.begin_battle()
 	state.report_battle_result(true)

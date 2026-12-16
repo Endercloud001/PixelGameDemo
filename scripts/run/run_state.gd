@@ -411,6 +411,10 @@ func commit_weapon_reselect(target := "", candidate_ids: Array = [], confirmed_i
 		var draft := WeaponCarryoverScript.select(preview_weapon_reselect(target), candidate_ids, confirmed_ids)
 		if draft.is_empty():
 			return false
+		for mark: Dictionary in draft.selected_marks:
+			if mark.effect.begins_with("mechanic.") and not ContractDraft.can_hold_mechanic(
+					mark, _opening, floors_cleared):
+				return false
 		var old_max := effective_max_health()
 		weapon_id = target
 		positive_marks = draft["positive_marks"]

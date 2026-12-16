@@ -251,12 +251,16 @@ static func _state_error(state: Dictionary, version: int) -> String:
 		return "owned_benedictions"
 	if not _unique_strings(state.get("seen_event_ids")):
 		return "seen_event_ids"
+	var opening: Dictionary = state.run_start_snapshot if version >= 3 else RunContent.legacy()
 	for field: String in ["selected_marks", "positive_marks", "negative_marks"]:
 		var marks: Variant = state.get(field)
 		if not marks is Array:
 			return field
 		for mark: Variant in marks:
 			if not _valid_mark(mark) or mark["kind"] not in ["general", state["weapon_id"]]:
+				return field
+			if mark.effect.begins_with("mechanic.") and not ContractDraft.can_hold_mechanic(
+					mark, opening, int(state.floors_cleared)):
 				return field
 	if version >= 2 and not _valid_claims(state):
 		return "claim_id"

@@ -51,7 +51,7 @@ func _init_workload() -> void:
 	# A real lethal staff hit seeds the burn pool using the catalog duration and radius.
 	var health := target.get_health()
 	_combat._apply_damage(target, _player.weapon_actions.next_attack_id(), health,
-		_player.global_position, health, "primary", 0.0, false, "tap")
+		_player.global_position, "primary", 0.0, false, "tap")
 	var shots: Array = []
 	for index in 8:
 		shots.append({"origin": _player.get_visual_anchor() + Vector2(12 + index * 5, -30),

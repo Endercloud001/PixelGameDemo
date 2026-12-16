@@ -78,6 +78,8 @@ var _resume_error := ""
 var _settlement: SettlementCoordinator
 var _settlement_text := ""
 
+@onready var _tech_tree_view := TechTreeView.new()
+
 @onready var _title_view: TitleView = $TitleView
 @onready var _slot_view: SaveSlotView = $SaveSlotView
 @onready var _route_view: RouteView = $RouteView
@@ -117,6 +119,12 @@ func _ready() -> void:
 	_route_view.node_selected.connect(_on_node_selected)
 	_route_view.get_node("SeedInput").hide()
 	_route_view.get_node("SeedSubmit").hide()
+	_tech_tree_view.name = "TechTreeView"
+	_tech_tree_view.layer = _title_view.layer
+	_tech_tree_view.hide()
+	add_child(_tech_tree_view)
+	_tech_tree_view.back_requested.connect(_show_title)
+	_title_view.tech_tree_requested.connect(_show_tech_tree)
 	_title_view.start_requested.connect(_show_slots)
 	_title_view.reset_confirmed.connect(_on_reset_meta_confirmed)
 	_slot_view.back_requested.connect(_show_title)
@@ -152,6 +160,11 @@ func _ready() -> void:
 	_show_title()
 
 
+func _show_tech_tree() -> void:
+	_title_view.hide()
+	_tech_tree_view.show_tree(_settlement)
+
+
 func _show_title() -> void:
 	_settlement.reconcile()
 	_present_title()
@@ -164,6 +177,8 @@ func _present_title(error_text: String = "") -> void:
 	_slot_index = -1
 	_run_id = ""
 	_route = []
+	_tech_tree_view.hide()
+	_title_view.coordinator = _settlement
 	_title_view.show_title(_settlement.read_meta(), error_text)
 
 

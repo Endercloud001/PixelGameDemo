@@ -88,10 +88,10 @@ static func derive_contract_seed(
 
 
 ## 顶档契约三选一：基础稀有度权重（偏移 0）、独立确定性种子、不读写战斗怜悯。
-static func draw_contracts(session: MinigameSession) -> Array:
+static func draw_contracts(session: MinigameSession, snapshot: Dictionary = {}) -> Array:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = session.contract_seed
-	return ContractDraft.draw(_contracts(), 0, rng, session.weapon_id)
+	return ContractDraft.draw(_contracts(), 0, rng, session.weapon_id, snapshot)
 
 
 static func draw_contracts_for(

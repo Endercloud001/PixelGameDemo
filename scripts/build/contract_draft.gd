@@ -174,6 +174,14 @@ static func is_available(contract: Dictionary, weapon_id: String) -> bool:
 	return kind == "general" or kind == weapon_id or (kind == "sword" and weapon_id == DEFAULT_WEAPON)
 
 
+static func in_pool(contract: Dictionary, weapon_id: String, snapshot: Dictionary) -> bool:
+	if not is_available(contract, weapon_id):
+		return false
+	if snapshot.get("content_mode") == RunContent.LEGACY:
+		return contract.id in RunContent.LEGACY_CONTRACTS
+	return RunContent.includes(contract, snapshot)
+
+
 static func validate(catalog: Array) -> Array[String]:
 	var errors := DataValidator.validate_unique_ids(catalog, "contracts")
 	var counts := {}
@@ -209,6 +217,8 @@ static func validate_contract(entry: Dictionary, where: String) -> Array[String]
 	var errors := DataValidator.validate_required_fields(entry, ["id", "rarity", "mark", "negative_mark"], where)
 	if not DataValidator.is_non_empty_string(entry.get("id")):
 		errors.append("%s.id 非法" % where)
+	if not RunContent.valid_unlock(entry.get("unlock_node", 0)):
+		errors.append("%s.unlock_node 非法" % where)
 	var rarity: Variant = entry.get("rarity")
 	if not rarity is String or rarity not in RARITIES:
 		errors.append("%s 的稀有度非法：%s" % [where, rarity])
@@ -381,6 +391,7 @@ static func tier_family(contract_id: String) -> String:
 ## 每个选项先按偏移权重独立掷稀有度，再从该档尚未抽中的契约里等概率取一份。
 static func draw(
 	catalog: Array, offset_permille: int, rng: RandomNumberGenerator, weapon_id: String = DEFAULT_WEAPON,
+	snapshot: Dictionary = {},
 ) -> Array:
 	if not is_weapon(weapon_id):
 		return []
@@ -389,7 +400,7 @@ static func draw(
 	for rarity in RARITIES:
 		pools[rarity] = []
 	for contract: Dictionary in catalog:
-		if is_available(contract, weapon_id):
+		if in_pool(contract, weapon_id, snapshot):
 			pools[contract["rarity"]].append(contract)
 	for pool: Array in pools.values():
 		if pool.size() < DRAW_SIZE:

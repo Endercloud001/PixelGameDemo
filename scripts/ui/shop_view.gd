@@ -3,7 +3,7 @@ extends CanvasLayer
 
 const ContractConflictDialogScript := preload("res://scripts/ui/contract_conflict_dialog.gd")
 
-## 640×360 的商店驻留界面：状态栏 + 2×3 货架 + 净化/刷新/离开 + 负印自选面板。
+## 640×360 的商店驻留界面：状态栏 + 3 或 4 份契约 + 3 份其他商品 + 净化/刷新/离开 + 负印自选面板。
 ##
 ## 购买、净化、刷新后只发出一次请求，由 RunController 调用 RunState 结算并回灌
 ## refresh_view()；只有「离开」才真正结束商店节点。所有可点区域都拦截鼠标与触点，
@@ -14,17 +14,17 @@ signal purify_requested(negative_index: int)
 signal refresh_requested
 signal leave_requested
 
-const SLOT_COUNT := 6
+const SLOT_COUNT := 7
 const SLOT_COLUMNS := 3
 const SLOT_SIZE := Vector2(200, 100)
 const SLOT_ORIGIN := Vector2(8, 52)
-const SLOT_STEP := Vector2(208, 104)
+const ROW_STEP := 104.0
 const SERVICE_SIZE := Vector2(196, 40)
 const SERVICE_Y := 260.0
 const SERVICE_STEP_X := 204.0
-const SERVICE_PURIFY := 6
-const SERVICE_REFRESH := 7
-const SERVICE_LEAVE := 8
+const SERVICE_PURIFY := 7
+const SERVICE_REFRESH := 8
+const SERVICE_LEAVE := 9
 const BORDER := 2.0
 const FILL_COLOR := Color(0.12, 0.11, 0.16)
 const CONTRACT_COLOR := Color(0.85, 0.68, 0.25)
@@ -106,7 +106,10 @@ func refresh_view() -> void:
 		_state.health, _state.effective_max_health(), _state.currency
 	]
 	for index in SLOT_COUNT:
-		_render_slot(index)
+		_slots[index].visible = index < _state.shop_slots().size()
+		if _slots[index].visible:
+			_layout_slot(index)
+			_render_slot(index)
 	_render_services()
 	_reason.text = _reason_text()
 	_update_focus_visual()
@@ -192,12 +195,27 @@ func close_purify_panel() -> void:
 	_locked = false
 
 
+func _contract_columns() -> int:
+	return ShopInventory.contract_count(_state.run_start_snapshot)
+
+
+func _layout_slot(index: int) -> void:
+	var top := _contract_columns()
+	var upper := index < top
+	var columns := top if upper else SLOT_COLUMNS
+	var step := (_shelf.size.x - SLOT_ORIGIN.x * 2) / columns
+	var card := _slots[index]
+	card.position = SLOT_ORIGIN + Vector2((index if upper else index - top) * step, 0 if upper else ROW_STEP)
+	card.size.x = step - 8
+	var fill := card.get_node("Fill") as ColorRect
+	fill.size.x = card.size.x - BORDER * 2
+	for label: Label in fill.get_children():
+		label.size.x = fill.size.x - 12
+
+
 func _build_slot(index: int) -> ColorRect:
 	var card := ColorRect.new()
 	card.name = "Slot%d" % index
-	card.position = SLOT_ORIGIN + Vector2(
-		(index % SLOT_COLUMNS) * SLOT_STEP.x, int(index / SLOT_COLUMNS) * SLOT_STEP.y
-	)
 	card.size = SLOT_SIZE
 	card.color = CONTRACT_COLOR
 	card.mouse_filter = Control.MOUSE_FILTER_STOP
@@ -358,10 +376,11 @@ func _render_slot(index: int) -> void:
 
 
 func _contract_detail(contract: Dictionary) -> String:
-	var detail := "正面：" + ContractView.describe_mark(contract.get("mark"))
+	var compact := _contract_columns() > SLOT_COLUMNS
+	var detail := ("" if compact else "正面：") + ContractView.describe_mark(contract.get("mark"))
 	var negative: Variant = contract.get("negative_mark")
 	if negative is Dictionary:
-		detail += "\n负面：" + ContractView.describe_mark(negative)
+		detail += ("\n" if compact else "\n负面：") + ContractView.describe_mark(negative)
 	return detail
 
 
@@ -386,7 +405,7 @@ func _reason_text() -> String:
 		return ""
 	var reasons: Array[String] = []
 	var slots := _state.shop_slots()
-	if slots.size() > ShopInventory.BENEDICTION_SLOT and not slots[ShopInventory.BENEDICTION_SLOT] is Dictionary:
+	if not slots.is_empty() and not slots.back() is Dictionary:
 		reasons.append("赐福已集齐" if _state.all_benedictions_owned() else "本期暂缺")
 	if _state.negative_marks.is_empty():
 		reasons.append("无负面印记，净化不可用")
@@ -609,7 +628,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if event is InputEventKey and event.pressed and not event.echo:
 		var keycode := (event as InputEventKey).keycode
-		if keycode >= KEY_1 and keycode <= KEY_6:
+		if keycode >= KEY_1 and keycode < KEY_1 + _state.shop_slots().size():
 			_focus_index = keycode - KEY_1
 			request_purchase(_focus_index)
 			get_viewport().set_input_as_handled()
@@ -659,26 +678,15 @@ func _handle_panel_key(event: InputEvent) -> void:
 
 
 func _move_focus(dx: int, dy: int) -> void:
-	if _focus_index < SLOT_COUNT:
-		var row := int(_focus_index / SLOT_COLUMNS)
-		var column := _focus_index % SLOT_COLUMNS
-		if dx != 0:
-			column = wrapi(column + dx, 0, SLOT_COLUMNS)
-		if dy > 0:
-			if row == 0:
-				row = 1
-			else:
-				_focus_index = SERVICE_PURIFY + column
-				_update_focus_visual()
-				return
-		elif dy < 0:
-			row = 0
-		_focus_index = row * SLOT_COLUMNS + column
+	var top := _contract_columns()
+	if _focus_index < top:
+		_focus_index = top + mini(_focus_index, 2) if dy > 0 else wrapi(_focus_index + dx, 0, top)
+	elif _focus_index < SERVICE_PURIFY:
+		var column := wrapi(_focus_index - top + dx, 0, 3)
+		_focus_index = column if dy < 0 else (SERVICE_PURIFY if dy > 0 else top) + column
 	else:
-		var service := _focus_index - SERVICE_PURIFY
-		if dx != 0:
-			service = wrapi(service + dx, 0, 3)
-		_focus_index = SLOT_COLUMNS + service if dy < 0 else SERVICE_PURIFY + service
+		var service := wrapi(_focus_index - SERVICE_PURIFY + dx, 0, 3)
+		_focus_index = (top if dy < 0 else SERVICE_PURIFY) + service
 	_update_focus_visual()
 
 

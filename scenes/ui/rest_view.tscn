@@ -49,17 +49,24 @@ vertical_alignment = 1
 
 [node name="Heal" type="Button" parent="Main"]
 offset_left = 96.0
-offset_top = 138.0
+offset_top = 130.0
 offset_right = 544.0
-offset_bottom = 190.0
+offset_bottom = 178.0
 
 
 [node name="Enhance" type="Button" parent="Main"]
 offset_left = 96.0
-offset_top = 202.0
+offset_top = 186.0
 offset_right = 544.0
-offset_bottom = 254.0
+offset_bottom = 234.0
 text = "强化印记"
+
+[node name="Draft" type="Button" parent="Main"]
+offset_left = 96.0
+offset_top = 242.0
+offset_right = 544.0
+offset_bottom = 290.0
+text = "缔结契约（确认抽取后不可返回）"
 
 [node name="EnhancePanel" type="Control" parent="."]
 offset_left = 0.0

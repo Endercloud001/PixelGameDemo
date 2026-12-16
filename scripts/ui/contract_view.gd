@@ -69,6 +69,9 @@ func _ready() -> void:
 
 func show_contracts(contracts: Array, state: RunState = null) -> void:
 	_state = state
+	$Title.text = "选择一份契约" if state == null or state.rest_contracts().is_empty() else (
+		"缔结契约 · " + weapon_name(state.weapon_id)
+	)
 	_conflict_confirmed = false
 	_conflict.dismiss()
 	_contracts = contracts.slice(0, CARD_COUNT)

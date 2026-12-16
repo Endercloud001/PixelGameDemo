@@ -1,7 +1,7 @@
 class_name RunSaveCodec
 extends RefCounted
 
-const RUN_SLOT_SCHEMA_VERSION := 2
+const RUN_SLOT_SCHEMA_VERSION := 3
 const ROUTE_VERSION := 1
 const MAP := "map"
 const CONTRACT_DRAFT := "contract_draft"
@@ -26,7 +26,7 @@ static func store(save_root: String, slot: int) -> SaveStore:
 
 static func schema(slot: int, validator: Callable = Callable()) -> SaveSchema:
 	var accept := validator if validator.is_valid() else _accept_payload.bind(slot)
-	return SaveSchema.new(RUN_SLOT_SCHEMA_VERSION, {1: _migrate_v1}, accept)
+	return SaveSchema.new(RUN_SLOT_SCHEMA_VERSION, {1: _migrate_v1, 2: _migrate_v2}, accept)
 
 
 static func _accept_payload(payload: Dictionary, version: int, slot: int) -> bool:
@@ -40,6 +40,17 @@ static func _migrate_v1(payload: Dictionary) -> Dictionary:
 		if state.get("selected_marks") is Array and state.get("positive_marks") is Array and state.get("negative_marks") is Array:
 			_migrate_claims(state)
 	return normalized
+
+
+static func _migrate_v2(payload: Dictionary) -> Dictionary:
+	# 仅含结算回执的档案没有局内状态。
+	var state: Variant = payload.get("run_state")
+	if state is Dictionary:
+		state["character_id"] = "hermo"
+		state["run_start_snapshot"] = RunContent.legacy()
+		state["rest_draft_used"] = false
+		state["rest_contracts"] = []
+	return payload
 
 
 static func _normalize_v1(payload: Dictionary) -> Dictionary:
@@ -156,7 +167,7 @@ static func validation_error(
 ) -> String:
 	if version == 1:
 		payload = _normalize_v1(payload.duplicate(true))
-	elif version != RUN_SLOT_SCHEMA_VERSION:
+	elif version not in [2, RUN_SLOT_SCHEMA_VERSION]:
 		return "schema_version"
 	if not _integer(slot, 0, 2) or not _integer(payload.get("slot_index"), slot, slot):
 		return "slot_index"
@@ -186,9 +197,11 @@ static func validation_error(
 	var phase: Variant = payload.get("resume_phase")
 	if not phase is String or not _valid_phase(phase, state, node_type):
 		return "resume_phase"
+	if version >= 3 and not _valid_rest(state, phase, node_type):
+		return "run_state.rest_contracts"
 	if not _valid_timing(payload.get("timing")):
 		return "timing"
-	if not _valid_offered(payload.get("offered_contracts"), phase, state["weapon_id"]):
+	if not _valid_offered(payload.get("offered_contracts"), phase, state["weapon_id"], state.get("run_start_snapshot", RunContent.legacy())):
 		return "offered_contracts"
 	if not _valid_shop(state, phase):
 		return "run_state.shop_state"
@@ -201,6 +214,11 @@ static func validation_error(
 
 
 static func _state_error(state: Dictionary, version: int) -> String:
+	if version >= 3:
+		if not DataValidator.is_non_empty_string(state.get("character_id")):
+			return "character_id"
+		if not RunContent.valid(state.get("run_start_snapshot")):
+			return "run_start_snapshot"
 	if not ContractDraft.is_weapon(state.get("weapon_id")):
 		return "weapon_id"
 	if state.has("initial_weapon_id") and not ContractDraft.is_weapon(state["initial_weapon_id"]):
@@ -240,7 +258,7 @@ static func _state_error(state: Dictionary, version: int) -> String:
 		for mark: Variant in marks:
 			if not _valid_mark(mark) or mark["kind"] not in ["general", state["weapon_id"]]:
 				return field
-	if version == RUN_SLOT_SCHEMA_VERSION and not _valid_claims(state):
+	if version >= 2 and not _valid_claims(state):
 		return "claim_id"
 	if state["health"] > RunState.max_health_for_marks(state["positive_marks"], state["negative_marks"]):
 		return "health"
@@ -320,11 +338,11 @@ static func decode(record: Dictionary, slot: int) -> Dictionary:
 	var field := validation_error(payload, slot, version)
 	if not field.is_empty():
 		return {"error": ERR_INVALID_DATA, "field": field}
-	if version == 1:
-		payload = _migrate_v1(payload)
-		field = validation_error(payload, slot)
-		if not field.is_empty():
-			return {"error": ERR_INVALID_DATA, "field": field}
+	if version < RUN_SLOT_SCHEMA_VERSION:
+		var migrated := schema(slot).migrate(envelope, SaveSchema.RUN_SLOT)
+		if migrated.is_empty():
+			return {"error": ERR_INVALID_DATA, "field": "migration"}
+		payload = migrated.payload
 	if payload["resume_phase"] == TERMINAL_RECEIPT:
 		return {"error": ERR_BUSY, "field": TERMINAL_RECEIPT}
 	return {
@@ -358,6 +376,23 @@ static func _restore_state(payload: Dictionary) -> RunState:
 		for field in ["currency_spent", "currency_granted", "health_delta"]:
 			event["result"][field] = int(event["result"][field])
 	return RunState.from_snapshot(snapshot, route)
+
+
+static func _valid_rest(state: Dictionary, phase: String, node_type: String) -> bool:
+	var used: Variant = state.get("rest_draft_used")
+	var offers: Variant = state.get("rest_contracts")
+	if not used is bool or not offers is Array:
+		return false
+	if not used:
+		return offers.is_empty()
+	if node_type != RouteGenerator.TYPE_REST or not RunContent.unlocked(state.run_start_snapshot, 20):
+		return false
+	var any_action: bool = RunState.BENEDICTION_REST_ANY in state.owned_benedictions
+	if not any_action and (state.rest_heal_used or state.rest_enhance_used):
+		return false
+	if offers.is_empty():
+		return phase == MAP or (phase == REST and any_action)
+	return phase == REST and _valid_offered(offers, CONTRACT_DRAFT, state.weapon_id, state.run_start_snapshot)
 
 
 static func _valid_phase(phase: String, state: Dictionary, node_type: String) -> bool:
@@ -414,7 +449,7 @@ static func _valid_timing(timing: Variant) -> bool:
 	return is_equal_approx(timing["total_seconds"], timing["battle_seconds"] + timing["non_battle_seconds"])
 
 
-static func _valid_offered(offered: Variant, phase: String, weapon_id: String) -> bool:
+static func _valid_offered(offered: Variant, phase: String, weapon_id: String, opening: Dictionary) -> bool:
 	if not offered is Array:
 		return false
 	if phase != CONTRACT_DRAFT:
@@ -423,7 +458,7 @@ static func _valid_offered(offered: Variant, phase: String, weapon_id: String) -
 	if offered.size() != ContractDraft.DRAW_SIZE:
 		return false
 	for contract: Variant in offered:
-		if not _valid_contract(contract) or not ContractDraft.is_available(contract, weapon_id) or ids.has(contract["id"]):
+		if not _valid_contract(contract) or not ContractDraft.in_pool(contract, weapon_id, opening) or ids.has(contract["id"]):
 			return false
 		ids[contract["id"]] = true
 	return true
@@ -461,30 +496,31 @@ static func _valid_shop(state: Dictionary, phase: String) -> bool:
 			or not _integer(shop.get("shop_refresh_count"), 0, ShopRules.refresh_max_per_shop()):
 		return false
 	var slots: Variant = shop.get("slots")
-	if not slots is Array or slots.size() != ShopInventory.SLOT_COUNT:
+	var opening: Dictionary = state.get("run_start_snapshot", RunContent.legacy())
+	if not slots is Array or slots.size() != ShopInventory.slot_count(opening):
 		return false
 	var ids := {}
 	for index in slots.size():
 		var entry: Variant = slots[index]
-		if index == ShopInventory.BENEDICTION_SLOT and entry == null:
+		if index == slots.size() - 1 and entry == null:
 			continue
-		if not entry is Dictionary or not _valid_shop_slot(entry, index, state["weapon_id"]) or ids.has(entry["item_id"]):
+		if not entry is Dictionary or not _valid_shop_slot(entry, index, state["weapon_id"], opening) or ids.has(entry["item_id"]):
 			return false
 		ids[entry["item_id"]] = true
 	return true
 
 
-static func _valid_shop_slot(entry: Dictionary, index: int, weapon_id: String) -> bool:
+static func _valid_shop_slot(entry: Dictionary, index: int, weapon_id: String, opening: Dictionary) -> bool:
 	if not DataValidator.is_non_empty_string(entry.get("item_id")) or not entry.get("sold") is bool \
 			or not _integer(entry.get("base_price"), 1, SaveSchema.MAX_ENVELOPE_INTEGER) \
 			or not _integer(entry.get("price"), 1, int(entry["base_price"])):
 		return false
-	if index < ShopInventory.CONTRACT_SLOTS:
+	if index < ShopInventory.contract_count(opening):
 		var contract: Variant = entry.get("contract")
 		return entry.get("category") == ShopInventory.CATEGORY_CONTRACT \
 			and _valid_contract(contract) and contract["id"] == entry["item_id"] \
-			and ContractDraft.is_available(contract, weapon_id)
-	var is_supplement := index < ShopInventory.BENEDICTION_SLOT
+			and ContractDraft.in_pool(contract, weapon_id, opening)
+	var is_supplement := index < ShopInventory.slot_count(opening) - 1
 	var category := ShopInventory.CATEGORY_SUPPLEMENT if is_supplement else ShopInventory.CATEGORY_BENEDICTION
 	var item: Variant = entry.get("item")
 	if entry.get("category") != category or not item is Dictionary or item.get("id") != entry["item_id"]:
@@ -507,7 +543,7 @@ static func _event_error(state: Dictionary, lethal_id: Variant, phase: String) -
 		return "event_id"
 	var event := EventCatalog.find(event_id)
 	var floor_number: int = int(state["floor_index"]) + 1
-	if event.is_empty() or floor_number < event["floor_min"] or floor_number > event["floor_max"]:
+	if event.is_empty() or not EventCatalog.in_pool(event, floor_number, state.get("run_start_snapshot", RunContent.legacy())):
 		return "event_id"
 	var choices: Array = event["choices"]
 	if phase == EVENT_LETHAL_CONFIRM:

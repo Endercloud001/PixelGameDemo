@@ -19,6 +19,29 @@ func _state_at_shop(currency: int = 500, run_seed: int = SEED, owned: Array = []
 	return state
 
 
+func test_expanded_shelf_refreshes_all_four_contracts_and_sells_the_fourth() -> void:
+	var state := RunState.from_snapshot({
+		"seed_value": SEED, "floor_index": 0, "node_index": 3, "currency": 500,
+		"current_node_type": RouteGenerator.TYPE_SHOP,
+		"run_start_snapshot": RunContent.opening([21]),
+	})
+	assert_bool(state.begin_node_option()).is_true()
+	var initial := state.shop_slots()
+	assert_array(initial).has_size(7)
+	var ids := initial.map(func(slot): return slot.item_id)
+	assert_bool(state.commit_shop_refresh()).is_true()
+	var refreshed := state.shop_slots()
+	assert_array(refreshed.map(func(slot): return slot.category)).is_equal([
+		"contract", "contract", "contract", "contract", "supplement", "supplement", "benediction"
+	])
+	for i in 4:
+		assert_bool(refreshed[i].item_id in ids).is_false()
+	var balance := state.currency
+	assert_bool(state.commit_shop_purchase(3)).is_true()
+	assert_int(state.currency).is_equal(balance - refreshed[3].price)
+	assert_bool(state.commit_shop_purchase(3)).is_false()
+
+
 func _find_slot(state: RunState, category: String, effect_type: String = "") -> int:
 	var slots := state.shop_slots()
 	for index in slots.size():

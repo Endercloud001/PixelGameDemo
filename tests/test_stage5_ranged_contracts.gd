@@ -764,17 +764,17 @@ func test_ranged_signature_epic_becomes_surplus_points_in_one_screen(weapon: Str
 	assert_str(state.positive_marks[0]["source_contract_id"]).is_equal(chosen)
 
 
-# --- 阶段 4 旧 v2 存档零迁移 -------------------------------------------------
+# --- 阶段 4 旧 v2 存档迁移 -------------------------------------------------
 
 
 func test_stage4_v2_checkpoint_still_loads_and_carries_new_mechanic_marks() -> void:
-	# 1) 阶段 4 冻结的 v2 存档仍零迁移可读：不新增字段、不改写既有领取。
+	# 1) 阶段 4 冻结的 v2 存档迁移后保留既有领取。
 	var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(FROZEN_STAGE4_V2))
 	assert_bool(parsed is Dictionary).is_true()
 	if not parsed is Dictionary:
 		return
 	var record: Dictionary = parsed
-	assert_bool(RunSaveCodec.validation_error(record["payload"], 1).is_empty()).is_true()
+	assert_str(RunSaveCodec.validation_error(record["payload"], 1, int(record["schema_version"]))).is_empty()
 	var legacy := RunSaveCodec.decode(record, 1)
 	assert_int(int(legacy["error"])).is_equal(OK)
 	var legacy_state := legacy["state"] as RunState
@@ -783,7 +783,7 @@ func test_stage4_v2_checkpoint_still_loads_and_carries_new_mechanic_marks() -> v
 		return
 	assert_str(legacy_state.weapon_id).is_equal("longsword")
 	assert_int(legacy_state.positive_marks.size()).is_equal(3)
-	# 2) 同一 v2 run_state 结构可在弓局内直接携带本切片新机制，读回后即可结算。
+	# 2) 当前 run_state 结构可在弓局内直接携带本切片新机制，读回后即可结算。
 	var state := _pending_reward("bow", ["bow_blast_shot", "bow_hunter_mark"])
 	var restored := RunState.from_snapshot(state.snapshot())
 	assert_str(restored.weapon_id).is_equal("bow")

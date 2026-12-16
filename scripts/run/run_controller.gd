@@ -129,6 +129,7 @@ func _ready() -> void:
 	_shop_view.purify_requested.connect(_on_shop_purify_requested)
 	_shop_view.refresh_requested.connect(_on_shop_refresh_requested)
 	_shop_view.leave_requested.connect(_on_shop_leave_requested)
+	_rest_view.draft_requested.connect(submit_rest_draft)
 	_rest_view.heal_requested.connect(submit_rest_heal)
 	_rest_view.enhance_requested.connect(submit_rest_enhance)
 	_rest_view.leave_requested.connect(submit_rest_leave)
@@ -231,7 +232,11 @@ func start_run(
 	_save_store = store
 	_revision = _start_slot_revision(previous) if error == OK else -1
 	_run_id = Crypto.new().generate_random_bytes(16).hex_encode()
-	_run_state = RunState.new(seed_value, [], weapon_id)
+	var meta := _settlement.read_meta()
+	var nodes: Array = []
+	if meta.status == SaveStore.Status.OK:
+		nodes = TechTree.new().gameplay_snapshot(meta.envelope.payload.unlocked_nodes)
+	_run_state = RunState.new(seed_value, [], weapon_id, nodes)
 	_route = _run_state.get_route()
 	_route_view.set_seed_text(str(seed_value))
 	_resume_phase = RunSaveCodec.MAP
@@ -684,7 +689,7 @@ func choose_event_top_reward(branch: String) -> bool:
 	if branch != "contract":
 		return false
 	# 复用战后三选一的抽牌与 UI，但不写 `contract_draft` 相位、不读写战斗怜悯。
-	_minigame_contracts = MinigameSession.draw_contracts(_minigame_session)
+	_minigame_contracts = MinigameSession.draw_contracts(_minigame_session, _run_state.run_start_snapshot)
 	if _minigame_contracts.size() != ContractDraft.DRAW_SIZE:
 		_minigame_contracts = []
 		return false
@@ -836,6 +841,25 @@ func submit_node_option_leave() -> bool:
 	return _node_option_view.submit_leave() and not _awaiting_node_option
 
 
+func submit_rest_draft() -> bool:
+	if _checkpoint_error != OK or not _awaiting_rest or not _run_state.begin_rest_draft():
+		return false
+	_checkpoint(RunSaveCodec.REST)
+	if _checkpoint_error == OK:
+		_present_rest()
+	return true
+
+
+func _present_rest() -> void:
+	var offers := _run_state.rest_contracts()
+	if offers.is_empty():
+		_rest_view.show_rest(_run_state)
+	else:
+		_rest_view.hide()
+		_awaiting_contract = true
+		_contract_view.show_contracts(offers, _run_state)
+
+
 func submit_rest_heal() -> bool:
 	return _checkpoint_error == OK and _awaiting_rest and _finish_rest_submission(_run_state.commit_rest_heal())
 
@@ -849,10 +873,11 @@ func submit_rest_leave() -> bool:
 
 
 func _finish_rest_submission(accepted: bool) -> bool:
+	if not accepted:
+		return false
 	if _run_state.is_node_option_pending():
-		_rest_view.refresh_view()
-		if accepted:
-			_checkpoint(RunSaveCodec.REST)
+		_present_rest()
+		_checkpoint(RunSaveCodec.REST)
 	else:
 		_awaiting_rest = false
 		_awaiting_node_option = false
@@ -909,7 +934,7 @@ func submit_shop_leave() -> bool:
 
 
 func get_offered_contracts() -> Array:
-	return _offered.duplicate(true)
+	return _run_state.rest_contracts() if _awaiting_rest else _offered.duplicate(true)
 
 
 func is_awaiting_restart() -> bool:
@@ -1044,7 +1069,7 @@ func _show_node_option(node_type: String) -> void:
 		return
 	if node_type == RouteGenerator.TYPE_REST:
 		_awaiting_rest = true
-		_rest_view.show_rest(_run_state)
+		_present_rest()
 		return
 	if node_type == RouteGenerator.TYPE_EVENT:
 		_awaiting_event = true
@@ -1228,7 +1253,9 @@ func _on_battle_won() -> void:
 		return
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash("%d:%d" % [_run_state.seed_value, _run_state.reward_index])
-	_offered = ContractDraft.draw(_catalog, _run_state.pity_offset_permille, rng, _run_state.weapon_id)
+	_offered = ContractDraft.draw(
+		_catalog, _run_state.pity_offset_permille, rng, _run_state.weapon_id, _run_state.run_start_snapshot
+	)
 	# 怜悯在玩家选择前结算，重开界面不会重掷或再次累加。
 	_run_state.apply_pity_update(ContractDraft.next_offset(_run_state.pity_offset_permille, _offered))
 	_awaiting_contract = true
@@ -1238,6 +1265,12 @@ func _on_battle_won() -> void:
 
 func _on_contract_chosen(contract_id: String) -> void:
 	if _checkpoint_error != OK:
+		return
+	if _awaiting_rest and _awaiting_contract:
+		if _run_state.commit_rest_contract(contract_id, _contract_view.is_conflict_confirmed()):
+			_awaiting_contract = false
+			_contract_view.hide()
+			_finish_rest_submission(true)
 		return
 	if _awaiting_event_contract:
 		var event_contract := _minigame_session.contract_by_id(contract_id) if _minigame_session != null else {}

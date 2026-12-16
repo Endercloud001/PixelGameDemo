@@ -523,3 +523,35 @@ func test_v2_catalog_load_rejects_legacy_sword_kind() -> void:
 	DirAccess.remove_absolute(path)
 	DirAccess.remove_absolute(mapping_path)
 	DirAccess.remove_absolute(directory)
+
+
+func test_legacy_pool_keeps_original_ids_even_after_unlock_annotations_change() -> void:
+	var legacy := RunContent.legacy()
+	var catalog := ContractDraft.load_catalog(ContractDraft.CATALOG_PATH)
+	var old := catalog.filter(func(entry): return entry.id in RunContent.LEGACY_CONTRACTS)
+	assert_array(old).has_size(134)
+	var contract: Dictionary = old[0].duplicate(true)
+	contract.unlock_node = 7
+	var weapon: String = contract.mark.kind if contract.mark.kind != "general" else "longsword"
+	assert_bool(ContractDraft.in_pool(contract, weapon, legacy)).is_true()
+	assert_bool(ContractDraft.in_pool(contract, weapon, RunContent.opening())).is_false()
+	assert_bool(ContractDraft.in_pool(contract, weapon, RunContent.opening([7]))).is_true()
+	contract.id = "future_contract"
+	contract.unlock_node = 0
+	assert_bool(ContractDraft.in_pool(contract, weapon, legacy)).is_false()
+	assert_bool(ContractDraft.in_pool(contract, weapon, RunContent.opening())).is_true()
+
+
+func test_legacy_events_keep_floor_limits_when_new_pool_changes() -> void:
+	var legacy := RunContent.legacy()
+	var old := EventCatalog.events().filter(func(event): return event.id in RunContent.LEGACY_EVENTS)
+	assert_array(old).has_size(21)
+	for id in ["stack_sort_stall", "klotski_box", "card_rack", "dealer_corner", "buried_wire"]:
+		var event := EventCatalog.find(id).duplicate(true)
+		event.floor_min = 1
+		event.unlock_node = 3
+		assert_bool(EventCatalog.in_pool(event, 1, legacy)).is_false()
+		assert_bool(EventCatalog.in_pool(event, 2, legacy)).is_equal(id != "buried_wire")
+		assert_bool(EventCatalog.in_pool(event, 3, legacy)).is_true()
+		assert_bool(EventCatalog.in_pool(event, 1, RunContent.opening())).is_false()
+		assert_bool(EventCatalog.in_pool(event, 1, RunContent.opening([3]))).is_true()

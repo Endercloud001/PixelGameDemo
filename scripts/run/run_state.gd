@@ -93,6 +93,11 @@ var positive_marks: Array = []
 var negative_marks: Array = []
 ## 下一个奖励序号，从 0 开始。
 var reward_index: int = 0
+var character_id := "hermo"
+var _opening := RunContent.opening()
+var run_start_snapshot: Dictionary:
+	get:
+		return _opening.duplicate(true)
 var initial_weapon_id: String = ContractDraft.DEFAULT_WEAPON
 var weapon_id: String = ContractDraft.DEFAULT_WEAPON
 ## 当前怜悯偏移，单位万分比。
@@ -115,19 +120,26 @@ var _node_option_pending: bool = false
 var _option_consumed: bool = false
 var _rest_heal_used: bool = false
 var _rest_enhance_used: bool = false
+var _rest_draft_used := false
+var _rest_contracts: Array = []
 var _weapon_reselect_pending: bool = false
 var _node_settled: bool = false
 var _run_completed: bool = false
 var _run_defeated: bool = false
 
 
-func _init(run_seed: int = 0, saved_route: Array[Dictionary] = [], starting_weapon: String = ContractDraft.DEFAULT_WEAPON) -> void:
-	reset(run_seed, saved_route, starting_weapon)
+func _init(
+	run_seed: int = 0, saved_route: Array[Dictionary] = [],
+	starting_weapon: String = ContractDraft.DEFAULT_WEAPON, gameplay_nodes: Array = [],
+) -> void:
+	reset(run_seed, saved_route, starting_weapon, gameplay_nodes)
 
 
 ## 回到一局开始前的初始状态，并记住新的种子。
-func reset(run_seed: int, saved_route: Array[Dictionary] = [], starting_weapon: String = ContractDraft.DEFAULT_WEAPON) -> void:
+func reset(run_seed: int, saved_route: Array[Dictionary] = [], starting_weapon: String = ContractDraft.DEFAULT_WEAPON, gameplay_nodes: Array = []) -> void:
 	seed_value = run_seed
+	character_id = "hermo"
+	_opening = RunContent.opening(gameplay_nodes)
 	weapon_id = ContractDraft.DEFAULT_WEAPON if starting_weapon == "sword" else starting_weapon
 	initial_weapon_id = weapon_id
 	_route = RouteGenerator.generate(run_seed) if saved_route.is_empty() else saved_route
@@ -160,6 +172,8 @@ func reset(run_seed: int, saved_route: Array[Dictionary] = [], starting_weapon: 
 	_option_consumed = false
 	_rest_heal_used = false
 	_rest_enhance_used = false
+	_rest_draft_used = false
+	_rest_contracts = []
 	_weapon_reselect_pending = false
 	_node_settled = false
 	_run_completed = false
@@ -275,6 +289,8 @@ func advance_to(next_floor: int, next_node: int, node_type: String = "") -> bool
 	_option_consumed = false
 	_rest_heal_used = false
 	_rest_enhance_used = false
+	_rest_draft_used = false
+	_rest_contracts = []
 	_node_settled = false
 	current_event_state = {}
 	if not drawn_event.is_empty():
@@ -478,7 +494,7 @@ func claim_contract_reward(reward_id: String, contract: Dictionary, conflict_con
 	if not can_claim_reward(reward_id):
 		return false
 	var positive: Variant = contract.get("mark")
-	if not positive is Dictionary or not ContractDraft.is_available(contract, weapon_id):
+	if not positive is Dictionary or not ContractDraft.in_pool(contract, weapon_id, _opening):
 		return false
 	if not conflict_confirmed and not contract_conflicts(contract).is_empty():
 		return false
@@ -712,8 +728,7 @@ func _event_action_allowed() -> bool:
 func _draw_event(for_floor: int, for_node: int) -> Dictionary:
 	var available: Array = []
 	for event: Dictionary in EventCatalog.events():
-		if not seen_event_ids.has(event["id"]) and for_floor + 1 >= event["floor_min"] \
-				and for_floor + 1 <= event["floor_max"]:
+		if not seen_event_ids.has(event["id"]) and EventCatalog.in_pool(event, for_floor + 1, _opening):
 			available.append(event)
 	var draw_seed := hash("%d:event:%d:%d" % [seed_value, for_floor, for_node])
 	return EventCatalog.pick_weighted(available, draw_seed)
@@ -760,7 +775,7 @@ func commit_event_minigame(
 			result = {"currency": int(top.get("cash", 0))}
 		elif top_choice == "contract":
 			var mark: Variant = contract.get("mark")
-			if not mark is Dictionary or not ContractDraft.is_available(contract, weapon_id):
+			if not mark is Dictionary or not ContractDraft.in_pool(contract, weapon_id, _opening):
 				return false
 			if not conflict_confirmed and not contract_conflicts(contract).is_empty():
 				return false
@@ -961,7 +976,7 @@ func can_buy_shop_slot(slot: Variant = 0) -> bool:
 		ShopInventory.CATEGORY_CONTRACT:
 			var contract: Variant = (entry as Dictionary).get("contract")
 			return contract is Dictionary \
-					and ContractDraft.is_available(contract, weapon_id)
+					and ContractDraft.in_pool(contract, weapon_id, _opening)
 		ShopInventory.CATEGORY_SUPPLEMENT:
 			var item: Variant = (entry as Dictionary).get("item")
 			return item is Dictionary and _supplement_applicable(item as Dictionary)
@@ -1053,9 +1068,9 @@ func commit_shop_refresh() -> bool:
 	var next_count := shop_refresh_count() + 1
 	var slots := ShopInventory.build_slots(
 		seed_value, floor_index, node_index, next_count,
-		owned_benedictions, positive_marks, excluded, weapon_id
+		owned_benedictions, positive_marks, excluded, weapon_id, _opening
 	)
-	if slots.size() != ShopInventory.SLOT_COUNT:
+	if slots.size() != ShopInventory.slot_count(_opening):
 		return false
 	currency -= cost
 	shop_state["slots"] = slots
@@ -1092,7 +1107,7 @@ func _ensure_shop_state() -> bool:
 	var node_key := "%d:%d" % [floor_index, node_index]
 	var slots: Variant = shop_state.get("slots")
 	var existing_key := str(shop_state.get("node_key", ""))
-	if slots is Array and (slots as Array).size() == ShopInventory.SLOT_COUNT \
+	if slots is Array and (slots as Array).size() == ShopInventory.slot_count(_opening) \
 			and (existing_key.is_empty() or existing_key == node_key):
 		shop_state["node_key"] = node_key
 		return true
@@ -1100,9 +1115,9 @@ func _ensure_shop_state() -> bool:
 		push_error("商店数据表未通过校验，无法生成货架")
 		return false
 	var generated := ShopInventory.build_slots(
-		seed_value, floor_index, node_index, 0, owned_benedictions, positive_marks, [], weapon_id
+		seed_value, floor_index, node_index, 0, owned_benedictions, positive_marks, [], weapon_id, _opening
 	)
-	if generated.size() != ShopInventory.SLOT_COUNT:
+	if generated.size() != ShopInventory.slot_count(_opening):
 		push_error("商店货架生成失败：槽位不足")
 		return false
 	shop_state = {
@@ -1200,6 +1215,45 @@ func _benediction_battle_bounty() -> int:
 	return maxi(0, roundi(ShopInventory.benediction_total(owned_benedictions, "battle_bounty")))
 
 
+func can_draft_at_rest() -> bool:
+	return _rest_action_allowed() and not _rest_draft_used and RunContent.unlocked(_opening, 20)
+
+
+func rest_contracts() -> Array:
+	return _rest_contracts.duplicate(true)
+
+
+func begin_rest_draft() -> bool:
+	if not can_draft_at_rest():
+		return false
+	if _enhance_catalog.is_empty():
+		_enhance_catalog = ContractDraft.load_catalog(ContractDraft.CATALOG_PATH)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash("%d:rest:%d:%d" % [seed_value, floor_index, node_index])
+	var offers := ContractDraft.draw(_enhance_catalog, 0, rng, weapon_id, _opening)
+	if offers.size() != ContractDraft.DRAW_SIZE:
+		return false
+	_rest_draft_used = true
+	_rest_contracts = offers
+	changed.emit()
+	return true
+
+
+func commit_rest_contract(contract_id: String, conflict_confirmed := false) -> bool:
+	for contract: Dictionary in _rest_contracts:
+		if contract.id != contract_id:
+			continue
+		if not conflict_confirmed and not contract_conflicts(contract).is_empty():
+			return false
+		var old_max := effective_max_health()
+		_apply_contract_marks(contract)
+		_apply_max_health_delta(old_max)
+		_rest_contracts = []
+		_finish_rest_action()
+		return true
+	return false
+
+
 func rest_heal_used() -> bool:
 	return _rest_heal_used
 
@@ -1290,7 +1344,7 @@ func _replace_selected_positive(mark_index: int, upgraded: Dictionary) -> void:
 
 func _rest_action_allowed() -> bool:
 	return (
-		_current_node_type == RouteGenerator.TYPE_REST
+		_current_node_type == RouteGenerator.TYPE_REST and _rest_contracts.is_empty()
 		and _node_option_pending and not _battle_in_progress and not _reward_pending
 	)
 
@@ -1304,6 +1358,8 @@ func _finish_rest_action() -> void:
 
 ## 提交离开非战斗节点：仅限非战斗节点，解除选项阶段锁。
 func commit_node_leave() -> bool:
+	if not _rest_contracts.is_empty():
+		return false
 	if _current_node_type == RouteGenerator.TYPE_EVENT:
 		return submit_event_choice(event_free_choice_index()) == EventChoiceStatus.SETTLED
 	if not NON_COMBAT_NODE_TYPES.has(_current_node_type):
@@ -1324,6 +1380,8 @@ func commit_node_leave() -> bool:
 ## 战斗中的瞬时标记也一并写入，保证任意时刻重建后行为一致。
 func snapshot() -> Dictionary:
 	return {
+		"character_id": character_id,
+		"run_start_snapshot": _opening.duplicate(true),
 		"seed_value": seed_value,
 		"weapon_id": weapon_id,
 		"initial_weapon_id": initial_weapon_id,
@@ -1354,6 +1412,8 @@ func snapshot() -> Dictionary:
 		"battle_consumed": _battle_consumed,
 		"node_option_pending": _node_option_pending,
 		"option_consumed": _option_consumed,
+		"rest_draft_used": _rest_draft_used,
+		"rest_contracts": rest_contracts(),
 		"rest_heal_used": _rest_heal_used,
 		"rest_enhance_used": _rest_enhance_used,
 		"weapon_reselect_pending": _weapon_reselect_pending,
@@ -1389,6 +1449,11 @@ static func from_snapshot(data: Dictionary, saved_route: Array[Dictionary] = [])
 		int(data.get("seed_value", 0)), saved_route, str(data.get("weapon_id", ContractDraft.DEFAULT_WEAPON))
 	)
 
+	state.character_id = str(data.get("character_id", "hermo"))
+	state._opening = data.get("run_start_snapshot", RunContent.opening()).duplicate(true)
+	state._opening.unlocked_gameplay_nodes = state._opening.unlocked_gameplay_nodes.map(
+		func(id): return int(id)
+	)
 	state.initial_weapon_id = str(data.get("initial_weapon_id", state.weapon_id))
 	state._next_claim_id = int(data.get("next_claim_id", 1))
 	state.floor_index = int(data.get("floor_index", -1))
@@ -1470,6 +1535,8 @@ static func from_snapshot(data: Dictionary, saved_route: Array[Dictionary] = [])
 		data.get("battle_consumed", state._battle_in_progress or state._reward_pending)
 	)
 	state._node_option_pending = bool(data.get("node_option_pending", false))
+	state._rest_draft_used = bool(data.get("rest_draft_used", false))
+	state._rest_contracts = data.get("rest_contracts", []).duplicate(true)
 	state._rest_heal_used = bool(data.get("rest_heal_used", false))
 	state._rest_enhance_used = bool(data.get("rest_enhance_used", false))
 	state._option_consumed = bool(

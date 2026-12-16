@@ -18,7 +18,15 @@ const CATEGORY_BENEDICTION := "benediction"
 static var _contract_cache: Array = []
 
 
-## 生成 6 个货架槽位：3 契约 + 2 补给物 + 1 赐福；赐福全持时第 6 槽为 null。
+## 两份补给与最后的赐福槽始终保留，赐福全持时末槽为 null。
+static func contract_count(snapshot: Dictionary) -> int:
+	return CONTRACT_SLOTS + int(RunContent.unlocked(snapshot, 21))
+
+
+static func slot_count(snapshot: Dictionary) -> int:
+	return contract_count(snapshot) + SUPPLEMENT_SLOTS + 1
+
+
 static func build_slots(
 	seed_value: int,
 	floor_index: int,
@@ -28,15 +36,16 @@ static func build_slots(
 	positive_marks: Array,
 	excluded_ids: Array = [],
 	weapon_id: String = ContractDraft.DEFAULT_WEAPON,
+	snapshot: Dictionary = {},
 ) -> Array:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash("%d:shop:%d:%d:%d" % [seed_value, floor_index, node_index, refresh_count])
 	var discount := discount_multiplier(owned_benedictions)
 	var slots: Array = []
 	var catalog := _contracts().filter(func(contract: Dictionary) -> bool:
-		return ContractDraft.is_available(contract, weapon_id)
+		return ContractDraft.in_pool(contract, weapon_id, snapshot)
 	)
-	for contract: Variant in _pick_contracts(catalog, positive_marks, excluded_ids, rng, CONTRACT_SLOTS):
+	for contract: Variant in _pick_contracts(catalog, positive_marks, excluded_ids, rng, contract_count(snapshot)):
 		slots.append(_contract_slot(contract, rng, discount))
 	for supplement: Variant in _pick_weighted_unique(
 		ShopItems.supplement_pool(), excluded_ids, rng, SUPPLEMENT_SLOTS

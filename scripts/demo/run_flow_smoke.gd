@@ -244,8 +244,13 @@ func _run_smoke() -> void:
 					if not shop_state.can_buy_shop_slot(slot_index):
 						continue
 					if not _run.submit_shop_purchase(slot_index):
-						_fail("shop slot %d purchase failed at (%d, %d)" % [slot_index, f, n])
-						return
+						# 弓契约冲突时，首次请求只打开确认框，确认后才会售出。
+						var dialog := shop_view.get_node("ConflictDialog") as ContractConflictDialog
+						if not dialog.is_visible_in_tree():
+							_fail("shop slot %d purchase failed at (%d, %d)" % [slot_index, f, n])
+							return
+						dialog.confirm()
+						print("SMOKE_RUN shop_conflict_confirmed floor=%d node=%d slot=%d" % [f, n, slot_index])
 					if not bool(shop_state.shop_slots()[slot_index]["sold"]):
 						_fail("shop slot %d not marked sold at (%d, %d)" % [slot_index, f, n])
 						return

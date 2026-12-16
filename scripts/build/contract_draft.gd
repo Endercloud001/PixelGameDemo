@@ -98,6 +98,12 @@ const EFFECTS: Array[String] = [
 	"player.crit_chance",
 	"player.invulnerability_ticks",
 	"player.max_health",
+	"player.crit_damage",
+	"player.opening_strike",
+	"player.hitstun_ticks",
+	"player.low_guard",
+	"player.slow_strength",
+	"player.knockback_speed",
 ]
 const WEIGHT_TOTAL := 10000
 const INITIAL_OFFSET_PERMILLE := -500

@@ -5,12 +5,7 @@ extends RefCounted
 
 const MIN_MULTIPLIER := 0.0
 const MAX_MULTIPLIER := 2.0
-const MAX_MECHANIC_MULTIPLIER := 3.0
 static var _mechanic_catalog: Dictionary = {}
-
-
-static func mechanic_damage_limit(base_damage: float, multiplier: float) -> int:
-	return floori(maxf(0.0, base_damage) * clampf(multiplier, 0.0, MAX_MECHANIC_MULTIPLIER))
 
 
 ## 正负印记可分别获得或净化。强化只覆盖正面参数所在档位。

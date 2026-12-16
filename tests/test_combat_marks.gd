@@ -190,3 +190,44 @@ func test_room_combat_applies_deterministic_crit_damage_at_full_probability() ->
 	assert_int(_enemy.get_health()).is_equal(15)
 	assert_int(_events.size()).is_equal(1)
 	assert_int(_events[0]["damage"]).is_equal(15)
+
+
+func _general_mark(id: String) -> Dictionary:
+	for entry: Dictionary in ContractDraft.load_catalog(ContractDraft.CATALOG_PATH):
+		if entry.id == id:
+			return entry.mark
+	return {}
+
+
+func test_full_health_strike_and_critical_damage_stack_after_base_cap() -> void:
+	_player.apply_run_marks([
+		_general_mark("opening_strike_common"), _general_mark("crit_damage_common"),
+		_mark("crit", "player.crit_chance", 1.0),
+		_mark("power", "player.attack_damage", 0.8), _mark("extra", "player.attack_damage", 0.8),
+	])
+	assert_int(_player.get_attack_damage()).is_equal(20)
+	await _place_and_slash()
+	# 20 × 1.2 × 1.5 × 1.2，最后取整。
+	assert_int(_events[0].damage).is_equal(43)
+
+
+func test_opening_strike_does_not_apply_to_wounded_enemy() -> void:
+	_player.apply_run_marks([_general_mark("opening_strike_epic")])
+	_enemy.take_damage(1, Vector2.ZERO)
+	await _place_and_slash()
+	assert_int(_events[0].damage).is_equal(10)
+
+
+func test_defensive_marks_modify_actual_hit_and_slow() -> void:
+	_player.apply_run_marks([
+		_general_mark("hitstun_rare"), _general_mark("knockback_speed_rare"),
+		_general_mark("slow_strength_epic"), _general_mark("low_guard_common"),
+	])
+	_player.apply_slow(&"ice", 0.5, 60)
+	assert_float(_player.get_slow_ratio()).is_equal_approx(0.2, EPSILON)
+	_player.set_health(15)
+	assert_bool(_player.take_damage(10, Vector2.ZERO)).is_true()
+	assert_int(_player.get_health()).is_equal(7)
+	assert_int(_player.get_hitstun_ticks()).is_equal(4)
+	await _advance(1)
+	assert_float(absf(_player.velocity.x)).is_equal_approx(72.0, EPSILON)

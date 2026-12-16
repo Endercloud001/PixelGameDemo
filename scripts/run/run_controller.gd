@@ -360,7 +360,8 @@ func _show_checkpoint() -> void:
 			_present_map(true)
 		RunSaveCodec.CONTRACT_DRAFT:
 			_awaiting_contract = true
-			_show_draft(_offered)
+			# 恢复旧候选不推定历史遇见，也不在迁移读取时写档。
+			_contract_view.show_contracts(_offered, _run_state)
 		RunSaveCodec.SHOP, RunSaveCodec.REST, RunSaveCodec.EVENT_CHOICE, \
 				RunSaveCodec.EVENT_LETHAL_CONFIRM, RunSaveCodec.EVENT_RESULT:
 			_show_node_option(_run_state.current_node_type())
@@ -936,7 +937,10 @@ func submit_shop_purify(negative_index: int = 0) -> bool:
 
 ## 花 15 G 重抽整架 6 个槽位；成功后界面保持驻留。
 func submit_shop_refresh() -> bool:
-	return _submit_shop_action(func() -> bool: return _run_state.commit_shop_refresh())
+	if not _submit_shop_action(func() -> bool: return _run_state.commit_shop_refresh()):
+		return false
+	_record_shelf()
+	return true
 
 
 ## 商店操作共用前置校验、失败解锁与成功回灌；离开需要额外收尾，单独处理。
@@ -947,7 +951,6 @@ func _submit_shop_action(action: Callable) -> bool:
 		_shop_view.unlock()
 		return false
 	_shop_view.refresh_view()
-	_record_shelf()
 	_checkpoint(RunSaveCodec.SHOP)
 	return true
 
@@ -1084,10 +1087,12 @@ func _enter_node_option(node_type: String) -> void:
 	_show_node_option(node_type)
 	match node_type:
 		RouteGenerator.TYPE_SHOP:
+			_record_shelf()
 			_checkpoint(RunSaveCodec.SHOP)
 		RouteGenerator.TYPE_REST:
 			_checkpoint(RunSaveCodec.REST)
 		RouteGenerator.TYPE_EVENT:
+			_record_seen("events", [_run_state.current_event().id])
 			_checkpoint(RunSaveCodec.EVENT_CHOICE)
 
 
@@ -1099,7 +1104,6 @@ func _show_node_option(node_type: String) -> void:
 	if node_type == RouteGenerator.TYPE_SHOP:
 		_awaiting_shop = true
 		_shop_view.show_shop(_run_state)
-		_record_shelf()
 		return
 	if node_type == RouteGenerator.TYPE_REST:
 		_awaiting_rest = true
@@ -1108,7 +1112,6 @@ func _show_node_option(node_type: String) -> void:
 	if node_type == RouteGenerator.TYPE_EVENT:
 		_awaiting_event = true
 		_event_view.show_event(_run_state)
-		_record_seen("events", [_run_state.current_event().id])
 		return
 	_node_option_view.show_option(node_type, _run_state)
 
@@ -1198,8 +1201,8 @@ func _show_draft(offers: Array) -> void:
 
 func _record_shelf() -> void:
 	var ids := []
-	for slot: Dictionary in _run_state.shop_slots():
-		if slot.category == ShopInventory.CATEGORY_CONTRACT and not slot.sold:
+	for slot: Variant in _run_state.shop_slots():
+		if slot is Dictionary and slot.category == ShopInventory.CATEGORY_CONTRACT and not slot.sold:
 			ids.append(ContractDraft.tier_family(slot.item_id))
 	_record_seen("contracts", ids)
 

@@ -873,10 +873,25 @@ func _apply_damage(enemy: Enemy, attack_id: int, damage: float, source: Vector2,
 	var shielded := _player.get_barrier() > 0
 	if shielded and staff_intent in ["hold", "super_beam"]:
 		damage *= float(actions.mechanic("hailstorm").get("shielded_damage_scale", 1.0))
+	var modifiers := {}
+	if source_kind != "dot" and source_kind != "echo":
+		var intent := source_kind if staff_intent.is_empty() else staff_intent
+		modifiers = actions.hit_modifiers(_player, enemy, intent, _room_world_scale())
+		damage *= float(modifiers.get("damage_scale", 1.0))
 	var is_crit := can_crit and _player.roll_crit(crit_bonus)
 	var raw_damage := _player.resolve_hit_damage(damage, enemy.get_health() == enemy.get_max_health(), is_crit)
 	var lethal := raw_damage >= enemy.get_health()
 	var health_lost := enemy.apply_damage(raw_damage, source, source_kind != "dot")
+	if not modifiers.is_empty() and health_lost > 0:
+		_player.heal(roundi(health_lost * float(modifiers.get("heal_ratio", 0.0))))
+		_player.add_barrier(roundi(health_lost * float(modifiers.get("barrier_ratio", 0.0))))
+		if not lethal and modifiers.has("slow_ratio"):
+			enemy.apply_status(&"weapon_slow", &"slow", modifiers.slow_ratio, 60)
+		if not lethal and modifiers.has("echo_ratio"):
+			# 追击只取实际扣血，沿用出生序号保护，不占弹道槽，也不递归触发。
+			var echo := roundi(health_lost * float(modifiers.echo_ratio))
+			if echo > 0:
+				_schedule_hits(enemy, attack_id, source, "echo", echo, 6, 1)
 	_hit_count += 1
 	var world_point := enemy.get_visual_anchor()
 	if lethal:
@@ -912,7 +927,7 @@ func _advance_delayed_hits() -> void:
 			_delayed_hits.append(hit)
 			continue
 		var receipt := _apply_damage(target, hit.attack_id, hit.damage, hit.origin,
-			hit.source_kind, 0.0, hit.source_kind != "dot")
+			hit.source_kind, 0.0, hit.source_kind not in ["dot", "echo"])
 		if not receipt.is_empty():
 			var point := target.get_visual_anchor()
 			_trace(point - Vector2(4.0, 4.0), point + Vector2(4.0, 4.0),

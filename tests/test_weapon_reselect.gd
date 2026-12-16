@@ -14,7 +14,7 @@ func _contract(id: String) -> Dictionary:
 
 
 func _pending_reward(weapon_id: String, ids: Array) -> RunState:
-	var state := RunState.new(1, [], weapon_id)
+	var state := RunState.new(1, [], weapon_id, [3, 5, 6, 18, 19])
 	state.advance_to(0, 0)
 	state.begin_battle()
 	state.report_battle_result(true)
@@ -185,7 +185,7 @@ func _tap_dialog_button(dialog: ContractConflictDialog, button_name: String) -> 
 		button.get_viewport().push_input(event, true)
 
 func test_shop_conflict_cancel_preserves_money_then_confirm_buys_the_perfect_shot() -> void:
-	var state := RunState.new(5, [], "bow")
+	var state := RunState.new(5, [], "bow", [3, 5, 6, 18, 19])
 	var shop := _advance_with_contracts(state, RouteGenerator.TYPE_SHOP, ["bow_rapid_shot"])
 	assert_bool(state.advance_to(0, shop)).is_true()
 	assert_bool(state.begin_node_option()).is_true()

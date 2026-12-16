@@ -7,9 +7,9 @@
 		{"id": "jump_velocity_common", "unlock_node": 1, "rarity": "common", "mark": {"id": "jump_velocity_up", "kind": "general", "effect": "player.jump_speed", "amount": 0.04}, "negative_mark": {"id": "move_speed_down", "kind": "general", "effect": "player.max_speed", "amount": -0.04}},
 		{"id": "jump_velocity_rare", "unlock_node": 1, "rarity": "rare", "mark": {"id": "jump_velocity_up", "kind": "general", "effect": "player.jump_speed", "amount": 0.06}, "negative_mark": {"id": "move_speed_down", "kind": "general", "effect": "player.max_speed", "amount": -0.05}},
 		{"id": "jump_velocity_epic", "unlock_node": 1, "rarity": "epic", "mark": {"id": "jump_velocity_up", "kind": "general", "effect": "player.jump_speed", "amount": 0.08}, "negative_mark": {"id": "move_speed_down", "kind": "general", "effect": "player.max_speed", "amount": -0.06}},
-		{"id": "sword_gait_common", "rarity": "common", "mark": {"id": "sword_gait_up", "kind": "longsword", "effect": "player.attack_move_speed", "amount": 0.15}, "negative_mark": null},
-		{"id": "sword_gait_rare", "rarity": "rare", "mark": {"id": "sword_gait_up", "kind": "longsword", "effect": "player.attack_move_speed", "amount": 0.2}, "negative_mark": null},
-		{"id": "sword_gait_epic", "rarity": "epic", "mark": {"id": "sword_gait_up", "kind": "longsword", "effect": "player.attack_move_speed", "amount": 0.25}, "negative_mark": null},
+		{"id": "sword_gait_common", "unlock_node": 0, "rarity": "common", "mark": {"id": "sword_gait_up", "kind": "longsword", "effect": "player.attack_move_speed", "amount": 0.15}, "negative_mark": null},
+		{"id": "sword_gait_rare", "unlock_node": 0, "rarity": "rare", "mark": {"id": "sword_gait_up", "kind": "longsword", "effect": "player.attack_move_speed", "amount": 0.2}, "negative_mark": null},
+		{"id": "sword_gait_epic", "unlock_node": 0, "rarity": "epic", "mark": {"id": "sword_gait_up", "kind": "longsword", "effect": "player.attack_move_speed", "amount": 0.25}, "negative_mark": null},
 		{"id": "float_fall_common", "unlock_node": 0, "rarity": "common", "mark": {"id": "fall_gravity_down", "kind": "general", "effect": "player.fall_gravity", "amount": -0.08}, "negative_mark": {"id": "move_speed_down", "kind": "general", "effect": "player.max_speed", "amount": -0.04}},
 		{"id": "float_fall_rare", "unlock_node": 0, "rarity": "rare", "mark": {"id": "fall_gravity_down", "kind": "general", "effect": "player.fall_gravity", "amount": -0.12}, "negative_mark": {"id": "move_speed_down", "kind": "general", "effect": "player.max_speed", "amount": -0.05}},
 		{"id": "float_fall_epic", "unlock_node": 0, "rarity": "epic", "mark": {"id": "fall_gravity_down", "kind": "general", "effect": "player.fall_gravity", "amount": -0.16}, "negative_mark": {"id": "move_speed_down", "kind": "general", "effect": "player.max_speed", "amount": -0.06}},
@@ -19,21 +19,21 @@
 		{"id": "coyote_grace_common", "unlock_node": 1, "rarity": "common", "mark": {"id": "coyote_window_up", "kind": "general", "effect": "player.coyote_window_ticks", "amount": 0.1667}, "negative_mark": {"id": "jump_velocity_down", "kind": "general", "effect": "player.jump_speed", "amount": -0.04}},
 		{"id": "coyote_grace_rare", "unlock_node": 1, "rarity": "rare", "mark": {"id": "coyote_window_up", "kind": "general", "effect": "player.coyote_window_ticks", "amount": 0.3333}, "negative_mark": {"id": "jump_velocity_down", "kind": "general", "effect": "player.jump_speed", "amount": -0.05}},
 		{"id": "coyote_grace_epic", "unlock_node": 1, "rarity": "epic", "mark": {"id": "coyote_window_up", "kind": "general", "effect": "player.coyote_window_ticks", "amount": 0.5}, "negative_mark": {"id": "jump_velocity_down", "kind": "general", "effect": "player.jump_speed", "amount": -0.06}},
-		{"id": "attack_damage_common", "rarity": "common", "mark": {"id": "attack_damage_up", "kind": "longsword", "effect": "player.attack_damage", "amount": 0.1}, "negative_mark": {"id": "sword_gait_down", "kind": "longsword", "effect": "player.attack_move_speed", "amount": -0.04}},
-		{"id": "attack_damage_rare", "rarity": "rare", "mark": {"id": "attack_damage_up", "kind": "longsword", "effect": "player.attack_damage", "amount": 0.15}, "negative_mark": {"id": "sword_gait_down", "kind": "longsword", "effect": "player.attack_move_speed", "amount": -0.05}},
-		{"id": "attack_damage_epic", "rarity": "epic", "mark": {"id": "attack_damage_up", "kind": "longsword", "effect": "player.attack_damage", "amount": 0.2}, "negative_mark": {"id": "sword_gait_down", "kind": "longsword", "effect": "player.attack_move_speed", "amount": -0.06}},
-		{"id": "attack_anticipation_common", "rarity": "common", "mark": {"id": "attack_anticipation_down", "kind": "longsword", "effect": "player.attack_anticipation_ticks", "amount": -0.1}, "negative_mark": {"id": "attack_recovery_up", "kind": "longsword", "effect": "player.attack_recovery_ticks", "amount": 0.05}},
-		{"id": "attack_anticipation_rare", "rarity": "rare", "mark": {"id": "attack_anticipation_down", "kind": "longsword", "effect": "player.attack_anticipation_ticks", "amount": -0.15}, "negative_mark": {"id": "attack_recovery_up", "kind": "longsword", "effect": "player.attack_recovery_ticks", "amount": 0.06}},
-		{"id": "attack_anticipation_epic", "rarity": "epic", "mark": {"id": "attack_anticipation_down", "kind": "longsword", "effect": "player.attack_anticipation_ticks", "amount": -0.2}, "negative_mark": {"id": "attack_recovery_up", "kind": "longsword", "effect": "player.attack_recovery_ticks", "amount": 0.08}},
-		{"id": "attack_recovery_common", "rarity": "common", "mark": {"id": "attack_recovery_down", "kind": "longsword", "effect": "player.attack_recovery_ticks", "amount": -0.1}, "negative_mark": {"id": "attack_anticipation_up", "kind": "longsword", "effect": "player.attack_anticipation_ticks", "amount": 0.05}},
-		{"id": "attack_recovery_rare", "rarity": "rare", "mark": {"id": "attack_recovery_down", "kind": "longsword", "effect": "player.attack_recovery_ticks", "amount": -0.15}, "negative_mark": {"id": "attack_anticipation_up", "kind": "longsword", "effect": "player.attack_anticipation_ticks", "amount": 0.06}},
-		{"id": "attack_recovery_epic", "rarity": "epic", "mark": {"id": "attack_recovery_down", "kind": "longsword", "effect": "player.attack_recovery_ticks", "amount": -0.2}, "negative_mark": {"id": "attack_anticipation_up", "kind": "longsword", "effect": "player.attack_anticipation_ticks", "amount": 0.08}},
-		{"id": "attack_range_common", "rarity": "common", "mark": {"id": "attack_range_up", "kind": "longsword", "effect": "player.attack_box", "amount": 0.1}, "negative_mark": {"id": "sword_gait_down", "kind": "longsword", "effect": "player.attack_move_speed", "amount": -0.04}},
-		{"id": "attack_range_rare", "rarity": "rare", "mark": {"id": "attack_range_up", "kind": "longsword", "effect": "player.attack_box", "amount": 0.15}, "negative_mark": {"id": "sword_gait_down", "kind": "longsword", "effect": "player.attack_move_speed", "amount": -0.05}},
-		{"id": "attack_range_epic", "rarity": "epic", "mark": {"id": "attack_range_up", "kind": "longsword", "effect": "player.attack_box", "amount": 0.2}, "negative_mark": {"id": "sword_gait_down", "kind": "longsword", "effect": "player.attack_move_speed", "amount": -0.06}},
-		{"id": "crit_chance_common", "rarity": "common", "mark": {"id": "crit_chance_up", "kind": "longsword", "effect": "player.crit_chance", "amount": 0.05}, "negative_mark": {"id": "attack_damage_down", "kind": "longsword", "effect": "player.attack_damage", "amount": -0.04}},
-		{"id": "crit_chance_rare", "rarity": "rare", "mark": {"id": "crit_chance_up", "kind": "longsword", "effect": "player.crit_chance", "amount": 0.1}, "negative_mark": {"id": "attack_damage_down", "kind": "longsword", "effect": "player.attack_damage", "amount": -0.05}},
-		{"id": "crit_chance_epic", "rarity": "epic", "mark": {"id": "crit_chance_up", "kind": "longsword", "effect": "player.crit_chance", "amount": 0.15}, "negative_mark": {"id": "attack_damage_down", "kind": "longsword", "effect": "player.attack_damage", "amount": -0.06}},
+		{"id": "attack_damage_common", "unlock_node": 0, "rarity": "common", "mark": {"id": "attack_damage_up", "kind": "longsword", "effect": "player.attack_damage", "amount": 0.1}, "negative_mark": {"id": "sword_gait_down", "kind": "longsword", "effect": "player.attack_move_speed", "amount": -0.04}},
+		{"id": "attack_damage_rare", "unlock_node": 0, "rarity": "rare", "mark": {"id": "attack_damage_up", "kind": "longsword", "effect": "player.attack_damage", "amount": 0.15}, "negative_mark": {"id": "sword_gait_down", "kind": "longsword", "effect": "player.attack_move_speed", "amount": -0.05}},
+		{"id": "attack_damage_epic", "unlock_node": 0, "rarity": "epic", "mark": {"id": "attack_damage_up", "kind": "longsword", "effect": "player.attack_damage", "amount": 0.2}, "negative_mark": {"id": "sword_gait_down", "kind": "longsword", "effect": "player.attack_move_speed", "amount": -0.06}},
+		{"id": "attack_anticipation_common", "unlock_node": 0, "rarity": "common", "mark": {"id": "attack_anticipation_down", "kind": "longsword", "effect": "player.attack_anticipation_ticks", "amount": -0.1}, "negative_mark": {"id": "attack_recovery_up", "kind": "longsword", "effect": "player.attack_recovery_ticks", "amount": 0.05}},
+		{"id": "attack_anticipation_rare", "unlock_node": 0, "rarity": "rare", "mark": {"id": "attack_anticipation_down", "kind": "longsword", "effect": "player.attack_anticipation_ticks", "amount": -0.15}, "negative_mark": {"id": "attack_recovery_up", "kind": "longsword", "effect": "player.attack_recovery_ticks", "amount": 0.06}},
+		{"id": "attack_anticipation_epic", "unlock_node": 0, "rarity": "epic", "mark": {"id": "attack_anticipation_down", "kind": "longsword", "effect": "player.attack_anticipation_ticks", "amount": -0.2}, "negative_mark": {"id": "attack_recovery_up", "kind": "longsword", "effect": "player.attack_recovery_ticks", "amount": 0.08}},
+		{"id": "attack_recovery_common", "unlock_node": 0, "rarity": "common", "mark": {"id": "attack_recovery_down", "kind": "longsword", "effect": "player.attack_recovery_ticks", "amount": -0.1}, "negative_mark": {"id": "attack_anticipation_up", "kind": "longsword", "effect": "player.attack_anticipation_ticks", "amount": 0.05}},
+		{"id": "attack_recovery_rare", "unlock_node": 0, "rarity": "rare", "mark": {"id": "attack_recovery_down", "kind": "longsword", "effect": "player.attack_recovery_ticks", "amount": -0.15}, "negative_mark": {"id": "attack_anticipation_up", "kind": "longsword", "effect": "player.attack_anticipation_ticks", "amount": 0.06}},
+		{"id": "attack_recovery_epic", "unlock_node": 0, "rarity": "epic", "mark": {"id": "attack_recovery_down", "kind": "longsword", "effect": "player.attack_recovery_ticks", "amount": -0.2}, "negative_mark": {"id": "attack_anticipation_up", "kind": "longsword", "effect": "player.attack_anticipation_ticks", "amount": 0.08}},
+		{"id": "attack_range_common", "unlock_node": 0, "rarity": "common", "mark": {"id": "attack_range_up", "kind": "longsword", "effect": "player.attack_box", "amount": 0.1}, "negative_mark": {"id": "sword_gait_down", "kind": "longsword", "effect": "player.attack_move_speed", "amount": -0.04}},
+		{"id": "attack_range_rare", "unlock_node": 0, "rarity": "rare", "mark": {"id": "attack_range_up", "kind": "longsword", "effect": "player.attack_box", "amount": 0.15}, "negative_mark": {"id": "sword_gait_down", "kind": "longsword", "effect": "player.attack_move_speed", "amount": -0.05}},
+		{"id": "attack_range_epic", "unlock_node": 0, "rarity": "epic", "mark": {"id": "attack_range_up", "kind": "longsword", "effect": "player.attack_box", "amount": 0.2}, "negative_mark": {"id": "sword_gait_down", "kind": "longsword", "effect": "player.attack_move_speed", "amount": -0.06}},
+		{"id": "crit_chance_common", "unlock_node": 0, "rarity": "common", "mark": {"id": "crit_chance_up", "kind": "longsword", "effect": "player.crit_chance", "amount": 0.05}, "negative_mark": {"id": "attack_damage_down", "kind": "longsword", "effect": "player.attack_damage", "amount": -0.04}},
+		{"id": "crit_chance_rare", "unlock_node": 0, "rarity": "rare", "mark": {"id": "crit_chance_up", "kind": "longsword", "effect": "player.crit_chance", "amount": 0.1}, "negative_mark": {"id": "attack_damage_down", "kind": "longsword", "effect": "player.attack_damage", "amount": -0.05}},
+		{"id": "crit_chance_epic", "unlock_node": 0, "rarity": "epic", "mark": {"id": "crit_chance_up", "kind": "longsword", "effect": "player.crit_chance", "amount": 0.15}, "negative_mark": {"id": "attack_damage_down", "kind": "longsword", "effect": "player.attack_damage", "amount": -0.06}},
 		{"id": "invulnerability_common", "unlock_node": 1, "rarity": "common", "mark": {"id": "invulnerability_up", "kind": "general", "effect": "player.invulnerability_ticks", "amount": 0.1}, "negative_mark": {"id": "move_speed_down", "kind": "general", "effect": "player.max_speed", "amount": -0.03}},
 		{"id": "invulnerability_rare", "unlock_node": 1, "rarity": "rare", "mark": {"id": "invulnerability_up", "kind": "general", "effect": "player.invulnerability_ticks", "amount": 0.2}, "negative_mark": {"id": "move_speed_down", "kind": "general", "effect": "player.max_speed", "amount": -0.04}},
 		{"id": "invulnerability_epic", "unlock_node": 1, "rarity": "epic", "mark": {"id": "invulnerability_up", "kind": "general", "effect": "player.invulnerability_ticks", "amount": 0.3}, "negative_mark": {"id": "move_speed_down", "kind": "general", "effect": "player.max_speed", "amount": -0.05}},
@@ -67,62 +67,62 @@
 		{"id": "knockback_speed_common", "unlock_node": 17, "rarity": "common", "mark": {"id": "knockback_speed_down", "kind": "general", "effect": "player.knockback_speed", "amount": -0.25}, "negative_mark": {"id": "fall_gravity_up", "kind": "general", "effect": "player.fall_gravity", "amount": 0.04}},
 		{"id": "knockback_speed_rare", "unlock_node": 17, "rarity": "rare", "mark": {"id": "knockback_speed_down", "kind": "general", "effect": "player.knockback_speed", "amount": -0.4}, "negative_mark": {"id": "fall_gravity_up", "kind": "general", "effect": "player.fall_gravity", "amount": 0.05}},
 		{"id": "knockback_speed_epic", "unlock_node": 17, "rarity": "epic", "mark": {"id": "knockback_speed_down", "kind": "general", "effect": "player.knockback_speed", "amount": -0.55}, "negative_mark": {"id": "fall_gravity_up", "kind": "general", "effect": "player.fall_gravity", "amount": 0.06}},
-		{"id": "dual_blades_attack_move_speed_common", "rarity": "common", "mark": {"id": "dual_blades_attack_move_speed_up", "kind": "dual_blades", "effect": "player.attack_move_speed", "amount": 0.15}, "negative_mark": null},
-		{"id": "bow_attack_move_speed_common", "rarity": "common", "mark": {"id": "bow_attack_move_speed_up", "kind": "bow", "effect": "player.attack_move_speed", "amount": 0.15}, "negative_mark": null},
-		{"id": "staff_attack_move_speed_common", "rarity": "common", "mark": {"id": "staff_attack_move_speed_up", "kind": "staff", "effect": "player.attack_move_speed", "amount": 0.15}, "negative_mark": null},
-		{"id": "dual_blades_attack_move_speed_rare", "rarity": "rare", "mark": {"id": "dual_blades_attack_move_speed_up", "kind": "dual_blades", "effect": "player.attack_move_speed", "amount": 0.2}, "negative_mark": null},
-		{"id": "bow_attack_move_speed_rare", "rarity": "rare", "mark": {"id": "bow_attack_move_speed_up", "kind": "bow", "effect": "player.attack_move_speed", "amount": 0.2}, "negative_mark": null},
-		{"id": "staff_attack_move_speed_rare", "rarity": "rare", "mark": {"id": "staff_attack_move_speed_up", "kind": "staff", "effect": "player.attack_move_speed", "amount": 0.2}, "negative_mark": null},
-		{"id": "dual_blades_attack_move_speed_epic", "rarity": "epic", "mark": {"id": "dual_blades_attack_move_speed_up", "kind": "dual_blades", "effect": "player.attack_move_speed", "amount": 0.25}, "negative_mark": null},
-		{"id": "bow_attack_move_speed_epic", "rarity": "epic", "mark": {"id": "bow_attack_move_speed_up", "kind": "bow", "effect": "player.attack_move_speed", "amount": 0.25}, "negative_mark": null},
-		{"id": "staff_attack_move_speed_epic", "rarity": "epic", "mark": {"id": "staff_attack_move_speed_up", "kind": "staff", "effect": "player.attack_move_speed", "amount": 0.25}, "negative_mark": null},
-		{"id": "dual_blades_attack_damage_common", "rarity": "common", "mark": {"id": "dual_blades_attack_damage_up", "kind": "dual_blades", "effect": "player.attack_damage", "amount": 0.1}, "negative_mark": {"id": "dual_blades_attack_move_speed_down", "kind": "dual_blades", "effect": "player.attack_move_speed", "amount": -0.04}},
-		{"id": "bow_attack_damage_common", "rarity": "common", "mark": {"id": "bow_attack_damage_up", "kind": "bow", "effect": "player.attack_damage", "amount": 0.1}, "negative_mark": {"id": "bow_attack_move_speed_down", "kind": "bow", "effect": "player.attack_move_speed", "amount": -0.04}},
-		{"id": "staff_attack_damage_common", "rarity": "common", "mark": {"id": "staff_attack_damage_up", "kind": "staff", "effect": "player.attack_damage", "amount": 0.1}, "negative_mark": {"id": "staff_attack_move_speed_down", "kind": "staff", "effect": "player.attack_move_speed", "amount": -0.04}},
-		{"id": "dual_blades_attack_damage_rare", "rarity": "rare", "mark": {"id": "dual_blades_attack_damage_up", "kind": "dual_blades", "effect": "player.attack_damage", "amount": 0.15}, "negative_mark": {"id": "dual_blades_attack_move_speed_down", "kind": "dual_blades", "effect": "player.attack_move_speed", "amount": -0.05}},
-		{"id": "bow_attack_damage_rare", "rarity": "rare", "mark": {"id": "bow_attack_damage_up", "kind": "bow", "effect": "player.attack_damage", "amount": 0.15}, "negative_mark": {"id": "bow_attack_move_speed_down", "kind": "bow", "effect": "player.attack_move_speed", "amount": -0.05}},
-		{"id": "staff_attack_damage_rare", "rarity": "rare", "mark": {"id": "staff_attack_damage_up", "kind": "staff", "effect": "player.attack_damage", "amount": 0.15}, "negative_mark": {"id": "staff_attack_move_speed_down", "kind": "staff", "effect": "player.attack_move_speed", "amount": -0.05}},
-		{"id": "dual_blades_attack_damage_epic", "rarity": "epic", "mark": {"id": "dual_blades_attack_damage_up", "kind": "dual_blades", "effect": "player.attack_damage", "amount": 0.2}, "negative_mark": {"id": "dual_blades_attack_move_speed_down", "kind": "dual_blades", "effect": "player.attack_move_speed", "amount": -0.06}},
-		{"id": "bow_attack_damage_epic", "rarity": "epic", "mark": {"id": "bow_attack_damage_up", "kind": "bow", "effect": "player.attack_damage", "amount": 0.2}, "negative_mark": {"id": "bow_attack_move_speed_down", "kind": "bow", "effect": "player.attack_move_speed", "amount": -0.06}},
-		{"id": "staff_attack_damage_epic", "rarity": "epic", "mark": {"id": "staff_attack_damage_up", "kind": "staff", "effect": "player.attack_damage", "amount": 0.2}, "negative_mark": {"id": "staff_attack_move_speed_down", "kind": "staff", "effect": "player.attack_move_speed", "amount": -0.06}},
-		{"id": "dual_blades_attack_anticipation_common", "rarity": "common", "mark": {"id": "dual_blades_attack_anticipation_down", "kind": "dual_blades", "effect": "player.attack_anticipation_ticks", "amount": -0.1}, "negative_mark": {"id": "dual_blades_attack_recovery_up", "kind": "dual_blades", "effect": "player.attack_recovery_ticks", "amount": 0.05}},
-		{"id": "bow_attack_anticipation_common", "rarity": "common", "mark": {"id": "bow_attack_anticipation_down", "kind": "bow", "effect": "player.attack_anticipation_ticks", "amount": -0.1}, "negative_mark": {"id": "bow_attack_recovery_up", "kind": "bow", "effect": "player.attack_recovery_ticks", "amount": 0.05}},
-		{"id": "staff_attack_anticipation_common", "rarity": "common", "mark": {"id": "staff_attack_anticipation_down", "kind": "staff", "effect": "player.attack_anticipation_ticks", "amount": -0.1}, "negative_mark": {"id": "staff_attack_recovery_up", "kind": "staff", "effect": "player.attack_recovery_ticks", "amount": 0.05}},
-		{"id": "dual_blades_attack_anticipation_rare", "rarity": "rare", "mark": {"id": "dual_blades_attack_anticipation_down", "kind": "dual_blades", "effect": "player.attack_anticipation_ticks", "amount": -0.15}, "negative_mark": {"id": "dual_blades_attack_recovery_up", "kind": "dual_blades", "effect": "player.attack_recovery_ticks", "amount": 0.06}},
-		{"id": "bow_attack_anticipation_rare", "rarity": "rare", "mark": {"id": "bow_attack_anticipation_down", "kind": "bow", "effect": "player.attack_anticipation_ticks", "amount": -0.15}, "negative_mark": {"id": "bow_attack_recovery_up", "kind": "bow", "effect": "player.attack_recovery_ticks", "amount": 0.06}},
-		{"id": "staff_attack_anticipation_rare", "rarity": "rare", "mark": {"id": "staff_attack_anticipation_down", "kind": "staff", "effect": "player.attack_anticipation_ticks", "amount": -0.15}, "negative_mark": {"id": "staff_attack_recovery_up", "kind": "staff", "effect": "player.attack_recovery_ticks", "amount": 0.06}},
-		{"id": "dual_blades_attack_anticipation_epic", "rarity": "epic", "mark": {"id": "dual_blades_attack_anticipation_down", "kind": "dual_blades", "effect": "player.attack_anticipation_ticks", "amount": -0.2}, "negative_mark": {"id": "dual_blades_attack_recovery_up", "kind": "dual_blades", "effect": "player.attack_recovery_ticks", "amount": 0.08}},
-		{"id": "bow_attack_anticipation_epic", "rarity": "epic", "mark": {"id": "bow_attack_anticipation_down", "kind": "bow", "effect": "player.attack_anticipation_ticks", "amount": -0.2}, "negative_mark": {"id": "bow_attack_recovery_up", "kind": "bow", "effect": "player.attack_recovery_ticks", "amount": 0.08}},
-		{"id": "staff_attack_anticipation_epic", "rarity": "epic", "mark": {"id": "staff_attack_anticipation_down", "kind": "staff", "effect": "player.attack_anticipation_ticks", "amount": -0.2}, "negative_mark": {"id": "staff_attack_recovery_up", "kind": "staff", "effect": "player.attack_recovery_ticks", "amount": 0.08}},
-		{"id": "dual_blades_attack_recovery_common", "rarity": "common", "mark": {"id": "dual_blades_attack_recovery_down", "kind": "dual_blades", "effect": "player.attack_recovery_ticks", "amount": -0.1}, "negative_mark": {"id": "dual_blades_attack_anticipation_up", "kind": "dual_blades", "effect": "player.attack_anticipation_ticks", "amount": 0.05}},
-		{"id": "bow_attack_recovery_common", "rarity": "common", "mark": {"id": "bow_attack_recovery_down", "kind": "bow", "effect": "player.attack_recovery_ticks", "amount": -0.1}, "negative_mark": {"id": "bow_attack_anticipation_up", "kind": "bow", "effect": "player.attack_anticipation_ticks", "amount": 0.05}},
-		{"id": "staff_attack_recovery_common", "rarity": "common", "mark": {"id": "staff_attack_recovery_down", "kind": "staff", "effect": "player.attack_recovery_ticks", "amount": -0.1}, "negative_mark": {"id": "staff_attack_anticipation_up", "kind": "staff", "effect": "player.attack_anticipation_ticks", "amount": 0.05}},
-		{"id": "dual_blades_attack_recovery_rare", "rarity": "rare", "mark": {"id": "dual_blades_attack_recovery_down", "kind": "dual_blades", "effect": "player.attack_recovery_ticks", "amount": -0.15}, "negative_mark": {"id": "dual_blades_attack_anticipation_up", "kind": "dual_blades", "effect": "player.attack_anticipation_ticks", "amount": 0.06}},
-		{"id": "bow_attack_recovery_rare", "rarity": "rare", "mark": {"id": "bow_attack_recovery_down", "kind": "bow", "effect": "player.attack_recovery_ticks", "amount": -0.15}, "negative_mark": {"id": "bow_attack_anticipation_up", "kind": "bow", "effect": "player.attack_anticipation_ticks", "amount": 0.06}},
-		{"id": "staff_attack_recovery_rare", "rarity": "rare", "mark": {"id": "staff_attack_recovery_down", "kind": "staff", "effect": "player.attack_recovery_ticks", "amount": -0.15}, "negative_mark": {"id": "staff_attack_anticipation_up", "kind": "staff", "effect": "player.attack_anticipation_ticks", "amount": 0.06}},
-		{"id": "dual_blades_attack_recovery_epic", "rarity": "epic", "mark": {"id": "dual_blades_attack_recovery_down", "kind": "dual_blades", "effect": "player.attack_recovery_ticks", "amount": -0.2}, "negative_mark": {"id": "dual_blades_attack_anticipation_up", "kind": "dual_blades", "effect": "player.attack_anticipation_ticks", "amount": 0.08}},
-		{"id": "bow_attack_recovery_epic", "rarity": "epic", "mark": {"id": "bow_attack_recovery_down", "kind": "bow", "effect": "player.attack_recovery_ticks", "amount": -0.2}, "negative_mark": {"id": "bow_attack_anticipation_up", "kind": "bow", "effect": "player.attack_anticipation_ticks", "amount": 0.08}},
-		{"id": "staff_attack_recovery_epic", "rarity": "epic", "mark": {"id": "staff_attack_recovery_down", "kind": "staff", "effect": "player.attack_recovery_ticks", "amount": -0.2}, "negative_mark": {"id": "staff_attack_anticipation_up", "kind": "staff", "effect": "player.attack_anticipation_ticks", "amount": 0.08}},
-		{"id": "dual_blades_attack_range_common", "rarity": "common", "mark": {"id": "dual_blades_attack_range_up", "kind": "dual_blades", "effect": "player.attack_box", "amount": 0.1}, "negative_mark": {"id": "dual_blades_attack_move_speed_down", "kind": "dual_blades", "effect": "player.attack_move_speed", "amount": -0.04}},
-		{"id": "bow_attack_range_common", "rarity": "common", "mark": {"id": "bow_attack_range_up", "kind": "bow", "effect": "player.attack_box", "amount": 0.1}, "negative_mark": {"id": "bow_attack_move_speed_down", "kind": "bow", "effect": "player.attack_move_speed", "amount": -0.04}},
-		{"id": "staff_attack_range_common", "rarity": "common", "mark": {"id": "staff_attack_range_up", "kind": "staff", "effect": "player.attack_box", "amount": 0.1}, "negative_mark": {"id": "staff_attack_move_speed_down", "kind": "staff", "effect": "player.attack_move_speed", "amount": -0.04}},
-		{"id": "dual_blades_attack_range_rare", "rarity": "rare", "mark": {"id": "dual_blades_attack_range_up", "kind": "dual_blades", "effect": "player.attack_box", "amount": 0.15}, "negative_mark": {"id": "dual_blades_attack_move_speed_down", "kind": "dual_blades", "effect": "player.attack_move_speed", "amount": -0.05}},
-		{"id": "bow_attack_range_rare", "rarity": "rare", "mark": {"id": "bow_attack_range_up", "kind": "bow", "effect": "player.attack_box", "amount": 0.15}, "negative_mark": {"id": "bow_attack_move_speed_down", "kind": "bow", "effect": "player.attack_move_speed", "amount": -0.05}},
-		{"id": "staff_attack_range_rare", "rarity": "rare", "mark": {"id": "staff_attack_range_up", "kind": "staff", "effect": "player.attack_box", "amount": 0.15}, "negative_mark": {"id": "staff_attack_move_speed_down", "kind": "staff", "effect": "player.attack_move_speed", "amount": -0.05}},
-		{"id": "dual_blades_attack_range_epic", "rarity": "epic", "mark": {"id": "dual_blades_attack_range_up", "kind": "dual_blades", "effect": "player.attack_box", "amount": 0.2}, "negative_mark": {"id": "dual_blades_attack_move_speed_down", "kind": "dual_blades", "effect": "player.attack_move_speed", "amount": -0.06}},
-		{"id": "bow_attack_range_epic", "rarity": "epic", "mark": {"id": "bow_attack_range_up", "kind": "bow", "effect": "player.attack_box", "amount": 0.2}, "negative_mark": {"id": "bow_attack_move_speed_down", "kind": "bow", "effect": "player.attack_move_speed", "amount": -0.06}},
-		{"id": "staff_attack_range_epic", "rarity": "epic", "mark": {"id": "staff_attack_range_up", "kind": "staff", "effect": "player.attack_box", "amount": 0.2}, "negative_mark": {"id": "staff_attack_move_speed_down", "kind": "staff", "effect": "player.attack_move_speed", "amount": -0.06}},
-		{"id": "dual_blades_crit_chance_common", "rarity": "common", "mark": {"id": "dual_blades_crit_chance_up", "kind": "dual_blades", "effect": "player.crit_chance", "amount": 0.05}, "negative_mark": {"id": "dual_blades_attack_damage_down", "kind": "dual_blades", "effect": "player.attack_damage", "amount": -0.04}},
-		{"id": "bow_crit_chance_common", "rarity": "common", "mark": {"id": "bow_crit_chance_up", "kind": "bow", "effect": "player.crit_chance", "amount": 0.05}, "negative_mark": {"id": "bow_attack_damage_down", "kind": "bow", "effect": "player.attack_damage", "amount": -0.04}},
-		{"id": "staff_crit_chance_common", "rarity": "common", "mark": {"id": "staff_crit_chance_up", "kind": "staff", "effect": "player.crit_chance", "amount": 0.05}, "negative_mark": {"id": "staff_attack_damage_down", "kind": "staff", "effect": "player.attack_damage", "amount": -0.04}},
-		{"id": "dual_blades_crit_chance_rare", "rarity": "rare", "mark": {"id": "dual_blades_crit_chance_up", "kind": "dual_blades", "effect": "player.crit_chance", "amount": 0.1}, "negative_mark": {"id": "dual_blades_attack_damage_down", "kind": "dual_blades", "effect": "player.attack_damage", "amount": -0.05}},
-		{"id": "bow_crit_chance_rare", "rarity": "rare", "mark": {"id": "bow_crit_chance_up", "kind": "bow", "effect": "player.crit_chance", "amount": 0.1}, "negative_mark": {"id": "bow_attack_damage_down", "kind": "bow", "effect": "player.attack_damage", "amount": -0.05}},
-		{"id": "staff_crit_chance_rare", "rarity": "rare", "mark": {"id": "staff_crit_chance_up", "kind": "staff", "effect": "player.crit_chance", "amount": 0.1}, "negative_mark": {"id": "staff_attack_damage_down", "kind": "staff", "effect": "player.attack_damage", "amount": -0.05}},
-		{"id": "dual_blades_crit_chance_epic", "rarity": "epic", "mark": {"id": "dual_blades_crit_chance_up", "kind": "dual_blades", "effect": "player.crit_chance", "amount": 0.15}, "negative_mark": {"id": "dual_blades_attack_damage_down", "kind": "dual_blades", "effect": "player.attack_damage", "amount": -0.06}},
-		{"id": "bow_crit_chance_epic", "rarity": "epic", "mark": {"id": "bow_crit_chance_up", "kind": "bow", "effect": "player.crit_chance", "amount": 0.15}, "negative_mark": {"id": "bow_attack_damage_down", "kind": "bow", "effect": "player.attack_damage", "amount": -0.06}},
-		{"id": "staff_crit_chance_epic", "rarity": "epic", "mark": {"id": "staff_crit_chance_up", "kind": "staff", "effect": "player.crit_chance", "amount": 0.15}, "negative_mark": {"id": "staff_attack_damage_down", "kind": "staff", "effect": "player.attack_damage", "amount": -0.06}},
+		{"id": "dual_blades_attack_move_speed_common", "unlock_node": 0, "rarity": "common", "mark": {"id": "dual_blades_attack_move_speed_up", "kind": "dual_blades", "effect": "player.attack_move_speed", "amount": 0.15}, "negative_mark": null},
+		{"id": "bow_attack_move_speed_common", "unlock_node": 0, "rarity": "common", "mark": {"id": "bow_attack_move_speed_up", "kind": "bow", "effect": "player.attack_move_speed", "amount": 0.15}, "negative_mark": null},
+		{"id": "staff_attack_move_speed_common", "unlock_node": 0, "rarity": "common", "mark": {"id": "staff_attack_move_speed_up", "kind": "staff", "effect": "player.attack_move_speed", "amount": 0.15}, "negative_mark": null},
+		{"id": "dual_blades_attack_move_speed_rare", "unlock_node": 0, "rarity": "rare", "mark": {"id": "dual_blades_attack_move_speed_up", "kind": "dual_blades", "effect": "player.attack_move_speed", "amount": 0.2}, "negative_mark": null},
+		{"id": "bow_attack_move_speed_rare", "unlock_node": 0, "rarity": "rare", "mark": {"id": "bow_attack_move_speed_up", "kind": "bow", "effect": "player.attack_move_speed", "amount": 0.2}, "negative_mark": null},
+		{"id": "staff_attack_move_speed_rare", "unlock_node": 0, "rarity": "rare", "mark": {"id": "staff_attack_move_speed_up", "kind": "staff", "effect": "player.attack_move_speed", "amount": 0.2}, "negative_mark": null},
+		{"id": "dual_blades_attack_move_speed_epic", "unlock_node": 0, "rarity": "epic", "mark": {"id": "dual_blades_attack_move_speed_up", "kind": "dual_blades", "effect": "player.attack_move_speed", "amount": 0.25}, "negative_mark": null},
+		{"id": "bow_attack_move_speed_epic", "unlock_node": 0, "rarity": "epic", "mark": {"id": "bow_attack_move_speed_up", "kind": "bow", "effect": "player.attack_move_speed", "amount": 0.25}, "negative_mark": null},
+		{"id": "staff_attack_move_speed_epic", "unlock_node": 0, "rarity": "epic", "mark": {"id": "staff_attack_move_speed_up", "kind": "staff", "effect": "player.attack_move_speed", "amount": 0.25}, "negative_mark": null},
+		{"id": "dual_blades_attack_damage_common", "unlock_node": 0, "rarity": "common", "mark": {"id": "dual_blades_attack_damage_up", "kind": "dual_blades", "effect": "player.attack_damage", "amount": 0.1}, "negative_mark": {"id": "dual_blades_attack_move_speed_down", "kind": "dual_blades", "effect": "player.attack_move_speed", "amount": -0.04}},
+		{"id": "bow_attack_damage_common", "unlock_node": 0, "rarity": "common", "mark": {"id": "bow_attack_damage_up", "kind": "bow", "effect": "player.attack_damage", "amount": 0.1}, "negative_mark": {"id": "bow_attack_move_speed_down", "kind": "bow", "effect": "player.attack_move_speed", "amount": -0.04}},
+		{"id": "staff_attack_damage_common", "unlock_node": 0, "rarity": "common", "mark": {"id": "staff_attack_damage_up", "kind": "staff", "effect": "player.attack_damage", "amount": 0.1}, "negative_mark": {"id": "staff_attack_move_speed_down", "kind": "staff", "effect": "player.attack_move_speed", "amount": -0.04}},
+		{"id": "dual_blades_attack_damage_rare", "unlock_node": 0, "rarity": "rare", "mark": {"id": "dual_blades_attack_damage_up", "kind": "dual_blades", "effect": "player.attack_damage", "amount": 0.15}, "negative_mark": {"id": "dual_blades_attack_move_speed_down", "kind": "dual_blades", "effect": "player.attack_move_speed", "amount": -0.05}},
+		{"id": "bow_attack_damage_rare", "unlock_node": 0, "rarity": "rare", "mark": {"id": "bow_attack_damage_up", "kind": "bow", "effect": "player.attack_damage", "amount": 0.15}, "negative_mark": {"id": "bow_attack_move_speed_down", "kind": "bow", "effect": "player.attack_move_speed", "amount": -0.05}},
+		{"id": "staff_attack_damage_rare", "unlock_node": 0, "rarity": "rare", "mark": {"id": "staff_attack_damage_up", "kind": "staff", "effect": "player.attack_damage", "amount": 0.15}, "negative_mark": {"id": "staff_attack_move_speed_down", "kind": "staff", "effect": "player.attack_move_speed", "amount": -0.05}},
+		{"id": "dual_blades_attack_damage_epic", "unlock_node": 0, "rarity": "epic", "mark": {"id": "dual_blades_attack_damage_up", "kind": "dual_blades", "effect": "player.attack_damage", "amount": 0.2}, "negative_mark": {"id": "dual_blades_attack_move_speed_down", "kind": "dual_blades", "effect": "player.attack_move_speed", "amount": -0.06}},
+		{"id": "bow_attack_damage_epic", "unlock_node": 0, "rarity": "epic", "mark": {"id": "bow_attack_damage_up", "kind": "bow", "effect": "player.attack_damage", "amount": 0.2}, "negative_mark": {"id": "bow_attack_move_speed_down", "kind": "bow", "effect": "player.attack_move_speed", "amount": -0.06}},
+		{"id": "staff_attack_damage_epic", "unlock_node": 0, "rarity": "epic", "mark": {"id": "staff_attack_damage_up", "kind": "staff", "effect": "player.attack_damage", "amount": 0.2}, "negative_mark": {"id": "staff_attack_move_speed_down", "kind": "staff", "effect": "player.attack_move_speed", "amount": -0.06}},
+		{"id": "dual_blades_attack_anticipation_common", "unlock_node": 0, "rarity": "common", "mark": {"id": "dual_blades_attack_anticipation_down", "kind": "dual_blades", "effect": "player.attack_anticipation_ticks", "amount": -0.1}, "negative_mark": {"id": "dual_blades_attack_recovery_up", "kind": "dual_blades", "effect": "player.attack_recovery_ticks", "amount": 0.05}},
+		{"id": "bow_attack_anticipation_common", "unlock_node": 0, "rarity": "common", "mark": {"id": "bow_attack_anticipation_down", "kind": "bow", "effect": "player.attack_anticipation_ticks", "amount": -0.1}, "negative_mark": {"id": "bow_attack_recovery_up", "kind": "bow", "effect": "player.attack_recovery_ticks", "amount": 0.05}},
+		{"id": "staff_attack_anticipation_common", "unlock_node": 0, "rarity": "common", "mark": {"id": "staff_attack_anticipation_down", "kind": "staff", "effect": "player.attack_anticipation_ticks", "amount": -0.1}, "negative_mark": {"id": "staff_attack_recovery_up", "kind": "staff", "effect": "player.attack_recovery_ticks", "amount": 0.05}},
+		{"id": "dual_blades_attack_anticipation_rare", "unlock_node": 0, "rarity": "rare", "mark": {"id": "dual_blades_attack_anticipation_down", "kind": "dual_blades", "effect": "player.attack_anticipation_ticks", "amount": -0.15}, "negative_mark": {"id": "dual_blades_attack_recovery_up", "kind": "dual_blades", "effect": "player.attack_recovery_ticks", "amount": 0.06}},
+		{"id": "bow_attack_anticipation_rare", "unlock_node": 0, "rarity": "rare", "mark": {"id": "bow_attack_anticipation_down", "kind": "bow", "effect": "player.attack_anticipation_ticks", "amount": -0.15}, "negative_mark": {"id": "bow_attack_recovery_up", "kind": "bow", "effect": "player.attack_recovery_ticks", "amount": 0.06}},
+		{"id": "staff_attack_anticipation_rare", "unlock_node": 0, "rarity": "rare", "mark": {"id": "staff_attack_anticipation_down", "kind": "staff", "effect": "player.attack_anticipation_ticks", "amount": -0.15}, "negative_mark": {"id": "staff_attack_recovery_up", "kind": "staff", "effect": "player.attack_recovery_ticks", "amount": 0.06}},
+		{"id": "dual_blades_attack_anticipation_epic", "unlock_node": 0, "rarity": "epic", "mark": {"id": "dual_blades_attack_anticipation_down", "kind": "dual_blades", "effect": "player.attack_anticipation_ticks", "amount": -0.2}, "negative_mark": {"id": "dual_blades_attack_recovery_up", "kind": "dual_blades", "effect": "player.attack_recovery_ticks", "amount": 0.08}},
+		{"id": "bow_attack_anticipation_epic", "unlock_node": 0, "rarity": "epic", "mark": {"id": "bow_attack_anticipation_down", "kind": "bow", "effect": "player.attack_anticipation_ticks", "amount": -0.2}, "negative_mark": {"id": "bow_attack_recovery_up", "kind": "bow", "effect": "player.attack_recovery_ticks", "amount": 0.08}},
+		{"id": "staff_attack_anticipation_epic", "unlock_node": 0, "rarity": "epic", "mark": {"id": "staff_attack_anticipation_down", "kind": "staff", "effect": "player.attack_anticipation_ticks", "amount": -0.2}, "negative_mark": {"id": "staff_attack_recovery_up", "kind": "staff", "effect": "player.attack_recovery_ticks", "amount": 0.08}},
+		{"id": "dual_blades_attack_recovery_common", "unlock_node": 0, "rarity": "common", "mark": {"id": "dual_blades_attack_recovery_down", "kind": "dual_blades", "effect": "player.attack_recovery_ticks", "amount": -0.1}, "negative_mark": {"id": "dual_blades_attack_anticipation_up", "kind": "dual_blades", "effect": "player.attack_anticipation_ticks", "amount": 0.05}},
+		{"id": "bow_attack_recovery_common", "unlock_node": 0, "rarity": "common", "mark": {"id": "bow_attack_recovery_down", "kind": "bow", "effect": "player.attack_recovery_ticks", "amount": -0.1}, "negative_mark": {"id": "bow_attack_anticipation_up", "kind": "bow", "effect": "player.attack_anticipation_ticks", "amount": 0.05}},
+		{"id": "staff_attack_recovery_common", "unlock_node": 0, "rarity": "common", "mark": {"id": "staff_attack_recovery_down", "kind": "staff", "effect": "player.attack_recovery_ticks", "amount": -0.1}, "negative_mark": {"id": "staff_attack_anticipation_up", "kind": "staff", "effect": "player.attack_anticipation_ticks", "amount": 0.05}},
+		{"id": "dual_blades_attack_recovery_rare", "unlock_node": 0, "rarity": "rare", "mark": {"id": "dual_blades_attack_recovery_down", "kind": "dual_blades", "effect": "player.attack_recovery_ticks", "amount": -0.15}, "negative_mark": {"id": "dual_blades_attack_anticipation_up", "kind": "dual_blades", "effect": "player.attack_anticipation_ticks", "amount": 0.06}},
+		{"id": "bow_attack_recovery_rare", "unlock_node": 0, "rarity": "rare", "mark": {"id": "bow_attack_recovery_down", "kind": "bow", "effect": "player.attack_recovery_ticks", "amount": -0.15}, "negative_mark": {"id": "bow_attack_anticipation_up", "kind": "bow", "effect": "player.attack_anticipation_ticks", "amount": 0.06}},
+		{"id": "staff_attack_recovery_rare", "unlock_node": 0, "rarity": "rare", "mark": {"id": "staff_attack_recovery_down", "kind": "staff", "effect": "player.attack_recovery_ticks", "amount": -0.15}, "negative_mark": {"id": "staff_attack_anticipation_up", "kind": "staff", "effect": "player.attack_anticipation_ticks", "amount": 0.06}},
+		{"id": "dual_blades_attack_recovery_epic", "unlock_node": 0, "rarity": "epic", "mark": {"id": "dual_blades_attack_recovery_down", "kind": "dual_blades", "effect": "player.attack_recovery_ticks", "amount": -0.2}, "negative_mark": {"id": "dual_blades_attack_anticipation_up", "kind": "dual_blades", "effect": "player.attack_anticipation_ticks", "amount": 0.08}},
+		{"id": "bow_attack_recovery_epic", "unlock_node": 0, "rarity": "epic", "mark": {"id": "bow_attack_recovery_down", "kind": "bow", "effect": "player.attack_recovery_ticks", "amount": -0.2}, "negative_mark": {"id": "bow_attack_anticipation_up", "kind": "bow", "effect": "player.attack_anticipation_ticks", "amount": 0.08}},
+		{"id": "staff_attack_recovery_epic", "unlock_node": 0, "rarity": "epic", "mark": {"id": "staff_attack_recovery_down", "kind": "staff", "effect": "player.attack_recovery_ticks", "amount": -0.2}, "negative_mark": {"id": "staff_attack_anticipation_up", "kind": "staff", "effect": "player.attack_anticipation_ticks", "amount": 0.08}},
+		{"id": "dual_blades_attack_range_common", "unlock_node": 0, "rarity": "common", "mark": {"id": "dual_blades_attack_range_up", "kind": "dual_blades", "effect": "player.attack_box", "amount": 0.1}, "negative_mark": {"id": "dual_blades_attack_move_speed_down", "kind": "dual_blades", "effect": "player.attack_move_speed", "amount": -0.04}},
+		{"id": "bow_attack_range_common", "unlock_node": 0, "rarity": "common", "mark": {"id": "bow_attack_range_up", "kind": "bow", "effect": "player.attack_box", "amount": 0.1}, "negative_mark": {"id": "bow_attack_move_speed_down", "kind": "bow", "effect": "player.attack_move_speed", "amount": -0.04}},
+		{"id": "staff_attack_range_common", "unlock_node": 0, "rarity": "common", "mark": {"id": "staff_attack_range_up", "kind": "staff", "effect": "player.attack_box", "amount": 0.1}, "negative_mark": {"id": "staff_attack_move_speed_down", "kind": "staff", "effect": "player.attack_move_speed", "amount": -0.04}},
+		{"id": "dual_blades_attack_range_rare", "unlock_node": 0, "rarity": "rare", "mark": {"id": "dual_blades_attack_range_up", "kind": "dual_blades", "effect": "player.attack_box", "amount": 0.15}, "negative_mark": {"id": "dual_blades_attack_move_speed_down", "kind": "dual_blades", "effect": "player.attack_move_speed", "amount": -0.05}},
+		{"id": "bow_attack_range_rare", "unlock_node": 0, "rarity": "rare", "mark": {"id": "bow_attack_range_up", "kind": "bow", "effect": "player.attack_box", "amount": 0.15}, "negative_mark": {"id": "bow_attack_move_speed_down", "kind": "bow", "effect": "player.attack_move_speed", "amount": -0.05}},
+		{"id": "staff_attack_range_rare", "unlock_node": 0, "rarity": "rare", "mark": {"id": "staff_attack_range_up", "kind": "staff", "effect": "player.attack_box", "amount": 0.15}, "negative_mark": {"id": "staff_attack_move_speed_down", "kind": "staff", "effect": "player.attack_move_speed", "amount": -0.05}},
+		{"id": "dual_blades_attack_range_epic", "unlock_node": 0, "rarity": "epic", "mark": {"id": "dual_blades_attack_range_up", "kind": "dual_blades", "effect": "player.attack_box", "amount": 0.2}, "negative_mark": {"id": "dual_blades_attack_move_speed_down", "kind": "dual_blades", "effect": "player.attack_move_speed", "amount": -0.06}},
+		{"id": "bow_attack_range_epic", "unlock_node": 0, "rarity": "epic", "mark": {"id": "bow_attack_range_up", "kind": "bow", "effect": "player.attack_box", "amount": 0.2}, "negative_mark": {"id": "bow_attack_move_speed_down", "kind": "bow", "effect": "player.attack_move_speed", "amount": -0.06}},
+		{"id": "staff_attack_range_epic", "unlock_node": 0, "rarity": "epic", "mark": {"id": "staff_attack_range_up", "kind": "staff", "effect": "player.attack_box", "amount": 0.2}, "negative_mark": {"id": "staff_attack_move_speed_down", "kind": "staff", "effect": "player.attack_move_speed", "amount": -0.06}},
+		{"id": "dual_blades_crit_chance_common", "unlock_node": 0, "rarity": "common", "mark": {"id": "dual_blades_crit_chance_up", "kind": "dual_blades", "effect": "player.crit_chance", "amount": 0.05}, "negative_mark": {"id": "dual_blades_attack_damage_down", "kind": "dual_blades", "effect": "player.attack_damage", "amount": -0.04}},
+		{"id": "bow_crit_chance_common", "unlock_node": 0, "rarity": "common", "mark": {"id": "bow_crit_chance_up", "kind": "bow", "effect": "player.crit_chance", "amount": 0.05}, "negative_mark": {"id": "bow_attack_damage_down", "kind": "bow", "effect": "player.attack_damage", "amount": -0.04}},
+		{"id": "staff_crit_chance_common", "unlock_node": 0, "rarity": "common", "mark": {"id": "staff_crit_chance_up", "kind": "staff", "effect": "player.crit_chance", "amount": 0.05}, "negative_mark": {"id": "staff_attack_damage_down", "kind": "staff", "effect": "player.attack_damage", "amount": -0.04}},
+		{"id": "dual_blades_crit_chance_rare", "unlock_node": 0, "rarity": "rare", "mark": {"id": "dual_blades_crit_chance_up", "kind": "dual_blades", "effect": "player.crit_chance", "amount": 0.1}, "negative_mark": {"id": "dual_blades_attack_damage_down", "kind": "dual_blades", "effect": "player.attack_damage", "amount": -0.05}},
+		{"id": "bow_crit_chance_rare", "unlock_node": 0, "rarity": "rare", "mark": {"id": "bow_crit_chance_up", "kind": "bow", "effect": "player.crit_chance", "amount": 0.1}, "negative_mark": {"id": "bow_attack_damage_down", "kind": "bow", "effect": "player.attack_damage", "amount": -0.05}},
+		{"id": "staff_crit_chance_rare", "unlock_node": 0, "rarity": "rare", "mark": {"id": "staff_crit_chance_up", "kind": "staff", "effect": "player.crit_chance", "amount": 0.1}, "negative_mark": {"id": "staff_attack_damage_down", "kind": "staff", "effect": "player.attack_damage", "amount": -0.05}},
+		{"id": "dual_blades_crit_chance_epic", "unlock_node": 0, "rarity": "epic", "mark": {"id": "dual_blades_crit_chance_up", "kind": "dual_blades", "effect": "player.crit_chance", "amount": 0.15}, "negative_mark": {"id": "dual_blades_attack_damage_down", "kind": "dual_blades", "effect": "player.attack_damage", "amount": -0.06}},
+		{"id": "bow_crit_chance_epic", "unlock_node": 0, "rarity": "epic", "mark": {"id": "bow_crit_chance_up", "kind": "bow", "effect": "player.crit_chance", "amount": 0.15}, "negative_mark": {"id": "bow_attack_damage_down", "kind": "bow", "effect": "player.attack_damage", "amount": -0.06}},
+		{"id": "staff_crit_chance_epic", "unlock_node": 0, "rarity": "epic", "mark": {"id": "staff_crit_chance_up", "kind": "staff", "effect": "player.crit_chance", "amount": 0.15}, "negative_mark": {"id": "staff_attack_damage_down", "kind": "staff", "effect": "player.attack_damage", "amount": -0.06}},
 		{
-			"id": "longsword_heavy_slash",
+			"id": "longsword_heavy_slash", "unlock_node": 0,
 			"rarity": "epic",
 			"mechanic_id": "heavy_slash",
 			"params": {"damage_scale": 1.5, "windup_scale": 1.25},
@@ -131,7 +131,7 @@
 			"negative_mark": {"id": "longsword_heavy_slash_down", "kind": "longsword", "effect": "mechanic.heavy_slash", "amount": -0.5, "description": "攻击前摇延长"}
 		},
 		{
-			"id": "longsword_blade_wave",
+			"id": "longsword_blade_wave", "unlock_node": 0,
 			"rarity": "rare",
 			"mechanic_id": "blade_wave",
 			"params": {"range_pixels": 36, "melee_damage_scale": 0.8},
@@ -140,7 +140,7 @@
 			"negative_mark": {"id": "longsword_blade_wave_down", "kind": "longsword", "effect": "mechanic.blade_wave", "amount": -0.5, "description": "近身斩击伤害降低"}
 		},
 		{
-			"id": "longsword_guard_barrier",
+			"id": "longsword_guard_barrier", "unlock_node": 3,
 			"rarity": "rare",
 			"mechanic_id": "guard_barrier",
 			"params": {"barrier_hp": 2, "recovery_scale": 1.25},
@@ -149,7 +149,7 @@
 			"negative_mark": {"id": "longsword_guard_barrier_down", "kind": "longsword", "effect": "mechanic.guard_barrier", "amount": -0.5, "description": "攻击后摇延长"}
 		},
 		{
-			"id": "longsword_bleeding_slash",
+			"id": "longsword_bleeding_slash", "unlock_node": 3,
 			"rarity": "epic",
 			"mechanic_id": "bleeding_slash",
 			"params": {"bleed_ticks": 120, "bleed_damage": 2, "first_hit_scale": 0.75},
@@ -158,7 +158,7 @@
 			"negative_mark": {"id": "longsword_bleeding_slash_down", "kind": "longsword", "effect": "mechanic.bleeding_slash", "amount": -0.5, "description": "首斩伤害降低"}
 		},
 		{
-			"id": "dual_blades_combo_haste",
+			"id": "dual_blades_combo_haste", "unlock_node": 0,
 			"rarity": "rare",
 			"mechanic_id": "combo_haste",
 			"params": {"haste_ratio": 0.2, "miss_recovery_scale": 1.3},
@@ -167,7 +167,7 @@
 			"negative_mark": {"id": "dual_blades_combo_haste_down", "kind": "dual_blades", "effect": "mechanic.combo_haste", "amount": -0.5, "description": "第二斩落空时收招变慢"}
 		},
 		{
-			"id": "dual_blades_backstab",
+			"id": "dual_blades_backstab", "unlock_node": 0,
 			"rarity": "epic",
 			"mechanic_id": "backstab",
 			"params": {"crit_ratio": 0.25, "front_damage_scale": 0.8},
@@ -176,7 +176,7 @@
 			"negative_mark": {"id": "dual_blades_backstab_down", "kind": "dual_blades", "effect": "mechanic.backstab", "amount": -0.5, "description": "从正面命中伤害降低"}
 		},
 		{
-			"id": "dual_blades_aerial_followup",
+			"id": "dual_blades_aerial_followup", "unlock_node": 4,
 			"rarity": "rare",
 			"mechanic_id": "aerial_followup",
 			"params": {"air_damage_scale": 1.6, "ground_damage_scale": 0.75},
@@ -185,7 +185,7 @@
 			"negative_mark": {"id": "dual_blades_aerial_followup_down", "kind": "dual_blades", "effect": "mechanic.aerial_followup", "amount": -0.5, "description": "地面第二斩伤害降低"}
 		},
 		{
-			"id": "dual_blades_shadow_leech",
+			"id": "dual_blades_shadow_leech", "unlock_node": 4,
 			"rarity": "epic",
 			"mechanic_id": "shadow_leech",
 			"params": {"heal_ratio": 0.25, "miss_hp": 1},
@@ -194,7 +194,7 @@
 			"negative_mark": {"id": "dual_blades_shadow_leech_down", "kind": "dual_blades", "effect": "mechanic.shadow_leech", "amount": -0.5, "description": "第二斩落空时损失生命"}
 		},
 		{
-			"id": "longsword_cleave_arc",
+			"id": "longsword_cleave_arc", "unlock_node": 3,
 			"rarity": "rare",
 			"mechanic_id": "cleave_arc",
 			"params": {"sweep_scale": 0.6, "sweep_radius_pixels": 46, "main_damage_scale": 0.8},
@@ -203,7 +203,7 @@
 			"negative_mark": {"id": "longsword_cleave_arc_down", "kind": "longsword", "effect": "mechanic.cleave_arc", "amount": -0.5, "description": "正面单体伤害降低"}
 		},
 		{
-			"id": "longsword_execution",
+			"id": "longsword_execution", "unlock_node": 3,
 			"rarity": "epic",
 			"mechanic_id": "execution",
 			"params": {"execute_threshold_ratio": 0.45, "execute_damage_scale": 2.2, "healthy_damage_scale": 0.7},
@@ -212,7 +212,7 @@
 			"negative_mark": {"id": "longsword_execution_down", "kind": "longsword", "effect": "mechanic.execution", "amount": -0.5, "description": "对高生命敌人伤害降低"}
 		},
 		{
-			"id": "dual_blades_whirl_blades",
+			"id": "dual_blades_whirl_blades", "unlock_node": 4,
 			"rarity": "rare",
 			"mechanic_id": "whirl_blades",
 			"params": {"sweep_scale": 0.6, "sweep_radius_pixels": 42, "main_damage_scale": 0.8},
@@ -221,7 +221,7 @@
 			"negative_mark": {"id": "dual_blades_whirl_blades_down", "kind": "dual_blades", "effect": "mechanic.whirl_blades", "amount": -0.5, "description": "正面单体伤害降低"}
 		},
 		{
-			"id": "dual_blades_overdrive",
+			"id": "dual_blades_overdrive", "unlock_node": 4,
 			"rarity": "epic",
 			"mechanic_id": "overdrive",
 			"params": {"damage_bonus_scale": 1.2, "heal_ratio": 0.4, "self_damage": 1},
@@ -230,7 +230,7 @@
 			"negative_mark": {"id": "dual_blades_overdrive_down", "kind": "dual_blades", "effect": "mechanic.overdrive", "amount": -0.5, "description": "每次挥斩损失生命"}
 		},
 		{
-			"id": "bow_rapid_shot",
+			"id": "bow_rapid_shot", "unlock_node": 0,
 			"rarity": "rare",
 			"mechanic_id": "rapid_shot",
 			"params": {"shots_per_bonus": 4, "bonus_damage_scale": 1.0},
@@ -239,7 +239,7 @@
 			"negative_mark": {"id": "bow_rapid_shot_down", "kind": "bow", "effect": "mechanic.rapid_shot", "amount": -0.5, "description": "无法蓄力"}
 		},
 		{
-			"id": "bow_scatter_shot",
+			"id": "bow_scatter_shot", "unlock_node": 0,
 			"rarity": "rare",
 			"mechanic_id": "scatter_shot",
 			"params": {"arrow_count": 3, "spread_degrees": 12, "light_interval_scale": 1.2},
@@ -248,7 +248,7 @@
 			"negative_mark": {"id": "bow_scatter_shot_down", "kind": "bow", "effect": "mechanic.scatter_shot", "amount": -0.5, "description": "轻射间隔延长"}
 		},
 		{
-			"id": "bow_heavy_shot",
+			"id": "bow_heavy_shot", "unlock_node": 5,
 			"rarity": "epic",
 			"mechanic_id": "heavy_shot",
 			"params": {"perfect_damage_scale": 2.0, "charge_rate_scale": 1.25, "held_move_scale": 0.7},
@@ -257,7 +257,7 @@
 			"negative_mark": {"id": "bow_heavy_shot_down", "kind": "bow", "effect": "mechanic.heavy_shot", "amount": -0.5, "description": "持弓移动速度降低"}
 		},
 		{
-			"id": "bow_repeat_shot",
+			"id": "bow_repeat_shot", "unlock_node": 5,
 			"rarity": "epic",
 			"mechanic_id": "repeat_shot",
 			"params": {"repeat_count": 2, "repeat_interval_ticks": 8, "repeat_damage_scale": 0.5, "light_damage_scale": 0.5},
@@ -266,7 +266,7 @@
 			"negative_mark": {"id": "bow_repeat_shot_down", "kind": "bow", "effect": "mechanic.repeat_shot", "amount": -0.5, "description": "轻射伤害减半"}
 		},
 		{
-			"id": "bow_sky_shot",
+			"id": "bow_sky_shot", "unlock_node": 5,
 			"rarity": "rare",
 			"mechanic_id": "sky_shot",
 			"params": {"air_damage_scale": 2.0, "ground_damage_scale": 0.75},
@@ -275,7 +275,7 @@
 			"negative_mark": {"id": "bow_sky_shot_down", "kind": "bow", "effect": "mechanic.sky_shot", "amount": -0.5, "description": "地面出箭伤害降低"}
 		},
 		{
-			"id": "bow_bloom_shot",
+			"id": "bow_bloom_shot", "unlock_node": 19,
 			"rarity": "epic",
 			"mechanic_id": "bloom_shot",
 			"params": {"heal_ratio": 1.0, "move_scale": 0.93},
@@ -284,7 +284,7 @@
 			"negative_mark": {"id": "bow_bloom_shot_down", "kind": "bow", "effect": "mechanic.bloom_shot", "amount": -0.5, "description": "移动速度降低"}
 		},
 		{
-			"id": "staff_accelerando",
+			"id": "staff_accelerando", "unlock_node": 0,
 			"rarity": "rare",
 			"mechanic_id": "accelerando",
 			"params": {"min_interval_ticks": 8, "speed_step_ticks": 1, "heat_limit_ticks": 180, "heat_decay_per_tick": 1, "lockout_ticks": 60},
@@ -294,7 +294,7 @@
 			"exclusive_group": "overheat"
 		},
 		{
-			"id": "staff_sweeping_ray",
+			"id": "staff_sweeping_ray", "unlock_node": 0,
 			"rarity": "rare",
 			"mechanic_id": "sweeping_ray",
 			"params": {"range_pixels": 160, "pulse_interval_ticks": 12, "pulse_damage_scale": 0.35},
@@ -303,7 +303,7 @@
 			"negative_mark": {"id": "staff_sweeping_ray_down", "kind": "staff", "effect": "mechanic.sweeping_ray", "amount": -0.5, "description": "长按时无法起跳"}
 		},
 		{
-			"id": "staff_super_beam",
+			"id": "staff_super_beam", "unlock_node": 6,
 			"rarity": "epic",
 			"mechanic_id": "super_beam",
 			"params": {"charge_hp": 20, "range_pixels": 180, "beam_damage_scale": 2.2, "held_move_scale": 0.75, "held_jump_height_scale": 0.75},
@@ -313,7 +313,7 @@
 			"exclusive_group": "charge"
 		},
 		{
-			"id": "staff_electrodynamics",
+			"id": "staff_electrodynamics", "unlock_node": 6,
 			"rarity": "rare",
 			"mechanic_id": "electrodynamics",
 			"params": {"max_targets": 3, "chain_radius_pixels": 72, "slow_ratio": 0.5, "slow_ticks": 60, "interval_scale": 1.5},
@@ -322,7 +322,7 @@
 			"negative_mark": {"id": "staff_electrodynamics_down", "kind": "staff", "effect": "mechanic.electrodynamics", "amount": -0.5, "description": "攻击间隔延长"}
 		},
 		{
-			"id": "staff_bloodfire",
+			"id": "staff_bloodfire", "unlock_node": 6,
 			"rarity": "epic",
 			"mechanic_id": "bloodfire",
 			"params": {"zone_ticks": 180, "zone_radius_pixels": 30, "slow_ratio": 0.5, "burn_damage": 2, "burn_interval_ticks": 30, "extra_damage": 1},
@@ -331,7 +331,7 @@
 			"negative_mark": {"id": "staff_bloodfire_down", "kind": "staff", "effect": "mechanic.bloodfire", "amount": -0.5, "description": "每次受击多承受一点伤害"}
 		},
 		{
-			"id": "staff_time_distortion",
+			"id": "staff_time_distortion", "unlock_node": 6,
 			"rarity": "epic",
 			"mechanic_id": "time_distortion",
 			"params": {"radius_pixels": 100, "half_angle_degrees": 30, "bullet_speed_scale": 0.5, "charge_ticks": 58, "perfect_start_ratio": 0.72, "perfect_end_ratio": 0.88},
@@ -341,7 +341,7 @@
 			"exclusive_group": "charge"
 		},
 		{
-			"id": "staff_petrification",
+			"id": "staff_petrification", "unlock_node": 6,
 			"rarity": "epic",
 			"mechanic_id": "petrification",
 			"params": {"charge_hp": 24, "radius_pixels": 72, "petrify_ticks": 360, "received_slow_duration_scale": 1.5},
@@ -351,7 +351,7 @@
 			"exclusive_group": "charge"
 		},
 		{
-			"id": "staff_cold_current",
+			"id": "staff_cold_current", "unlock_node": 6,
 			"rarity": "rare",
 			"mechanic_id": "cold_current",
 			"params": {"barrier_ratio": 0.35, "move_scale": 0.92},
@@ -360,7 +360,7 @@
 			"negative_mark": {"id": "staff_cold_current_down", "kind": "staff", "effect": "mechanic.cold_current", "amount": -0.5, "description": "移动速度降低"}
 		},
 		{
-			"id": "staff_ice_lance",
+			"id": "staff_ice_lance", "unlock_node": 18,
 			"rarity": "epic",
 			"mechanic_id": "ice_lance",
 			"params": {"charge_hp": 20, "window_ticks": 300, "snowball_damage_scale": 1.6, "permanent_slow_ratio": 0.25},
@@ -370,7 +370,7 @@
 			"exclusive_group": "charge"
 		},
 		{
-			"id": "staff_hailstorm",
+			"id": "staff_hailstorm", "unlock_node": 18,
 			"rarity": "rare",
 			"mechanic_id": "hailstorm",
 			"params": {"shielded_damage_scale": 1.25, "unshielded_kill_hp": 1},
@@ -379,7 +379,7 @@
 			"negative_mark": {"id": "staff_hailstorm_down", "kind": "staff", "effect": "mechanic.hailstorm", "amount": -0.5, "description": "无屏障时击倒敌人会损失生命"}
 		},
 		{
-			"id": "bow_blast_shot",
+			"id": "bow_blast_shot", "unlock_node": 5,
 			"rarity": "rare",
 			"mechanic_id": "blast_shot",
 			"params": {"splash_scale": 0.4, "splash_radius_pixels": 44, "splash_max_targets": 2, "charge_damage_scale": 0.85},
@@ -388,7 +388,7 @@
 			"negative_mark": {"id": "bow_blast_shot_down", "kind": "bow", "effect": "mechanic.blast_shot", "amount": -0.5, "description": "蓄力箭直接伤害降低"}
 		},
 		{
-			"id": "bow_hunter_mark",
+			"id": "bow_hunter_mark", "unlock_node": 19,
 			"rarity": "epic",
 			"mechanic_id": "hunter_mark",
 			"params": {"marked_damage_scale": 1.3, "mark_ticks": 120, "unmarked_damage_scale": 0.8},
@@ -397,7 +397,7 @@
 			"negative_mark": {"id": "bow_hunter_mark_down", "kind": "bow", "effect": "mechanic.hunter_mark", "amount": -0.5, "description": "对未标记目标的箭伤降低"}
 		},
 		{
-			"id": "staff_frost_nova",
+			"id": "staff_frost_nova", "unlock_node": 18,
 			"rarity": "rare",
 			"mechanic_id": "frost_nova",
 			"params": {"splash_scale": 0.5, "splash_radius_pixels": 56, "splash_max_targets": 3, "slow_ratio": 0.35, "slow_ticks": 45, "direct_damage_scale": 0.8},
@@ -406,13 +406,253 @@
 			"negative_mark": {"id": "staff_frost_nova_down", "kind": "staff", "effect": "mechanic.frost_nova", "amount": -0.5, "description": "法球直接伤害降低"}
 		},
 		{
-			"id": "staff_siphon_orb",
+			"id": "staff_siphon_orb", "unlock_node": 18,
 			"rarity": "epic",
 			"mechanic_id": "siphon_orb",
 			"params": {"heal_ratio": 0.6, "barrier_ratio": 0.5, "direct_damage_scale": 0.75},
 			"enhanced": {"heal_ratio": 0.8},
 			"mark": {"id": "staff_siphon_orb_up", "kind": "staff", "effect": "mechanic.siphon_orb", "amount": 0.5, "description": "噬血法球： 法球按敌人实际失血回血并叠屏障"},
 			"negative_mark": {"id": "staff_siphon_orb_down", "kind": "staff", "effect": "mechanic.siphon_orb", "amount": -0.5, "description": "法球直接伤害降低"}
+		},
+		{
+			"id": "longsword_first_edge",
+			"unlock_node": 3,
+			"rarity": "rare",
+			"mechanic_id": "first_edge",
+			"params": {"damage_scale": 1.5, "direct_damage_scale": 0.8},
+			"enhanced": {"damage_scale": 1.8},
+			"mark": {"id": "longsword_first_edge_up", "kind": "longsword", "effect": "mechanic.first_edge", "amount": 0.5, "description": "开锋：敌人满血时伤害提高50%", "enhanced_description": "强化 开锋：敌人满血时伤害提高80%"},
+			"negative_mark": {"id": "longsword_first_edge_down", "kind": "longsword", "effect": "mechanic.first_edge", "amount": -0.5, "description": "敌人已受伤时伤害降低20%"}
+		},
+		{
+			"id": "dual_blades_ambush",
+			"unlock_node": 4,
+			"rarity": "rare",
+			"mechanic_id": "ambush",
+			"params": {"damage_scale": 1.5, "direct_damage_scale": 0.8},
+			"enhanced": {"damage_scale": 1.8},
+			"mark": {"id": "dual_blades_ambush_up", "kind": "dual_blades", "effect": "mechanic.ambush", "amount": 0.5, "description": "伏刃：首斩命中满血敌人时伤害提高50%", "enhanced_description": "强化 伏刃：首斩命中满血敌人时伤害提高80%"},
+			"negative_mark": {"id": "dual_blades_ambush_down", "kind": "dual_blades", "effect": "mechanic.ambush", "amount": -0.5, "description": "第二斩或敌人已受伤时伤害降低20%"}
+		},
+		{
+			"id": "bow_long_draw",
+			"unlock_node": 5,
+			"rarity": "rare",
+			"mechanic_id": "long_draw",
+			"params": {"damage_scale": 1.5, "direct_damage_scale": 0.8},
+			"enhanced": {"damage_scale": 1.8},
+			"mark": {"id": "bow_long_draw_up", "kind": "bow", "effect": "mechanic.long_draw", "amount": 0.5, "description": "远袭：距离超过80像素时伤害提高50%", "enhanced_description": "强化 远袭：距离超过80像素时伤害提高80%"},
+			"negative_mark": {"id": "bow_long_draw_down", "kind": "bow", "effect": "mechanic.long_draw", "amount": -0.5, "description": "距离不超过80像素时伤害降低20%"}
+		},
+		{
+			"id": "longsword_iron_oath",
+			"unlock_node": 3,
+			"rarity": "rare",
+			"mechanic_id": "iron_oath",
+			"params": {"barrier_ratio": 0.4, "direct_damage_scale": 0.8},
+			"enhanced": {"barrier_ratio": 0.6},
+			"mark": {"id": "longsword_iron_oath_up", "kind": "longsword", "effect": "mechanic.iron_oath", "amount": 0.5, "description": "铁誓：自身生命过半时按实伤40%获得屏障", "enhanced_description": "强化 铁誓：自身生命过半时按实伤60%获得屏障"},
+			"negative_mark": {"id": "longsword_iron_oath_down", "kind": "longsword", "effect": "mechanic.iron_oath", "amount": -0.5, "description": "自身生命不高于一半时伤害降低20%"}
+		},
+		{
+			"id": "dual_blades_cross_guard",
+			"unlock_node": 4,
+			"rarity": "rare",
+			"mechanic_id": "cross_guard",
+			"params": {"barrier_ratio": 0.4, "direct_damage_scale": 0.8},
+			"enhanced": {"barrier_ratio": 0.6},
+			"mark": {"id": "dual_blades_cross_guard_up", "kind": "dual_blades", "effect": "mechanic.cross_guard", "amount": 0.5, "description": "交锋：第一斩时按实伤40%获得屏障", "enhanced_description": "强化 交锋：第一斩时按实伤60%获得屏障"},
+			"negative_mark": {"id": "dual_blades_cross_guard_down", "kind": "dual_blades", "effect": "mechanic.cross_guard", "amount": -0.5, "description": "第二斩时伤害降低20%"}
+		},
+		{
+			"id": "bow_close_guard",
+			"unlock_node": 5,
+			"rarity": "rare",
+			"mechanic_id": "close_guard",
+			"params": {"barrier_ratio": 0.4, "direct_damage_scale": 0.8},
+			"enhanced": {"barrier_ratio": 0.6},
+			"mark": {"id": "bow_close_guard_up", "kind": "bow", "effect": "mechanic.close_guard", "amount": 0.5, "description": "抵近：距离不超过80像素时按实伤40%获得屏障", "enhanced_description": "强化 抵近：距离不超过80像素时按实伤60%获得屏障"},
+			"negative_mark": {"id": "bow_close_guard_down", "kind": "bow", "effect": "mechanic.close_guard", "amount": -0.5, "description": "距离超过80像素时伤害降低20%"}
+		},
+		{
+			"id": "longsword_red_return",
+			"unlock_node": 18,
+			"rarity": "rare",
+			"mechanic_id": "red_return",
+			"params": {"heal_ratio": 0.3, "direct_damage_scale": 0.8},
+			"enhanced": {"heal_ratio": 0.5},
+			"mark": {"id": "longsword_red_return_up", "kind": "longsword", "effect": "mechanic.red_return", "amount": 0.5, "description": "还血：自身生命不高于一半时按实伤30%回血", "enhanced_description": "强化 还血：自身生命不高于一半时按实伤50%回血"},
+			"negative_mark": {"id": "longsword_red_return_down", "kind": "longsword", "effect": "mechanic.red_return", "amount": -0.5, "description": "自身生命过半时伤害降低20%"}
+		},
+		{
+			"id": "dual_blades_second_wind",
+			"unlock_node": 18,
+			"rarity": "rare",
+			"mechanic_id": "second_wind",
+			"params": {"heal_ratio": 0.3, "direct_damage_scale": 0.8},
+			"enhanced": {"heal_ratio": 0.5},
+			"mark": {"id": "dual_blades_second_wind_up", "kind": "dual_blades", "effect": "mechanic.second_wind", "amount": 0.5, "description": "回气：第二斩时按实伤30%回血", "enhanced_description": "强化 回气：第二斩时按实伤50%回血"},
+			"negative_mark": {"id": "dual_blades_second_wind_down", "kind": "dual_blades", "effect": "mechanic.second_wind", "amount": -0.5, "description": "第一斩时伤害降低20%"}
+		},
+		{
+			"id": "bow_quick_drain",
+			"unlock_node": 18,
+			"rarity": "rare",
+			"mechanic_id": "quick_drain",
+			"params": {"heal_ratio": 0.3, "direct_damage_scale": 0.8},
+			"enhanced": {"heal_ratio": 0.5},
+			"mark": {"id": "bow_quick_drain_up", "kind": "bow", "effect": "mechanic.quick_drain", "amount": 0.5, "description": "汲取：点按时按实伤30%回血", "enhanced_description": "强化 汲取：点按时按实伤50%回血"},
+			"negative_mark": {"id": "bow_quick_drain_down", "kind": "bow", "effect": "mechanic.quick_drain", "amount": -0.5, "description": "非点按攻击时伤害降低20%"}
+		},
+		{
+			"id": "longsword_bell_strike",
+			"unlock_node": 18,
+			"rarity": "rare",
+			"mechanic_id": "bell_strike",
+			"params": {"echo_ratio": 0.5, "direct_damage_scale": 0.8},
+			"enhanced": {"echo_ratio": 0.8},
+			"mark": {"id": "longsword_bell_strike_up", "kind": "longsword", "effect": "mechanic.bell_strike", "amount": 0.5, "description": "鸣钟：有屏障时按实伤50%追加一击", "enhanced_description": "强化 鸣钟：有屏障时按实伤80%追加一击"},
+			"negative_mark": {"id": "longsword_bell_strike_down", "kind": "longsword", "effect": "mechanic.bell_strike", "amount": -0.5, "description": "无屏障时伤害降低20%"}
+		},
+		{
+			"id": "dual_blades_twin_echo",
+			"unlock_node": 18,
+			"rarity": "rare",
+			"mechanic_id": "twin_echo",
+			"params": {"echo_ratio": 0.5, "direct_damage_scale": 0.8},
+			"enhanced": {"echo_ratio": 0.8},
+			"mark": {"id": "dual_blades_twin_echo_up", "kind": "dual_blades", "effect": "mechanic.twin_echo", "amount": 0.5, "description": "双响：第二斩时按实伤50%追加一击", "enhanced_description": "强化 双响：第二斩时按实伤80%追加一击"},
+			"negative_mark": {"id": "dual_blades_twin_echo_down", "kind": "dual_blades", "effect": "mechanic.twin_echo", "amount": -0.5, "description": "第一斩时伤害降低20%"}
+		},
+		{
+			"id": "bow_split_echo",
+			"unlock_node": 18,
+			"rarity": "rare",
+			"mechanic_id": "split_echo",
+			"params": {"echo_ratio": 0.5, "direct_damage_scale": 0.8},
+			"enhanced": {"echo_ratio": 0.8},
+			"mark": {"id": "bow_split_echo_up", "kind": "bow", "effect": "mechanic.split_echo", "amount": 0.5, "description": "裂响：蓄力时按实伤50%追加一击", "enhanced_description": "强化 裂响：蓄力时按实伤80%追加一击"},
+			"negative_mark": {"id": "bow_split_echo_down", "kind": "bow", "effect": "mechanic.split_echo", "amount": -0.5, "description": "点按射击时伤害降低20%"}
+		},
+		{
+			"id": "longsword_ankle_cut",
+			"unlock_node": 18,
+			"rarity": "rare",
+			"mechanic_id": "ankle_cut",
+			"params": {"slow_ratio": 0.4, "direct_damage_scale": 0.8},
+			"enhanced": {"slow_ratio": 0.6},
+			"mark": {"id": "longsword_ankle_cut_up", "kind": "longsword", "effect": "mechanic.ankle_cut", "amount": 0.5, "description": "绊足：敌人已受伤时使敌人减速40%一秒", "enhanced_description": "强化 绊足：敌人已受伤时使敌人减速60%一秒"},
+			"negative_mark": {"id": "longsword_ankle_cut_down", "kind": "longsword", "effect": "mechanic.ankle_cut", "amount": -0.5, "description": "敌人满血时伤害降低20%"}
+		},
+		{
+			"id": "dual_blades_frost_fang",
+			"unlock_node": 18,
+			"rarity": "rare",
+			"mechanic_id": "frost_fang",
+			"params": {"slow_ratio": 0.4, "direct_damage_scale": 0.8},
+			"enhanced": {"slow_ratio": 0.6},
+			"mark": {"id": "dual_blades_frost_fang_up", "kind": "dual_blades", "effect": "mechanic.frost_fang", "amount": 0.5, "description": "寒牙：第一斩时使敌人减速40%一秒", "enhanced_description": "强化 寒牙：第一斩时使敌人减速60%一秒"},
+			"negative_mark": {"id": "dual_blades_frost_fang_down", "kind": "dual_blades", "effect": "mechanic.frost_fang", "amount": -0.5, "description": "第二斩时伤害降低20%"}
+		},
+		{
+			"id": "bow_pin_shot",
+			"unlock_node": 18,
+			"rarity": "rare",
+			"mechanic_id": "pin_shot",
+			"params": {"slow_ratio": 0.4, "direct_damage_scale": 0.8},
+			"enhanced": {"slow_ratio": 0.6},
+			"mark": {"id": "bow_pin_shot_up", "kind": "bow", "effect": "mechanic.pin_shot", "amount": 0.5, "description": "钉足：敌人满血时使敌人减速40%一秒", "enhanced_description": "强化 钉足：敌人满血时使敌人减速60%一秒"},
+			"negative_mark": {"id": "bow_pin_shot_down", "kind": "bow", "effect": "mechanic.pin_shot", "amount": -0.5, "description": "敌人已受伤时伤害降低20%"}
+		},
+		{
+			"id": "longsword_last_stand",
+			"unlock_node": 18,
+			"rarity": "rare",
+			"mechanic_id": "last_stand",
+			"params": {"damage_scale": 1.5, "direct_damage_scale": 0.8},
+			"enhanced": {"damage_scale": 1.8},
+			"mark": {"id": "longsword_last_stand_up", "kind": "longsword", "effect": "mechanic.last_stand", "amount": 0.5, "description": "背水：自身生命不高于一半时伤害提高50%", "enhanced_description": "强化 背水：自身生命不高于一半时伤害提高80%"},
+			"negative_mark": {"id": "longsword_last_stand_down", "kind": "longsword", "effect": "mechanic.last_stand", "amount": -0.5, "description": "自身生命过半时伤害降低20%"}
+		},
+		{
+			"id": "dual_blades_blood_chase",
+			"unlock_node": 18,
+			"rarity": "rare",
+			"mechanic_id": "blood_chase",
+			"params": {"damage_scale": 1.5, "direct_damage_scale": 0.8},
+			"enhanced": {"damage_scale": 1.8},
+			"mark": {"id": "dual_blades_blood_chase_up", "kind": "dual_blades", "effect": "mechanic.blood_chase", "amount": 0.5, "description": "追伤：敌人已受伤时伤害提高50%", "enhanced_description": "强化 追伤：敌人已受伤时伤害提高80%"},
+			"negative_mark": {"id": "dual_blades_blood_chase_down", "kind": "dual_blades", "effect": "mechanic.blood_chase", "amount": -0.5, "description": "敌人满血时伤害降低20%"}
+		},
+		{
+			"id": "bow_finisher",
+			"unlock_node": 18,
+			"rarity": "rare",
+			"mechanic_id": "finisher",
+			"params": {"damage_scale": 1.5, "direct_damage_scale": 0.8},
+			"enhanced": {"damage_scale": 1.8},
+			"mark": {"id": "bow_finisher_up", "kind": "bow", "effect": "mechanic.finisher", "amount": 0.5, "description": "追猎：敌人生命不高于一半时伤害提高50%", "enhanced_description": "强化 追猎：敌人生命不高于一半时伤害提高80%"},
+			"negative_mark": {"id": "bow_finisher_down", "kind": "bow", "effect": "mechanic.finisher", "amount": -0.5, "description": "敌人生命过半时伤害降低20%"}
+		},
+		{
+			"id": "longsword_iron_echo",
+			"unlock_node": 19,
+			"rarity": "epic",
+			"mechanic_id": "iron_echo",
+			"params": {"echo_ratio": 0.5, "direct_damage_scale": 0.8},
+			"enhanced": {"echo_ratio": 0.8},
+			"mark": {"id": "longsword_iron_echo_up", "kind": "longsword", "effect": "mechanic.iron_echo", "amount": 0.5, "description": "铁鸣：自身生命过半时按实伤50%追加一击", "enhanced_description": "强化 铁鸣：自身生命过半时按实伤80%追加一击"},
+			"negative_mark": {"id": "longsword_iron_echo_down", "kind": "longsword", "effect": "mechanic.iron_echo", "amount": -0.5, "description": "自身生命不高于一半时伤害降低20%"}
+		},
+		{
+			"id": "dual_blades_blade_vault",
+			"unlock_node": 19,
+			"rarity": "epic",
+			"mechanic_id": "blade_vault",
+			"params": {"barrier_ratio": 0.4, "direct_damage_scale": 0.8},
+			"enhanced": {"barrier_ratio": 0.6},
+			"mark": {"id": "dual_blades_blade_vault_up", "kind": "dual_blades", "effect": "mechanic.blade_vault", "amount": 0.5, "description": "藏锋：第二斩时按实伤40%获得屏障", "enhanced_description": "强化 藏锋：第二斩时按实伤60%获得屏障"},
+			"negative_mark": {"id": "dual_blades_blade_vault_down", "kind": "dual_blades", "effect": "mechanic.blade_vault", "amount": -0.5, "description": "第一斩时伤害降低20%"}
+		},
+		{
+			"id": "staff_mana_shell",
+			"unlock_node": 19,
+			"rarity": "epic",
+			"mechanic_id": "mana_shell",
+			"params": {"barrier_ratio": 0.4, "direct_damage_scale": 0.8},
+			"enhanced": {"barrier_ratio": 0.6},
+			"mark": {"id": "staff_mana_shell_up", "kind": "staff", "effect": "mechanic.mana_shell", "amount": 0.5, "description": "法衣：点按时按实伤40%获得屏障", "enhanced_description": "强化 法衣：点按时按实伤60%获得屏障"},
+			"negative_mark": {"id": "staff_mana_shell_down", "kind": "staff", "effect": "mechanic.mana_shell", "amount": -0.5, "description": "非点按攻击时伤害降低20%"}
+		},
+		{
+			"id": "longsword_ward_break",
+			"unlock_node": 19,
+			"rarity": "epic",
+			"mechanic_id": "ward_break",
+			"params": {"damage_scale": 1.5, "direct_damage_scale": 0.8},
+			"enhanced": {"damage_scale": 1.8},
+			"mark": {"id": "longsword_ward_break_up", "kind": "longsword", "effect": "mechanic.ward_break", "amount": 0.5, "description": "破阵：有屏障时伤害提高50%", "enhanced_description": "强化 破阵：有屏障时伤害提高80%"},
+			"negative_mark": {"id": "longsword_ward_break_down", "kind": "longsword", "effect": "mechanic.ward_break", "amount": -0.5, "description": "无屏障时伤害降低20%"}
+		},
+		{
+			"id": "dual_blades_fatal_dance",
+			"unlock_node": 19,
+			"rarity": "epic",
+			"mechanic_id": "fatal_dance",
+			"params": {"damage_scale": 1.5, "direct_damage_scale": 0.8},
+			"enhanced": {"damage_scale": 1.8},
+			"mark": {"id": "dual_blades_fatal_dance_up", "kind": "dual_blades", "effect": "mechanic.fatal_dance", "amount": 0.5, "description": "绝舞：第二斩时伤害提高50%", "enhanced_description": "强化 绝舞：第二斩时伤害提高80%"},
+			"negative_mark": {"id": "dual_blades_fatal_dance_down", "kind": "dual_blades", "effect": "mechanic.fatal_dance", "amount": -0.5, "description": "第一斩时伤害降低20%"}
+		},
+		{
+			"id": "staff_pulse_echo",
+			"unlock_node": 19,
+			"rarity": "epic",
+			"mechanic_id": "pulse_echo",
+			"params": {"echo_ratio": 0.5, "direct_damage_scale": 0.8},
+			"enhanced": {"echo_ratio": 0.8},
+			"mark": {"id": "staff_pulse_echo_up", "kind": "staff", "effect": "mechanic.pulse_echo", "amount": 0.5, "description": "余震：持续施法时按实伤50%追加一击", "enhanced_description": "强化 余震：持续施法时按实伤80%追加一击"},
+			"negative_mark": {"id": "staff_pulse_echo_down", "kind": "staff", "effect": "mechanic.pulse_echo", "amount": -0.5, "description": "点按施法时伤害降低20%"}
 		}
 	]
 }

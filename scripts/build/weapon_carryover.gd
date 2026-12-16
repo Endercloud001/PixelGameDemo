@@ -52,6 +52,7 @@ static func _whole_number(value: Variant, lower: int) -> bool:
 
 func preview(snapshot: Dictionary, target: String) -> Dictionary:
 	var source_weapon: String = snapshot["weapon_id"]
+	var opening: Dictionary = snapshot.get("run_start_snapshot", {})
 	if target == source_weapon or not ContractDraft.is_weapon(target):
 		return {}
 	var positive: Array = []
@@ -62,6 +63,7 @@ func preview(snapshot: Dictionary, target: String) -> Dictionary:
 	for mark: Dictionary in snapshot["positive_marks"]:
 		if mark.get("negative_purified", false):
 			purified_claims[mark["claim_id"]] = true
+	# 自动对位沿用完整映射，只有折算选购读取开局池。
 	var source := _normalize_slots(RunBuild.merge([], snapshot["positive_marks"]), snapshot["negative_marks"])
 	for mark: Dictionary in source["positive"]:
 		var projected := _project(mark, "mark", target)
@@ -98,7 +100,7 @@ func preview(snapshot: Dictionary, target: String) -> Dictionary:
 		"positive_marks": positive, "negative_marks": negative,
 		"selected_marks": _selection_order(positive, negative),
 		"next_claim_id": snapshot["next_claim_id"],
-		"candidates": _candidates(snapshot["seed_value"], floor, target, snapshot.get("run_start_snapshot", {})) if points > 0 else [],
+		"candidates": _candidates(snapshot["seed_value"], floor, target, opening) if points > 0 else [],
 	}
 
 
@@ -177,6 +179,8 @@ func _project(mark: Dictionary, key: String, target: String) -> Dictionary:
 	projected["rarity"] = contract["rarity"]
 	if projected.get("enhanced", false):
 		projected["amount"] = mark["amount"]
+		if projected.has("enhanced_description"):
+			projected.description = projected.enhanced_description
 	return projected
 
 

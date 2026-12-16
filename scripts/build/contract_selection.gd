@@ -4,7 +4,7 @@ extends RefCounted
 const RAPID := "mechanic.rapid_shot"
 const CHARGE_DEPENDENT: Array[String] = [
 	"mechanic.scatter_shot", "mechanic.heavy_shot", "mechanic.bloom_shot",
-	"mechanic.blast_shot", "mechanic.hunter_mark",
+	"mechanic.blast_shot", "mechanic.hunter_mark", "mechanic.split_echo",
 ]
 
 

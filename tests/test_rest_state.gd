@@ -196,7 +196,7 @@ func test_rest_any_limits_each_action_across_snapshots_and_resets_at_next_rest()
 
 func test_mechanic_enhancement_keeps_the_claim_and_uses_one_fixed_rarity() -> void:
 	var contract := _contract("longsword_guard_barrier")
-	var state := RunState.new(11)
+	var state := RunState.new(11, [], "longsword", [3])
 	assert_bool(state.advance_to(0, 0)).is_true()
 	state.begin_battle()
 	assert_bool(state.report_battle_result(true)).is_true()

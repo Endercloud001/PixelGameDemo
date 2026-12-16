@@ -5,7 +5,6 @@ extends RefCounted
 
 const MIN_MULTIPLIER := 0.0
 const MAX_MULTIPLIER := 2.0
-static var _mechanic_catalog: Dictionary = {}
 
 
 ## 正负印记可分别获得或净化。强化只覆盖正面参数所在档位。
@@ -15,14 +14,8 @@ static func mechanic_parameters(marks: Array, weapon_id: String) -> Dictionary:
 		var effect := str(mark.get("effect", ""))
 		if mark.get("kind") != weapon_id or not effect.begins_with("mechanic."):
 			continue
-		if _mechanic_catalog.is_empty():
-			for contract: Dictionary in ContractDraft.load_catalog(ContractDraft.CATALOG_PATH):
-				if contract.has("mechanic_id"):
-					_mechanic_catalog[contract.mark.id] = contract
-					if contract.get("negative_mark") is Dictionary:
-						_mechanic_catalog[contract.negative_mark.id] = contract
-		var contract: Dictionary = _mechanic_catalog.get(mark.get("id"), {})
-		if contract.get("mechanic_id") != effect.trim_prefix("mechanic."):
+		var contract := ContractDraft.mechanic_for_mark(mark)
+		if contract.is_empty():
 			continue
 		var positive: bool = mark.id == contract.mark.id
 		var params: Dictionary = contract.params.duplicate()

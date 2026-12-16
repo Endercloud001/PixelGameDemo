@@ -229,7 +229,7 @@ func test_area_group_pairs_all_four_weapons_bidirectionally() -> void:
 	var catalog := _catalog()
 	var mappings := ContractDraft.load_counterparts(catalog)
 	assert_array(ContractDraft.validate_counterparts(catalog, mappings)).is_empty()
-	assert_int(mappings.size()).is_equal(104)
+	assert_array(mappings.keys().filter(func(id): return id in RunContent.LEGACY_CONTRACTS)).has_size(104)
 	var weapon_by_id := _group_weapons()
 	assert_int(weapon_by_id.values().size()).is_equal(4)
 	for source: String in AREA_GROUP:
@@ -368,7 +368,7 @@ func test_blast_shot_penalizes_charged_arrows_and_purify_restores_them() -> void
 	_source.set_frames(_perfect_frames())
 	await _advance(56)
 	assert_array(_raw_damage(hits)).is_equal([8])
-	var state := RunState.new(5, [], "bow")
+	var state := RunState.new(5, [], "bow", [5, 6, 18, 19])
 	var shop := _advance_with_contracts(state, RouteGenerator.TYPE_SHOP, ["bow_blast_shot"])
 	assert_bool(state.advance_to(0, shop)).is_true()
 	assert_bool(state.begin_node_option()).is_true()
@@ -427,7 +427,7 @@ func test_bow_charge_routes_require_confirmation_with_rapid_shot_until_purified(
 func test_hunter_mark_penalty_is_purified_while_the_mark_bonus_stays() -> void:
 	_equip("bow")
 	_targets([230], [150])
-	var state := RunState.new(5, [], "bow")
+	var state := RunState.new(5, [], "bow", [5, 6, 18, 19])
 	var shop := _advance_with_contracts(state, RouteGenerator.TYPE_SHOP, ["bow_hunter_mark"])
 	assert_bool(state.advance_to(0, shop)).is_true()
 	assert_bool(state.begin_node_option()).is_true()
@@ -490,7 +490,7 @@ func test_frost_nova_direct_penalty_disappears_after_purify() -> void:
 	await _advance(24)
 	# 10×0.3×0.8 = 2.4 → 2。
 	assert_array(_raw_damage(hits)).is_equal([2])
-	var state := RunState.new(5, [], "staff")
+	var state := RunState.new(5, [], "staff", [5, 6, 18, 19])
 	var shop := _advance_with_contracts(state, RouteGenerator.TYPE_SHOP, ["staff_frost_nova"])
 	assert_bool(state.advance_to(0, shop)).is_true()
 	assert_bool(state.begin_node_option()).is_true()
@@ -556,7 +556,7 @@ func test_siphon_orb_direct_penalty_disappears_after_purify() -> void:
 	await _advance(24)
 	# 基础 10：10×0.3×0.75 = 2.25 → 2。
 	assert_array(_raw_damage(hits)).is_equal([2])
-	var state := RunState.new(5, [], "staff")
+	var state := RunState.new(5, [], "staff", [5, 6, 18, 19])
 	var shop := _advance_with_contracts(state, RouteGenerator.TYPE_SHOP, ["staff_siphon_orb"])
 	assert_bool(state.advance_to(0, shop)).is_true()
 	assert_bool(state.begin_node_option()).is_true()
@@ -636,7 +636,7 @@ func test_rest_enhance_covers_every_new_mechanic(contract_id: String, weapon: St
 			["staff_siphon_orb", "staff", "heal_ratio", 0.8],
 		]) -> void:
 	var contract := _contract(contract_id)
-	var state := RunState.new(11, [], weapon)
+	var state := RunState.new(11, [], weapon, [5, 6, 18, 19])
 	assert_bool(state.advance_to(0, 0)).is_true()
 	state.begin_battle()
 	assert_bool(state.report_battle_result(true)).is_true()
@@ -674,7 +674,7 @@ func test_shop_purify_covers_every_new_mechanic(contract_id: String, weapon: Str
 			["staff_siphon_orb", "staff"],
 		]) -> void:
 	var contract := _contract(contract_id)
-	var state := RunState.new(5, [], weapon)
+	var state := RunState.new(5, [], weapon, [5, 6, 18, 19])
 	var shop := _advance_with_contracts(state, RouteGenerator.TYPE_SHOP, [contract_id])
 	assert_bool(state.advance_to(0, shop)).is_true()
 	assert_bool(state.begin_node_option()).is_true()
@@ -799,7 +799,7 @@ func test_stage4_v2_checkpoint_still_loads_and_carries_new_mechanic_marks() -> v
 
 
 func _pending_reward(weapon_id: String, ids: Array) -> RunState:
-	var state := RunState.new(1, [], weapon_id)
+	var state := RunState.new(1, [], weapon_id, [5, 6, 18, 19])
 	state.advance_to(0, 0)
 	state.begin_battle()
 	state.report_battle_result(true)

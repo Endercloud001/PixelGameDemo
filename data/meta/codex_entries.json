@@ -1,0 +1,1377 @@
+{
+	"contracts": {
+		"move_speed": {
+			"title": "通用·逐风",
+			"mechanism": "普通 移动速度+8%，起跳初速-4%\n罕见 移动速度+12%，起跳初速-5%\n稀有 移动速度+16%，起跳初速-6%",
+			"archive": "原生林的走草追着雨脚迁徙。最慢的那株替全群留下路标。",
+			"author": "莉娜",
+			"note": "那片叶子还跟着我跑呢！",
+			"variants": [
+				"move_speed_common",
+				"move_speed_rare",
+				"move_speed_epic"
+			]
+		},
+		"jump_velocity": {
+			"title": "通用·跃枝",
+			"mechanism": "普通 起跳初速+4%，移动速度-4%\n罕见 起跳初速+6%，移动速度-5%\n稀有 起跳初速+8%，移动速度-6%",
+			"archive": "树冠间的旧驿站没有梯子。信使借嫩枝的弹力换班。",
+			"author": "莉娜",
+			"note": "寄往高处的信交给我吧！",
+			"variants": [
+				"jump_velocity_common",
+				"jump_velocity_rare",
+				"jump_velocity_epic"
+			]
+		},
+		"sword_gait": {
+			"title": "长剑·剑步",
+			"mechanism": "普通 攻击移速+15%，无残响\n罕见 攻击移速+20%，无残响\n稀有 攻击移速+25%，无残响",
+			"archive": "聚居地的剑师在湿沙上授课。合格的足印里不能积水。",
+			"author": "诺希斯",
+			"note": "沙盘所记恰好是半步。",
+			"variants": [
+				"sword_gait_common",
+				"sword_gait_rare",
+				"sword_gait_epic"
+			]
+		},
+		"float_fall": {
+			"title": "通用·浮羽",
+			"mechanism": "普通 下落重力-8%，移动速度-4%\n罕见 下落重力-12%，移动速度-5%\n稀有 下落重力-16%，移动速度-6%",
+			"archive": "原生林里有长羽毛的种子。它们能在一场雨里睡上三天。",
+			"author": "赫默",
+			"note": "借根羽毛，我也眯会儿。",
+			"variants": [
+				"float_fall_common",
+				"float_fall_rare",
+				"float_fall_epic"
+			]
+		},
+		"jump_burst": {
+			"title": "通用·破土",
+			"mechanism": "普通 起跳初速+4%，下落重力+6%\n罕见 起跳初速+6%，下落重力+8%\n稀有 起跳初速+8%，下落重力+10%",
+			"archive": "远古球根靠蹬地逃开洪水。落地的坑隔年就成了池塘。",
+			"author": "莉娜",
+			"note": "快看，池边又冒出脚丫了！",
+			"variants": [
+				"jump_burst_common",
+				"jump_burst_rare",
+				"jump_burst_epic"
+			]
+		},
+		"coyote_grace": {
+			"title": "通用·踏空",
+			"mechanism": "普通 土狼窗口+16.67%，起跳初速-4%\n罕见 土狼窗口+33.33%，起跳初速-5%\n稀有 土狼窗口+50%，起跳初速-6%",
+			"archive": "幻想纪元的断桥由回声补齐。最后一块桥板只肯响一次。",
+			"author": "赫默",
+			"note": "走慢了就得游回去喽。",
+			"variants": [
+				"coyote_grace_common",
+				"coyote_grace_rare",
+				"coyote_grace_epic"
+			]
+		},
+		"attack_damage": {
+			"title": "长剑·剑锋",
+			"mechanism": "普通 攻击伤害+10%，攻击移速-4%\n罕见 攻击伤害+15%，攻击移速-5%\n稀有 攻击伤害+20%，攻击移速-6%",
+			"archive": "旧城磨坊也替卫队磨剑。石缝里至今嵌着麦壳。",
+			"author": "露米",
+			"note": "我把最后一袋面送去岗亭了。",
+			"variants": [
+				"attack_damage_common",
+				"attack_damage_rare",
+				"attack_damage_epic"
+			]
+		},
+		"attack_anticipation": {
+			"title": "长剑·拔剑",
+			"mechanism": "普通 攻击前摇-10%，攻击后摇+5%\n罕见 攻击前摇-15%，攻击后摇+6%\n稀有 攻击前摇-20%，攻击后摇+8%",
+			"archive": "城门的铃一响学徒便拔剑。师傅总在敲铃前先咳一声。",
+			"author": "赫默",
+			"note": "听见咳嗽就够了嘛。",
+			"variants": [
+				"attack_anticipation_common",
+				"attack_anticipation_rare",
+				"attack_anticipation_epic"
+			]
+		},
+		"attack_recovery": {
+			"title": "长剑·收剑",
+			"mechanism": "普通 攻击后摇-10%，攻击前摇+5%\n罕见 攻击后摇-15%，攻击前摇+6%\n稀有 攻击后摇-20%，攻击前摇+8%",
+			"archive": "旧剑馆只在入鞘时记时。沙漏下藏着一粒卡住的盐。",
+			"author": "诺希斯",
+			"note": "盐粒应是有意放入的。",
+			"variants": [
+				"attack_recovery_common",
+				"attack_recovery_rare",
+				"attack_recovery_epic"
+			]
+		},
+		"attack_range": {
+			"title": "长剑·剑围",
+			"mechanism": "普通 攻击范围+10%，攻击移速-4%\n罕见 攻击范围+15%，攻击移速-5%\n稀有 攻击范围+20%，攻击移速-6%",
+			"archive": "旧城巡夜人用剑尖画圈。圈内的空地留给迷路的孩子。",
+			"author": "露米",
+			"note": "今晚我来守这个圈。",
+			"variants": [
+				"attack_range_common",
+				"attack_range_rare",
+				"attack_range_epic"
+			]
+		},
+		"crit_chance": {
+			"title": "长剑·剑眼",
+			"mechanism": "普通 暴击概率+5%，攻击伤害-4%\n罕见 暴击概率+10%，攻击伤害-5%\n稀有 暴击概率+15%，攻击伤害-6%",
+			"archive": "幻想铁匠把星屑嵌进剑脊。它只在薄处亮一下。",
+			"author": "莉娜",
+			"note": "连蛋壳上的小缝都亮了！",
+			"variants": [
+				"crit_chance_common",
+				"crit_chance_rare",
+				"crit_chance_epic"
+			]
+		},
+		"invulnerability": {
+			"title": "通用·余光",
+			"mechanism": "普通 受击无敌+10%，移动速度-3%\n罕见 受击无敌+20%，移动速度-4%\n稀有 受击无敌+30%，移动速度-5%",
+			"archive": "蜕皮兽把旧影留在蕨叶上。追来的藤蔓常常扑空。",
+			"author": "赫默",
+			"note": "替我挨一下的影子真乖。",
+			"variants": [
+				"invulnerability_common",
+				"invulnerability_rare",
+				"invulnerability_epic"
+			]
+		},
+		"max_health": {
+			"title": "通用·年轮",
+			"mechanism": "普通 最大生命+10%，起跳初速-3%\n罕见 最大生命+20%，起跳初速-4%\n稀有 最大生命+30%，起跳初速-5%",
+			"archive": "巨木把暖季存进年轮。树心剖面上还有一圈小小的春天。",
+			"author": "露米",
+			"note": "让我把这点暖意带给大家吧。",
+			"variants": [
+				"max_health_common",
+				"max_health_rare",
+				"max_health_epic"
+			]
+		},
+		"landing_grace": {
+			"title": "通用·云阶",
+			"mechanism": "普通 土狼窗口+10%，起跳初速-3%\n罕见 土狼窗口+15%，起跳初速-4%\n稀有 土狼窗口+20%，起跳初速-5%",
+			"archive": "云镇木匠把台阶钉在雾里。最末一级比脚步晚散一瞬。",
+			"author": "诺希斯",
+			"note": "旧图多画一级确有缘由。",
+			"variants": [
+				"landing_grace_common",
+				"landing_grace_rare",
+				"landing_grace_epic"
+			]
+		},
+		"gale_stride": {
+			"title": "通用·疾行",
+			"mechanism": "普通 移动速度+6%，攻击移速-3%\n罕见 移动速度+10%，攻击移速-4%\n稀有 移动速度+13%，攻击移速-5%",
+			"archive": "风车镇的孩子赛跑追风。每到终点风就拐进巷子。",
+			"author": "莉娜",
+			"note": "这回我知道抄哪条小路啦！",
+			"variants": [
+				"gale_stride_common",
+				"gale_stride_rare",
+				"gale_stride_epic"
+			]
+		},
+		"steady_aim": {
+			"title": "通用·凝神",
+			"mechanism": "普通 暴击概率+4%，攻击后摇+4%\n罕见 暴击概率+6%，攻击后摇+5%\n稀有 暴击概率+8%，攻击后摇+6%",
+			"archive": "旧钟楼的摆锤每夜停一息。弓匠趁这一息给准星点漆。",
+			"author": "诺希斯",
+			"note": "漆点正对北窗的星位。",
+			"variants": [
+				"steady_aim_common",
+				"steady_aim_rare",
+				"steady_aim_epic"
+			]
+		},
+		"crit_damage": {
+			"title": "通用·裂纹",
+			"mechanism": "普通 暴击伤害+20%，起跳初速-4%\n罕见 暴击伤害+30%，起跳初速-5%\n稀有 暴击伤害+40%，起跳初速-6%",
+			"archive": "石匠沿着矿纹轻轻敲击。一整座山便吐出一片薄如纸的岩页。",
+			"author": "莉娜",
+			"note": "能拿它寄明信片吗？",
+			"variants": [
+				"crit_damage_common",
+				"crit_damage_rare",
+				"crit_damage_epic"
+			]
+		},
+		"opening_strike": {
+			"title": "通用·先声",
+			"mechanism": "普通 对满血敌人伤害+20%，移动速度-4%\n罕见 对满血敌人伤害+30%，移动速度-5%\n稀有 对满血敌人伤害+40%，移动速度-6%",
+			"archive": "传说里的晨鸟只唱头一句。后半首由惊醒的山谷接上。",
+			"author": "赫默",
+			"note": "唱完一句就收工，真好。",
+			"variants": [
+				"opening_strike_common",
+				"opening_strike_rare",
+				"opening_strike_epic"
+			]
+		},
+		"hitstun": {
+			"title": "通用·醒骨",
+			"mechanism": "普通 受击硬直时间-16.67%，下落重力+4%\n罕见 受击硬直时间-33.33%，下落重力+5%\n稀有 受击硬直时间-50%，下落重力+6%",
+			"archive": "聚居地拳馆的地板下铺满弹簧。跌倒的学徒得立刻站好。",
+			"author": "赫默",
+			"note": "连躺一会儿都不让啊。",
+			"variants": [
+				"hitstun_common",
+				"hitstun_rare",
+				"hitstun_epic"
+			]
+		},
+		"low_guard": {
+			"title": "通用·半月守",
+			"mechanism": "普通 半血及以下所受伤害-20%，起跳初速-4%\n罕见 半血及以下所受伤害-30%，起跳初速-5%\n稀有 半血及以下所受伤害-40%，起跳初速-6%",
+			"archive": "月缺时旧城才升起第二道墙。守夜人把余下的砖分给住户。",
+			"author": "露米",
+			"note": "少一块的地方我来补。",
+			"variants": [
+				"low_guard_common",
+				"low_guard_rare",
+				"low_guard_epic"
+			]
+		},
+		"slow_strength": {
+			"title": "通用·解缚",
+			"mechanism": "普通 受到的减速幅度-30%，移动速度-4%\n罕见 受到的减速幅度-45%，移动速度-5%\n稀有 受到的减速幅度-60%，移动速度-6%",
+			"archive": "原生沼泽的游鱼会脱去外衣。水草捞起的总是空口袋。",
+			"author": "莉娜",
+			"note": "那条小鱼有几件外套呀？",
+			"variants": [
+				"slow_strength_common",
+				"slow_strength_rare",
+				"slow_strength_epic"
+			]
+		},
+		"knockback_speed": {
+			"title": "通用·稳足",
+			"mechanism": "普通 受击击退速度-25%，下落重力+4%\n罕见 受击击退速度-40%，下落重力+5%\n稀有 受击击退速度-55%，下落重力+6%",
+			"archive": "山城石阶上凿着成对的浅槽。旧军靴的鞋跟恰好嵌进去。",
+			"author": "诺希斯",
+			"note": "槽距与守门人的步幅相同。",
+			"variants": [
+				"knockback_speed_common",
+				"knockback_speed_rare",
+				"knockback_speed_epic"
+			]
+		},
+		"dual_blades_attack_move_speed": {
+			"title": "双刃·双刃步",
+			"mechanism": "普通 攻击移速+15%，无残响\n罕见 攻击移速+20%，无残响\n稀有 攻击移速+25%，无残响",
+			"archive": "双刀舞者绕着炉火换位。灰上只留两道细弧。",
+			"author": "赫默",
+			"note": "烤鱼也该翻面啦。",
+			"variants": [
+				"dual_blades_attack_move_speed_common",
+				"dual_blades_attack_move_speed_rare",
+				"dual_blades_attack_move_speed_epic"
+			]
+		},
+		"bow_attack_move_speed": {
+			"title": "弓·弓步",
+			"mechanism": "普通 攻击移速+15%，无残响\n罕见 攻击移速+20%，无残响\n稀有 攻击移速+25%，无残响",
+			"archive": "旧猎场把靶子装在车上。后来射手也蹬上了车。",
+			"author": "莉娜",
+			"note": "下一趟能带上我吗？",
+			"variants": [
+				"bow_attack_move_speed_common",
+				"bow_attack_move_speed_rare",
+				"bow_attack_move_speed_epic"
+			]
+		},
+		"staff_attack_move_speed": {
+			"title": "法杖·杖步",
+			"mechanism": "普通 攻击移速+15%，无残响\n罕见 攻击移速+20%，无残响\n稀有 攻击移速+25%，无残响",
+			"archive": "学徒托着水碗练习行咒。走完长廊才准喝那碗水。",
+			"author": "露米",
+			"note": "我多备了一壶给后来的人。",
+			"variants": [
+				"staff_attack_move_speed_common",
+				"staff_attack_move_speed_rare",
+				"staff_attack_move_speed_epic"
+			]
+		},
+		"dual_blades_attack_damage": {
+			"title": "双刃·双刃锋",
+			"mechanism": "普通 攻击伤害+10%，攻击移速-4%\n罕见 攻击伤害+15%，攻击移速-5%\n稀有 攻击伤害+20%，攻击移速-6%",
+			"archive": "双生矿石分开后仍会共鸣。两把小刀分别记着同一个名字。",
+			"author": "诺希斯",
+			"note": "两处铭文应当合读。",
+			"variants": [
+				"dual_blades_attack_damage_common",
+				"dual_blades_attack_damage_rare",
+				"dual_blades_attack_damage_epic"
+			]
+		},
+		"bow_attack_damage": {
+			"title": "弓·箭力",
+			"mechanism": "普通 攻击伤害+10%，攻击移速-4%\n罕见 攻击伤害+15%，攻击移速-5%\n稀有 攻击伤害+20%，攻击移速-6%",
+			"archive": "古林的硬果借长弓远行。穿透朽木才有机会发芽。",
+			"author": "莉娜",
+			"note": "靶心长出两片叶子啦！",
+			"variants": [
+				"bow_attack_damage_common",
+				"bow_attack_damage_rare",
+				"bow_attack_damage_epic"
+			]
+		},
+		"staff_attack_damage": {
+			"title": "法杖·杖力",
+			"mechanism": "普通 攻击伤害+10%，攻击移速-4%\n罕见 攻击伤害+15%，攻击移速-5%\n稀有 攻击伤害+20%，攻击移速-6%",
+			"archive": "塔顶的铜环专收雷声。法师把它们分装进小小的杖头。",
+			"author": "露米",
+			"note": "封口的结我会再查一遍。",
+			"variants": [
+				"staff_attack_damage_common",
+				"staff_attack_damage_rare",
+				"staff_attack_damage_epic"
+			]
+		},
+		"dual_blades_attack_anticipation": {
+			"title": "双刃·双刃起势",
+			"mechanism": "普通 攻击前摇-10%，攻击后摇+5%\n罕见 攻击前摇-15%，攻击后摇+6%\n稀有 攻击前摇-20%，攻击后摇+8%",
+			"archive": "旧剧团开幕前先掷两片银叶。刀光必须抢在叶子落地前亮起。",
+			"author": "赫默",
+			"note": "谢幕那次就省了吧。",
+			"variants": [
+				"dual_blades_attack_anticipation_common",
+				"dual_blades_attack_anticipation_rare",
+				"dual_blades_attack_anticipation_epic"
+			]
+		},
+		"bow_attack_anticipation": {
+			"title": "弓·引弓",
+			"mechanism": "普通 攻击前摇-10%，攻击后摇+5%\n罕见 攻击前摇-15%，攻击后摇+6%\n稀有 攻击前摇-20%，攻击后摇+8%",
+			"archive": "猎人用蝉翼教孩子听弦。弦响得比蝉鸣更早才算出师。",
+			"author": "诺希斯",
+			"note": "翼膜上的松脂仍有香气。",
+			"variants": [
+				"bow_attack_anticipation_common",
+				"bow_attack_anticipation_rare",
+				"bow_attack_anticipation_epic"
+			]
+		},
+		"staff_attack_anticipation": {
+			"title": "法杖·起咒",
+			"mechanism": "普通 攻击前摇-10%，攻击后摇+5%\n罕见 攻击前摇-15%，攻击后摇+6%\n稀有 攻击前摇-20%，攻击后摇+8%",
+			"archive": "理性纪元的抄写机省掉了咒首。纸卷从第二行开始发光。",
+			"author": "露米",
+			"note": "我想把失落的第一行抄回来。",
+			"variants": [
+				"staff_attack_anticipation_common",
+				"staff_attack_anticipation_rare",
+				"staff_attack_anticipation_epic"
+			]
+		},
+		"dual_blades_attack_recovery": {
+			"title": "双刃·双刃回势",
+			"mechanism": "普通 攻击后摇-10%，攻击前摇+5%\n罕见 攻击后摇-15%，攻击前摇+6%\n稀有 攻击后摇-20%，攻击前摇+8%",
+			"archive": "旧码头的缆绳结成双环。水手收刀时也绕同样的结。",
+			"author": "莉娜",
+			"note": "原来解绳结也像跳舞！",
+			"variants": [
+				"dual_blades_attack_recovery_common",
+				"dual_blades_attack_recovery_rare",
+				"dual_blades_attack_recovery_epic"
+			]
+		},
+		"bow_attack_recovery": {
+			"title": "弓·回弦",
+			"mechanism": "普通 攻击后摇-10%，攻击前摇+5%\n罕见 攻击后摇-15%，攻击前摇+6%\n稀有 攻击后摇-20%，攻击前摇+8%",
+			"archive": "旧猎户在弓梢系一片软皮。弦声落下时它恰好贴平。",
+			"author": "赫默",
+			"note": "这下惊不醒树上的猫了。",
+			"variants": [
+				"bow_attack_recovery_common",
+				"bow_attack_recovery_rare",
+				"bow_attack_recovery_epic"
+			]
+		},
+		"staff_attack_recovery": {
+			"title": "法杖·息咒",
+			"mechanism": "普通 攻击后摇-10%，攻击前摇+5%\n罕见 攻击后摇-15%，攻击前摇+6%\n稀有 攻击后摇-20%，攻击前摇+8%",
+			"archive": "塔楼的风铃替学徒念完尾音。风停时全班都得加课。",
+			"author": "露米",
+			"note": "最后一个音我陪你念。",
+			"variants": [
+				"staff_attack_recovery_common",
+				"staff_attack_recovery_rare",
+				"staff_attack_recovery_epic"
+			]
+		},
+		"dual_blades_attack_range": {
+			"title": "双刃·双刃围",
+			"mechanism": "普通 攻击范围+10%，攻击移速-4%\n罕见 攻击范围+15%，攻击移速-5%\n稀有 攻击范围+20%，攻击移速-6%",
+			"archive": "舞台边缘缝了一圈白线。两刃掠过时线头齐齐落下。",
+			"author": "诺希斯",
+			"note": "据此可复原旧剧场的宽度。",
+			"variants": [
+				"dual_blades_attack_range_common",
+				"dual_blades_attack_range_rare",
+				"dual_blades_attack_range_epic"
+			]
+		},
+		"bow_attack_range": {
+			"title": "弓·箭程",
+			"mechanism": "普通 攻击范围+10%，攻击移速-4%\n罕见 攻击范围+15%，攻击移速-5%\n稀有 攻击范围+20%，攻击移速-6%",
+			"archive": "旧驿道的里程碑上插满箭羽。最远的一支捎来海边的盐。",
+			"author": "莉娜",
+			"note": "顺着箭尾的风就能到海边吗？",
+			"variants": [
+				"bow_attack_range_common",
+				"bow_attack_range_rare",
+				"bow_attack_range_epic"
+			]
+		},
+		"staff_attack_range": {
+			"title": "法杖·杖域",
+			"mechanism": "普通 攻击范围+10%，攻击移速-4%\n罕见 攻击范围+15%，攻击移速-5%\n稀有 攻击范围+20%，攻击移速-6%",
+			"archive": "观星台在地砖上刻下光圈。杖尖的亮点每天都往外挪。",
+			"author": "诺希斯",
+			"note": "末圈已经越过台阶了。",
+			"variants": [
+				"staff_attack_range_common",
+				"staff_attack_range_rare",
+				"staff_attack_range_epic"
+			]
+		},
+		"dual_blades_crit_chance": {
+			"title": "双刃·双刃要害",
+			"mechanism": "普通 暴击概率+5%，攻击伤害-4%\n罕见 暴击概率+10%，攻击伤害-5%\n稀有 暴击概率+15%，攻击伤害-6%",
+			"archive": "镜城的武师只教人刺倒影。真身的弱处会在水里泛白。",
+			"author": "赫默",
+			"note": "先别往池子里扔硬币呀。",
+			"variants": [
+				"dual_blades_crit_chance_common",
+				"dual_blades_crit_chance_rare",
+				"dual_blades_crit_chance_epic"
+			]
+		},
+		"bow_crit_chance": {
+			"title": "弓·箭眼",
+			"mechanism": "普通 暴击概率+5%，攻击伤害-4%\n罕见 暴击概率+10%，攻击伤害-5%\n稀有 暴击概率+15%，攻击伤害-6%",
+			"archive": "箭师把针孔当作最后一靶。穿过去的箭替街坊引好线。",
+			"author": "莉娜",
+			"note": "能顺手补补我的邮袋吗？",
+			"variants": [
+				"bow_crit_chance_common",
+				"bow_crit_chance_rare",
+				"bow_crit_chance_epic"
+			]
+		},
+		"staff_crit_chance": {
+			"title": "法杖·杖眼",
+			"mechanism": "普通 暴击概率+5%，攻击伤害-4%\n罕见 暴击概率+10%，攻击伤害-5%\n稀有 暴击概率+15%，攻击伤害-6%",
+			"archive": "古塔的透镜聚光成针。针尖在羊皮上烧出细密星图。",
+			"author": "露米",
+			"note": "我会照着针孔把星星连回来。",
+			"variants": [
+				"staff_crit_chance_common",
+				"staff_crit_chance_rare",
+				"staff_crit_chance_epic"
+			]
+		},
+		"longsword_heavy_slash": {
+			"title": "长剑·重斩",
+			"mechanism": "稀有 斩击伤害×1.5，前摇×1.25",
+			"archive": "旧工坊的重锤靠蓄水抬高。最后一滴落下才听见巨响。",
+			"author": "赫默",
+			"note": "打个哈欠正好够它蓄满。",
+			"variants": [
+				"longsword_heavy_slash"
+			]
+		},
+		"longsword_blade_wave": {
+			"title": "长剑·剑气",
+			"mechanism": "罕见 剑气延伸36像素，近战伤害-20%",
+			"archive": "海港的剑士隔水点灯。水面留下一条笔直的细沟。",
+			"author": "莉娜",
+			"note": "浪花也分成两排了！",
+			"variants": [
+				"longsword_blade_wave"
+			]
+		},
+		"longsword_guard_barrier": {
+			"title": "长剑·招架",
+			"mechanism": "罕见 起手获得2屏障，后摇+25%",
+			"archive": "旧卫队把盾纹刻在剑格。剑出一寸盾影便跟上一寸。",
+			"author": "露米",
+			"note": "这道纹我也想教给新队员。",
+			"variants": [
+				"longsword_guard_barrier"
+			]
+		},
+		"longsword_bleeding_slash": {
+			"title": "长剑·流血",
+			"mechanism": "稀有 首击伤害-25%，随后每30帧流血2点，共120帧",
+			"archive": "荆棘林的刺会留在树皮里。红色树汁沿旧伤缓缓滴落。",
+			"author": "诺希斯",
+			"note": "树脂凝固后仍能辨出刺痕。",
+			"variants": [
+				"longsword_bleeding_slash"
+			]
+		},
+		"dual_blades_combo_haste": {
+			"title": "双刃·叠速",
+			"mechanism": "罕见 双斩全中下次前摇-20%，第二斩落空后摇+30%",
+			"archive": "钟表城的双摆轮流借力。漏掉一拍整座钟就慢下来。",
+			"author": "赫默",
+			"note": "午睡时倒是挺合用。",
+			"variants": [
+				"dual_blades_combo_haste"
+			]
+		},
+		"dual_blades_backstab": {
+			"title": "双刃·背刺",
+			"mechanism": "稀有 背击暴击率+25%，正面伤害-20%",
+			"archive": "传说里的门神有两张脸。背后那张整夜打盹。",
+			"author": "莉娜",
+			"note": "嘘，它的帽子滑下来啦！",
+			"variants": [
+				"dual_blades_backstab"
+			]
+		},
+		"dual_blades_aerial_followup": {
+			"title": "双刃·腾空",
+			"mechanism": "罕见 第二斩空中伤害+60%，地面-25%",
+			"archive": "山民在两道崖壁间架起绸带。舞者离带后才亮出第二把刀。",
+			"author": "莉娜",
+			"note": "刚才那一下连云都挑开了！",
+			"variants": [
+				"dual_blades_aerial_followup"
+			]
+		},
+		"dual_blades_shadow_leech": {
+			"title": "双刃·疾影",
+			"mechanism": "稀有 两斩连中按实伤25%回血，第二斩落空扣1生命",
+			"archive": "月井只映出成双的刀影。少一把就得拿体温补齐。",
+			"author": "赫默",
+			"note": "难怪井边备着热茶。",
+			"variants": [
+				"dual_blades_shadow_leech"
+			]
+		},
+		"longsword_cleave_arc": {
+			"title": "长剑·回旋",
+			"mechanism": "罕见 半径46像素横扫60%伤害，主击-20%",
+			"archive": "旧街的扫雪人习惯原地转身。雪圈正中总剩一小堆。",
+			"author": "诺希斯",
+			"note": "圆心的积雪印证了手稿。",
+			"variants": [
+				"longsword_cleave_arc"
+			]
+		},
+		"longsword_execution": {
+			"title": "长剑·处决",
+			"mechanism": "稀有 敌生命不高于45%时伤害×2.2，否则-30%",
+			"archive": "旧试场只在木偶松动后计分。第一道裂缝由师傅亲手刻下。",
+			"author": "露米",
+			"note": "前辈给每个人都留了机会。",
+			"variants": [
+				"longsword_execution"
+			]
+		},
+		"dual_blades_whirl_blades": {
+			"title": "双刃·旋刃",
+			"mechanism": "罕见 双斩横扫半径42像素，伤害60%，主击-20%",
+			"archive": "风磨坊的两片翼向外翻卷。轴心却安静得能落鸟。",
+			"author": "莉娜",
+			"note": "有只小雀搭了整圈便车！",
+			"variants": [
+				"dual_blades_whirl_blades"
+			]
+		},
+		"dual_blades_overdrive": {
+			"title": "双刃·超频",
+			"mechanism": "稀有 双斩增伤20%，按实伤40%回血，每次挥斩扣1生命",
+			"archive": "机械城给双轮加了第二套齿。每转一圈就得补一滴油。",
+			"author": "赫默",
+			"note": "账算在轮子头上行吗？",
+			"variants": [
+				"dual_blades_overdrive"
+			]
+		},
+		"bow_rapid_shot": {
+			"title": "弓·快速",
+			"mechanism": "罕见 每4支主箭追加1支等伤箭，无法蓄力",
+			"archive": "驿道上每四封信就搭送一封。邮车从不为第五封停车。",
+			"author": "莉娜",
+			"note": "第五封当然是写给自己的！",
+			"variants": [
+				"bow_rapid_shot"
+			]
+		},
+		"bow_scatter_shot": {
+			"title": "弓·散雨",
+			"mechanism": "罕见 完美松手射3箭，散角12度，轻射间隔+20%",
+			"archive": "云城的伞兵把雨线编成弓弦。弦一松三条街同时落雨。",
+			"author": "露米",
+			"note": "我去通知街坊收衣服。",
+			"variants": [
+				"bow_scatter_shot"
+			]
+		},
+		"bow_heavy_shot": {
+			"title": "弓·沉重",
+			"mechanism": "稀有 完美箭伤害翻倍，蓄力提速25%，持弓移速-30%",
+			"archive": "矿城的箭头取自地心铁。拉弓者的靴底都钉了厚板。",
+			"author": "赫默",
+			"note": "背这筒箭得另算工钱。",
+			"variants": [
+				"bow_heavy_shot"
+			]
+		},
+		"bow_repeat_shot": {
+			"title": "弓·重复",
+			"mechanism": "稀有 蓄力命中每8帧追加50%伤害，共2次，轻射伤害减半",
+			"archive": "峡谷会把弦音还给射手。第二声回音比第一声更近。",
+			"author": "诺希斯",
+			"note": "岩壁之间应有一条暗道。",
+			"variants": [
+				"bow_repeat_shot"
+			]
+		},
+		"bow_sky_shot": {
+			"title": "弓·天空",
+			"mechanism": "罕见 空中出箭伤害翻倍，地面-25%",
+			"archive": "飞岛上的射手没有固定靶场。脚一离地整片天空就是靶纸。",
+			"author": "莉娜",
+			"note": "云上那枚红点在跑呀！",
+			"variants": [
+				"bow_sky_shot"
+			]
+		},
+		"bow_bloom_shot": {
+			"title": "弓·绽放",
+			"mechanism": "稀有 完美箭按实伤100%回血，移速-7%",
+			"archive": "花弓只在满月形的弧度下开花。花蜜沿弓背流回掌心。",
+			"author": "露米",
+			"note": "我留了一滴给守夜人。",
+			"variants": [
+				"bow_bloom_shot"
+			]
+		},
+		"staff_accelerando": {
+			"title": "法杖·急板",
+			"mechanism": "罕见 长按间隔逐次减1帧至8帧，热量达180帧禁射60帧",
+			"archive": "自动琴的发条越走越紧。乐谱末尾特地空出一小节。",
+			"author": "赫默",
+			"note": "休止符终于轮到我了。",
+			"variants": [
+				"staff_accelerando"
+			]
+		},
+		"staff_sweeping_ray": {
+			"title": "法杖·扫荡",
+			"mechanism": "罕见 长按射线长160像素，每12帧造成35%伤害，期间不能跳",
+			"archive": "古塔灯束沿岸边扫过。掌灯人得把双脚固定在铜环里。",
+			"author": "诺希斯",
+			"note": "铜环内缘确有靴钉磨痕。",
+			"variants": [
+				"staff_sweeping_ray"
+			]
+		},
+		"staff_super_beam": {
+			"title": "法杖·光束",
+			"mechanism": "稀有 长按打满20点触发180像素光束，伤害×2.2，移速和跳高各-25%",
+			"archive": "蓄光井把白昼攒到夜里。开闸时屋顶的瓦都会微微下沉。",
+			"author": "莉娜",
+			"note": "这一束能照到隔壁纪元吗？",
+			"variants": [
+				"staff_super_beam"
+			]
+		},
+		"staff_electrodynamics": {
+			"title": "法杖·电链",
+			"mechanism": "罕见 72像素内最多连锁3人，减速50%持续60帧，攻击间隔+50%",
+			"archive": "机械镇的路灯三盏一组。第一盏打喷嚏其余两盏便跟着闪。",
+			"author": "赫默",
+			"note": "第三盏还挺有礼貌。",
+			"variants": [
+				"staff_electrodynamics"
+			]
+		},
+		"staff_bloodfire": {
+			"title": "法杖·燎原",
+			"mechanism": "稀有 击倒留火地180帧，半径30像素，减速50%，每30帧伤害2，受击多扣1",
+			"archive": "火苔在倒木上开出红花。林兽绕开花床却留下温热的脚印。",
+			"author": "露米",
+			"note": "我把安全的小径标出来了。",
+			"variants": [
+				"staff_bloodfire"
+			]
+		},
+		"staff_time_distortion": {
+			"title": "法杖·延异",
+			"mechanism": "稀有 长按停射，前方半角30度内100像素敌弹减速50%，58帧蓄力的72%至88%松手清弹",
+			"archive": "钟匠把午后的时光封进玻璃罩。飞进罩里的雨滴像挂在细线上。",
+			"author": "诺希斯",
+			"note": "罩外的钟仍在正常走动。",
+			"variants": [
+				"staff_time_distortion"
+			]
+		},
+		"staff_petrification": {
+			"title": "法杖·石化",
+			"mechanism": "稀有 长按打满24点，石化72像素内敌人360帧，自身受减速时间+50%",
+			"archive": "旧广场的石像会在日落时换岗。换下来的那尊总要揉揉腿。",
+			"author": "赫默",
+			"note": "站六秒我也嫌久。",
+			"variants": [
+				"staff_petrification"
+			]
+		},
+		"staff_cold_current": {
+			"title": "法杖·寒流",
+			"mechanism": "罕见 短按按实伤35%获得屏障，移速-8%",
+			"archive": "冰河的碎屑沿鱼鳞排成甲。游鱼每摆一次尾就添上一片。",
+			"author": "莉娜",
+			"note": "那条鱼穿着一整条河！",
+			"variants": [
+				"staff_cold_current"
+			]
+		},
+		"staff_ice_lance": {
+			"title": "法杖·冰枪",
+			"mechanism": "稀有 短按打满20点，300帧内强化短按雪球，伤害×1.6，永久减速25%",
+			"archive": "雪原学徒把冬天压成小球。掌心的霜花只开一小会儿。",
+			"author": "露米",
+			"note": "趁它还亮着我来示范。",
+			"variants": [
+				"staff_ice_lance"
+			]
+		},
+		"staff_hailstorm": {
+			"title": "法杖·冰雹",
+			"mechanism": "罕见 有屏障长按伤害+25%，无屏障击倒扣1生命",
+			"archive": "冰城屋顶挂着倒扣的盾。没有盾的院子要多交一份修瓦钱。",
+			"author": "赫默",
+			"note": "这账单可比冰雹疼。",
+			"variants": [
+				"staff_hailstorm"
+			]
+		},
+		"bow_blast_shot": {
+			"title": "弓·爆裂",
+			"mechanism": "罕见 蓄力命中溅射44像素内最多2人，伤害40%，直击-15%",
+			"archive": "蒴果成熟时弹出两粒种子。硬壳只够再挡一场小雨。",
+			"author": "莉娜",
+			"note": "两边的花盆都接住了！",
+			"variants": [
+				"bow_blast_shot"
+			]
+		},
+		"bow_hunter_mark": {
+			"title": "弓·猎印",
+			"mechanism": "稀有 完美箭标记120帧，对标记目标增伤30%，无标记-20%",
+			"archive": "林地猎手在树干留下荧光。标记只够追过一阵短风。",
+			"author": "诺希斯",
+			"note": "苔面上可见两次涂抹。",
+			"variants": [
+				"bow_hunter_mark"
+			]
+		},
+		"staff_frost_nova": {
+			"title": "法杖·霜环",
+			"mechanism": "罕见 法球溅射56像素内最多3人，伤害50%，减速35%持续45帧，直击-20%",
+			"archive": "冰湖落石荡开白色波纹。最外圈的芦苇迟迟抬不起头。",
+			"author": "莉娜",
+			"note": "涟漪冻住以后能捡起来吗？",
+			"variants": [
+				"staff_frost_nova"
+			]
+		},
+		"staff_siphon_orb": {
+			"title": "法杖·噬血",
+			"mechanism": "稀有 法球实伤60%回血、50%转为屏障，直击伤害-25%",
+			"archive": "旧医馆的玻璃珠分成两室。一半盛药另一半凝成护膜。",
+			"author": "露米",
+			"note": "别急，两边的刻度我都看着呢。",
+			"variants": [
+				"staff_siphon_orb"
+			]
+		},
+		"longsword_first_edge": {
+			"title": "长剑·开锋",
+			"mechanism": "罕见 敌人满血时伤害提高50%，敌人已受伤时伤害降低20%",
+			"archive": "铸剑铺用整张新纸试刃。纸一破就得换下一张。",
+			"author": "赫默",
+			"note": "协会的空白表格正合适。",
+			"variants": [
+				"longsword_first_edge"
+			]
+		},
+		"dual_blades_ambush": {
+			"title": "双刃·伏刃",
+			"mechanism": "罕见 首斩命中满血敌人时伤害提高50%，第二斩或敌人已受伤时伤害降低20%",
+			"archive": "山猫把第一步藏进草叶下。第二步便惊起满坡飞鸟。",
+			"author": "莉娜",
+			"note": "草尖上还挂着它的胡须！",
+			"variants": [
+				"dual_blades_ambush"
+			]
+		},
+		"bow_long_draw": {
+			"title": "弓·远袭",
+			"mechanism": "罕见 距离超过80像素时伤害提高50%，距离不超过80像素时伤害降低20%",
+			"archive": "旧瞭望塔把长影当作界线。越过影子的来客才听得见弦响。",
+			"author": "诺希斯",
+			"note": "界石与塔基相距八十格刻度。",
+			"variants": [
+				"bow_long_draw"
+			]
+		},
+		"longsword_iron_oath": {
+			"title": "长剑·铁誓",
+			"mechanism": "罕见 自身生命过半时按实伤40%获得屏障，自身生命不高于一半时伤害降低20%",
+			"archive": "卫队只在水壶过半时举盾。余水要留给接班的人。",
+			"author": "露米",
+			"note": "我先替下一班把壶灌满。",
+			"variants": [
+				"longsword_iron_oath"
+			]
+		},
+		"dual_blades_cross_guard": {
+			"title": "双刃·交锋",
+			"mechanism": "罕见 第一斩时按实伤40%获得屏障，第二斩时伤害降低20%",
+			"archive": "双卫轮流执盾开路。第一人身后总留着半步空隙。",
+			"author": "诺希斯",
+			"note": "半步足够另一人换手。",
+			"variants": [
+				"dual_blades_cross_guard"
+			]
+		},
+		"bow_close_guard": {
+			"title": "弓·抵近",
+			"mechanism": "罕见 距离不超过80像素时按实伤40%获得屏障，距离超过80像素时伤害降低20%",
+			"archive": "巷战弓手把小盾缝在袖口。贴近墙角才能听见盾片合拢。",
+			"author": "赫默",
+			"note": "藏零食的口袋又少一个。",
+			"variants": [
+				"bow_close_guard"
+			]
+		},
+		"longsword_red_return": {
+			"title": "长剑·还血",
+			"mechanism": "罕见 自身生命不高于一半时按实伤30%回血，自身生命过半时伤害降低20%",
+			"archive": "旧泉在水位过半时沉寂。池底露出月纹才开始涌水。",
+			"author": "露米",
+			"note": "先让最累的人喝第一口吧。",
+			"variants": [
+				"longsword_red_return"
+			]
+		},
+		"dual_blades_second_wind": {
+			"title": "双刃·回气",
+			"mechanism": "罕见 第二斩时按实伤30%回血，第一斩时伤害降低20%",
+			"archive": "山路驿夫两步换一口气。第二块踏石磨得格外光亮。",
+			"author": "莉娜",
+			"note": "跟着踩两步真的轻松多啦！",
+			"variants": [
+				"dual_blades_second_wind"
+			]
+		},
+		"bow_quick_drain": {
+			"title": "弓·汲取",
+			"mechanism": "罕见 点按时按实伤30%回血，非点按攻击时伤害降低20%",
+			"archive": "树医用细针轻点树皮。停得太久针孔反而会闭合。",
+			"author": "诺希斯",
+			"note": "这与古本的短针法相合。",
+			"variants": [
+				"bow_quick_drain"
+			]
+		},
+		"longsword_bell_strike": {
+			"title": "长剑·鸣钟",
+			"mechanism": "罕见 有屏障时按实伤50%追加一击，无屏障时伤害降低20%",
+			"archive": "守城钟必须隔着盾面敲响。余音会替值夜人再报一次时。",
+			"author": "赫默",
+			"note": "第二遍就当叫我起床吧。",
+			"variants": [
+				"longsword_bell_strike"
+			]
+		},
+		"dual_blades_twin_echo": {
+			"title": "双刃·双响",
+			"mechanism": "罕见 第二斩时按实伤50%追加一击，第一斩时伤害降低20%",
+			"archive": "旧戏台下藏着一面小鼓。舞者第二次落脚才踩中鼓心。",
+			"author": "莉娜",
+			"note": "我也想上去试两步！",
+			"variants": [
+				"dual_blades_twin_echo"
+			]
+		},
+		"bow_split_echo": {
+			"title": "弓·裂响",
+			"mechanism": "罕见 蓄力时按实伤50%追加一击，点按射击时伤害降低20%",
+			"archive": "弓匠在箭杆中留了一条缝。弦拉满时缝里便藏住一声雷。",
+			"author": "诺希斯",
+			"note": "雷声晚于落点传来。",
+			"variants": [
+				"bow_split_echo"
+			]
+		},
+		"longsword_ankle_cut": {
+			"title": "长剑·绊足",
+			"mechanism": "罕见 敌人已受伤时使敌人减速40%一秒，敌人满血时伤害降低20%",
+			"archive": "藤蔓只往已有缺口的石缝钻。过路的车轮常被嫩枝拉住。",
+			"author": "露米",
+			"note": "我把松动的路砖重新铺好了。",
+			"variants": [
+				"longsword_ankle_cut"
+			]
+		},
+		"dual_blades_frost_fang": {
+			"title": "双刃·寒牙",
+			"mechanism": "罕见 第一斩时使敌人减速40%一秒，第二斩时伤害降低20%",
+			"archive": "雪狼的第一颗乳牙能冻住溪流。第二颗却温得像石子。",
+			"author": "莉娜",
+			"note": "一边一颗含着会怎样呀？",
+			"variants": [
+				"dual_blades_frost_fang"
+			]
+		},
+		"bow_pin_shot": {
+			"title": "弓·钉足",
+			"mechanism": "罕见 敌人满血时使敌人减速40%一秒，敌人已受伤时伤害降低20%",
+			"archive": "旧猎场的草只缠住新鞋。鞋底一沾泥就能走得飞快。",
+			"author": "赫默",
+			"note": "看来鞋可以晚点洗了。",
+			"variants": [
+				"bow_pin_shot"
+			]
+		},
+		"longsword_last_stand": {
+			"title": "长剑·背水",
+			"mechanism": "罕见 自身生命不高于一半时伤害提高50%，自身生命过半时伤害降低20%",
+			"archive": "渡口的水轮只剩半圈叶片。水浅时反倒转得格外快。",
+			"author": "诺希斯",
+			"note": "枯水期的账册证明了这一点。",
+			"variants": [
+				"longsword_last_stand"
+			]
+		},
+		"dual_blades_blood_chase": {
+			"title": "双刃·追伤",
+			"mechanism": "罕见 敌人已受伤时伤害提高50%，敌人满血时伤害降低20%",
+			"archive": "风鸟循着破帆的哨音飞行。完好的船帆从不引来它们。",
+			"author": "莉娜",
+			"note": "把破布系在背包上能带路吗？",
+			"variants": [
+				"dual_blades_blood_chase"
+			]
+		},
+		"bow_finisher": {
+			"title": "弓·追猎",
+			"mechanism": "罕见 敌人生命不高于一半时伤害提高50%，敌人生命过半时伤害降低20%",
+			"archive": "暮色里猎犬盯着渐短的影子。短过一半它才离开门廊。",
+			"author": "赫默",
+			"note": "这家伙比我还会挑时候。",
+			"variants": [
+				"bow_finisher"
+			]
+		},
+		"longsword_iron_echo": {
+			"title": "长剑·铁鸣",
+			"mechanism": "稀有 自身生命过半时按实伤50%追加一击，自身生命不高于一半时伤害降低20%",
+			"archive": "旧城铁轨在满载时会唱歌。后半节车厢总多响一声。",
+			"author": "诺希斯",
+			"note": "两声之间隔着一道接缝。",
+			"variants": [
+				"longsword_iron_echo"
+			]
+		},
+		"dual_blades_blade_vault": {
+			"title": "双刃·藏锋",
+			"mechanism": "稀有 第二斩时按实伤40%获得屏障，第一斩时伤害降低20%",
+			"archive": "双刀匠把刀鞘藏在另一把刀里。合上第二刃才看得见护手。",
+			"author": "露米",
+			"note": "我会把合刃的顺序画清楚。",
+			"variants": [
+				"dual_blades_blade_vault"
+			]
+		},
+		"staff_mana_shell": {
+			"title": "法杖·法衣",
+			"mechanism": "稀有 点按时按实伤40%获得屏障，非点按攻击时伤害降低20%",
+			"archive": "织法师一针只打一个结。长线拖过布面反而会拆散旧纹。",
+			"author": "露米",
+			"note": "漏掉的那针让我补上吧。",
+			"variants": [
+				"staff_mana_shell"
+			]
+		},
+		"longsword_ward_break": {
+			"title": "长剑·破阵",
+			"mechanism": "稀有 有屏障时伤害提高50%，无屏障时伤害降低20%",
+			"archive": "旧军阵以盾碰盾传令。最前排听见回响才一齐迈步。",
+			"author": "诺希斯",
+			"note": "阵图中空心圆应指盾面。",
+			"variants": [
+				"longsword_ward_break"
+			]
+		},
+		"dual_blades_fatal_dance": {
+			"title": "双刃·绝舞",
+			"mechanism": "稀有 第二斩时伤害提高50%，第一斩时伤害降低20%",
+			"archive": "月下的双人舞只记第二拍。第一拍留给迟来的舞伴。",
+			"author": "赫默",
+			"note": "我可没迟到，刚好踩上嘛。",
+			"variants": [
+				"dual_blades_fatal_dance"
+			]
+		},
+		"staff_pulse_echo": {
+			"title": "法杖·余震",
+			"mechanism": "稀有 持续施法时按实伤50%追加一击，点按施法时伤害降低20%",
+			"archive": "古塔把长咒录进了地板。脚步停下后石砖仍在轻颤。",
+			"author": "莉娜",
+			"note": "把耳朵贴上去还能听到和声！",
+			"variants": [
+				"staff_pulse_echo"
+			]
+		}
+	},
+	"enemies": {
+		"chaser": {
+			"title": "追逐兽",
+			"mechanism": "生命30，接触10。贴地追赶，拉开距离再出手。",
+			"archive": "原生林的幼兽把脚印当作路标。它追到溪边便原路返回。",
+			"author": "莉娜",
+			"note": "我倒着走它也倒着跑吗？"
+		},
+		"plant": {
+			"title": "喷籽草",
+			"mechanism": "生命30，接触10。保持距离，蓄势24帧后吐弹，伤害10。",
+			"archive": "林中草籽借兽毛远行。没搭上便车的只好自己飞。",
+			"author": "赫默",
+			"note": "别往我尾巴上粘呀。"
+		},
+		"elite": {
+			"title": "冲撞兽",
+			"mechanism": "生命50，接触15。后撤变形预警30帧，直冲撞墙后眩晕45帧。",
+			"archive": "巨蕨的坚果靠撞击裂开。林边石壁也被撞出圆坑。",
+			"author": "诺希斯",
+			"note": "坑底残留的果粉说明了用途。"
+		},
+		"chimera_boss": {
+			"title": "奇美拉",
+			"mechanism": "生命90，接触15。冲锋蓄势40帧，齐射蓄势24帧，每弹10。半血后缩至22和14帧。",
+			"archive": "原生林的根须与兽骨共用一颗心。它安静下来时整片林子都在呼吸。",
+			"author": "露米",
+			"note": "我想等它睡着再走。"
+		},
+		"fantasy_beast_moss_stalker": {
+			"title": "苔影兽",
+			"mechanism": "生命26，接触9。贴地追击，转身时留出距离。",
+			"archive": "童话森林的地毯偶尔自己卷起。苔下藏着四只小脚。",
+			"author": "赫默",
+			"note": "踩上去能载我一程吗？"
+		},
+		"fantasy_beast_spore_spitter": {
+			"title": "吐孢兽",
+			"mechanism": "生命22，接触8。调整间距，蓄势22帧后射弹，伤害6。",
+			"archive": "故事书的句点会长成小菇。成熟时它把下一页喷得满是墨点。",
+			"author": "莉娜",
+			"note": "有个句点跑到我鼻尖啦！"
+		},
+		"fantasy_beast_thorn_charger": {
+			"title": "棘角兽",
+			"mechanism": "生命56，接触14。后撤蓄势30帧再直冲，避开冲线等它撞墙。",
+			"archive": "荆棘王国的使者用角叩门。宫门每年都得换一扇。",
+			"author": "赫默",
+			"note": "信放门口也行啊。"
+		},
+		"fantasy_beast_boss": {
+			"title": "幻境兽王",
+			"mechanism": "生命88，接触12，每弹8。冲锋和齐射蓄势32和25帧，半血后23和21帧。",
+			"archive": "故事里的兽王守着空白尾页。闯进来的旅人要替它续写一行。",
+			"author": "诺希斯",
+			"note": "前一行的墨迹尚未干透。"
+		},
+		"robot_scrap_crawler": {
+			"title": "废铁爬行机",
+			"mechanism": "生命28，接触9。持续追赶。电脑召唤型生命16，接触8。",
+			"archive": "旧工厂用它回收散落的零件。下班铃响后它仍在找自己的螺帽。",
+			"author": "露米",
+			"note": "我替它找到了合适的那颗。"
+		},
+		"robot_turret_drone": {
+			"title": "炮塔机",
+			"mechanism": "生命24，接触8。蓄势18帧后射弹，伤害6。召唤型生命14，弹伤5。",
+			"archive": "理性纪元的巡检机逐格扫描走廊。窗外的飞鸟永远无法通过登记。",
+			"author": "莉娜",
+			"note": "它把我的羽毛笔也算进去啦！"
+		},
+		"robot_siege_ram": {
+			"title": "攻城机",
+			"mechanism": "生命60，接触14。蓄势28帧后冲撞。召唤型生命36，接触10，冲锋最多42帧。",
+			"archive": "旧城拆墙机仍保存着街区地图。它在一片空地前反复倒车。",
+			"author": "诺希斯",
+			"note": "旧图上此地原有一道门。"
+		},
+		"robot_boss": {
+			"title": "大型电脑",
+			"mechanism": "本体3格，清空每批扣1格。前两批各出爬行机和炮塔机，末批换为攻城机和炮塔机。",
+			"archive": "算力大厅把访客登记分成三轮。最后一张表只问来客的名字。",
+			"author": "赫默",
+			"note": "我填完能把笔还我吗？"
+		},
+		"humanoid_blade_raider": {
+			"title": "持刃试卫",
+			"mechanism": "生命27，接触9。近身追击，留意退路。",
+			"archive": "旧城的试卫每天沿街巡回。刀鞘上挂着孩子们编的绳结。",
+			"author": "露米",
+			"note": "我也想学会那种平安结。"
+		},
+		"humanoid_hex_caster": {
+			"title": "咒术师",
+			"mechanism": "生命23，接触8。保持间距，蓄势20帧发弹，伤害7。",
+			"archive": "遗民用短咒点亮路灯。试炼时他们把光收成小球。",
+			"author": "莉娜",
+			"note": "会发光的字还能这样写呀！"
+		},
+		"humanoid_templar_charger": {
+			"title": "圣堂冲卫",
+			"mechanism": "生命58，接触14。后撤蓄势30帧后直冲，撞墙时反击。",
+			"archive": "圣堂石柱包着厚羊毛。新卫士第一课是如何停下。",
+			"author": "赫默",
+			"note": "墙比教官温柔多了。"
+		},
+		"humanoid_boss": {
+			"title": "终局考官",
+			"mechanism": "生命96，接触11，每弹8。冲锋和齐射蓄势37和18帧，半血后27和13帧，弹速提高。",
+			"archive": "遗民把更迭前的名单缝进披风。每送走一位合格的旅人便添上一针。",
+			"author": "露米",
+			"note": "前辈，我会把这些名字念给协会听。"
+		}
+	},
+	"events": {
+		"blood_scale": {
+			"title": "称血",
+			"mechanism": "交 12 生命，换 15 货币。付 8 货币，恢复 7 生命。",
+			"archive": "旧市集先称空碗再开张。收摊时秤盘里总多出一小撮盐。",
+			"author": "诺希斯",
+			"note": "盐的重量恰好抵消碗沿的缺口。"
+		},
+		"rain_well": {
+			"title": "雨井",
+			"mechanism": "付 10 货币，恢复 10 生命。交最大生命的三成，试饮。试饮等概率回12或3生命。",
+			"archive": "旧井把雨声存在井底。晴天来取水的人能听到昨天的雷。",
+			"author": "莉娜",
+			"note": "朝井里喊话会下雨吗？"
+		},
+		"closed_counter": {
+			"title": "关门前",
+			"mechanism": "接下移动速度-4%的残响，得 18 货币。",
+			"archive": "旧城末班车只等收银人。她把最后一笔账写在手背上。",
+			"author": "赫默",
+			"note": "洗手就能销账啦。"
+		},
+		"lost_knife": {
+			"title": "失物箱",
+			"mechanism": "付 24 货币，得攻击伤害+10%的馈赠。",
+			"archive": "驿站的失物箱只收木刀。每道刻痕都记着一位旧主人。",
+			"author": "露米",
+			"note": "我会在刀背留个地方给下一位。"
+		},
+		"second_stamp": {
+			"title": "重印",
+			"mechanism": "付 16 货币，把普通攻击伤害印记从+10%升至+15%。",
+			"archive": "旧印坊把第一笔留给客人。师傅的第二笔藏在原来的墨里。",
+			"author": "诺希斯",
+			"note": "斜着看才分得清两层墨色。"
+		},
+		"back_alley": {
+			"title": "后门的风",
+			"mechanism": "付 12 货币，净化移速负面印记。",
+			"archive": "巷尾的门从来不上锁。门房收走的钥匙全串成了风铃。",
+			"author": "莉娜",
+			"note": "最小那把唱得最高！"
+		},
+		"pawn_step": {
+			"title": "当铺",
+			"mechanism": "交移速正面印记，得 24 货币。",
+			"archive": "当铺收下旅人走过的路。旧鞋留在柜台上慢慢变轻。",
+			"author": "赫默",
+			"note": "回去那段上坡也收吗？"
+		},
+		"odd_cup": {
+			"title": "两只杯",
+			"mechanism": "付 9 货币，赌 8 或 38 货币。两档概率分别为2/3和1/3。",
+			"archive": "集市的双杯戏传了三代。桌底的第三只杯专门装零钱。",
+			"author": "诺希斯",
+			"note": "账本上始终只列了两只杯。"
+		},
+		"paper_bird": {
+			"title": "纸鸟",
+			"mechanism": "付 5 货币，试换货币或生命。2/3得26币，1/3回9生命。",
+			"archive": "旧邮局把错投的账单折成鸟。它们认得屋顶却认不清门牌。",
+			"author": "莉娜",
+			"note": "这只又飞回我的邮袋啦！"
+		},
+		"night_watch": {
+			"title": "夜班",
+			"mechanism": "交 6 生命及 4 货币，得 7 货币。",
+			"archive": "夜城的影子有独立班表。守门人总比自己的影子晚走一刻。",
+			"author": "赫默",
+			"note": "替影子值班能坐着吧？"
+		},
+		"warm_stone": {
+			"title": "热石",
+			"mechanism": "付 13 货币，恢复 14 生命。",
+			"archive": "原生林的石头靠晒太阳过冬。旅人把它埋进冷饭里焖上一夜。",
+			"author": "露米",
+			"note": "我给早班的伙伴也留了一块。"
+		},
+		"empty_drawer": {
+			"title": "空抽屉",
+			"mechanism": "付 6 货币，赌 0 或 40 货币。两档等概率。",
+			"archive": "旧商号给空抽屉配了两把锁。两位掌柜各自相信对方存了钱。",
+			"author": "赫默",
+			"note": "钥匙倒是实打实有两把。"
+		},
+		"rust_nest": {
+			"title": "锈巢",
+			"mechanism": "交 8 生命，拆下 10 货币。付 14 货币，换 30 货币。",
+			"archive": "废铁堆里栖着会呼吸的机器。它们用暖气孵出更小的齿轮。",
+			"author": "莉娜",
+			"note": "那颗小齿轮在打哈欠！"
+		},
+		"gear_choir": {
+			"title": "齿轮合唱",
+			"mechanism": "交最大生命的两成，恢复 6 生命。接下移动速度-4%的残响，得 18 货币。",
+			"archive": "旧厂的工钟坏了许多年。工人听齿轮合唱的间奏换班。",
+			"author": "诺希斯",
+			"note": "每隔八拍确实少了一声。"
+		},
+		"hollow_crown": {
+			"title": "空心王冠",
+			"mechanism": "交出移速正面印记，得 20 货币。交 6 生命，拾 7 货币。",
+			"archive": "传说里的王冠每天换一位主人。内衬还留着上一双耳朵的温度。",
+			"author": "赫默",
+			"note": "猫耳得另开两个洞吧。"
+		},
+		"last_light": {
+			"title": "最后的灯",
+			"mechanism": "交 10 生命，拾 12 货币。付 10 货币，恢复 15 生命。",
+			"archive": "遗民在街口轮流守灯。掌心的光斑就是交班的签名。",
+			"author": "露米",
+			"note": "今晚也请算上我的一班。"
+		},
+		"stack_sort_stall": {
+			"title": "三列色块",
+			"mechanism": "只移列顶，每列最多3块，三列各自同色，越少步越好。\n0分起 无，40分起 12币，70分起 24币，100分起 40币或契约三选一",
+			"archive": "玩具街把屋顶漆成三色。摊主照着街景削出六块积木。",
+			"author": "莉娜",
+			"note": "蓝色那列是邮局吗？"
+		},
+		"klotski_box": {
+			"title": "木匣滑块",
+			"mechanism": "滑动让路，将主块移到底边中央，越少步越好。\n0分起 无，40分起 12币，70分起 24币，100分起 40币或契约三选一",
+			"archive": "旧城木匣照着城门制成。挪开两边的小屋才能放主车出城。",
+			"author": "诺希斯",
+			"note": "匣底的磨痕指向正南。"
+		},
+		"card_rack": {
+			"title": "牌架",
+			"mechanism": "4×4翻出8对同牌，得分为40减步数，最低0。\n0分起 6生命，10分起 16币，20分起 26币，28分起 40币或契约三选一",
+			"archive": "旧客栈给每位客人留两张牌。成对归还才算退房。",
+			"author": "莉娜",
+			"note": "这对小狐狸住过哪间房呀？"
+		},
+		"dealer_corner": {
+			"title": "牌桌角落",
+			"mechanism": "21点一手，庄家17停。爆牌、负、平、胜、天生21依次计0至4分。\n0分起 4生命，1分起 6币，2分起 12币，3分起 22币，4分起 40币或契约三选一",
+			"archive": "旧船上的庄家只发一手牌。洗牌声一停船便靠岸。",
+			"author": "赫默",
+			"note": "难怪没人肯慢慢数。"
+		},
+		"buried_wire": {
+			"title": "埋线",
+			"mechanism": "5×5藏3雷，首格安全，踩雷0分，全揭安全格22分。\n0分起 5生命，22分起 40币或契约三选一",
+			"archive": "理性纪元的维修员留下方格线。三处突起至今还通着电。",
+			"author": "露米",
+			"note": "我把安全的第一步留给你。"
+		},
+		"toll_vine": {
+			"title": "过路藤",
+			"mechanism": "挨一下，交 8 生命换 10 货币。",
+			"archive": "原生林的藤蔓学会了收过路费。牌子每长一片叶就翻一面。",
+			"author": "莉娜",
+			"note": "背面还写着找零呢！"
+		},
+		"postage_due": {
+			"title": "邮差欠费",
+			"mechanism": "替它揭下信，领 6 货币。付 5 货币补邮票，收下 8 生命的谢礼。",
+			"archive": "七号是林间唯一的独轮邮差。退信粘在背上跟它绕了半天。",
+			"author": "莉娜",
+			"note": "转过来，我替你揭下来！"
+		},
+		"shell_calendar": {
+			"title": "贝壳年历",
+			"mechanism": "听去年的雨，恢复 5 生命。交 9 生命挖旧年历，得 4 或 11 货币。两档等概率。",
+			"archive": "海退后古树用贝壳记年。每年树根都会吐出上一季的雨声。",
+			"author": "诺希斯",
+			"note": "壳纹与年轮能一一对应。"
+		},
+		"steam_bath": {
+			"title": "按秒泡澡",
+			"mechanism": "付 6 货币泡脚，恢复 6 生命。付 14 货币泡澡，恢复 15 生命。",
+			"archive": "旧浴场按秒收取热水钱。墙上的秒针和排风扇共用一根轴。",
+			"author": "赫默",
+			"note": "拔掉风扇能多泡一会儿吗？"
+		},
+		"post_shift": {
+			"title": "邮差换班",
+			"mechanism": "背它跑一趟，交 7 生命换 9 货币。陪轮子休息，恢复 4 生命。",
+			"archive": "旧邮局准许零件独立休假。七号的轮子先领到了假条。",
+			"author": "露米",
+			"note": "今天这段路就坐我背上吧。"
+		},
+		"scrap_press": {
+			"title": "零钱压机",
+			"mechanism": "投入 9 货币，取回 3 或 21 货币。两档等概率。",
+			"archive": "铸币厂的压机对铁屑过敏。每次打喷嚏都多压出几枚新币。",
+			"author": "赫默",
+			"note": "谁带了胡椒粉？"
+		},
+		"bread_deposit": {
+			"title": "面包押金",
+			"mechanism": "付 12 货币吃面包，恢复 13 生命。只拿碎屑，恢复 3 生命。",
+			"archive": "旧城面包铺只收牙印押金。柜台还摆着三副没人来领的假牙。",
+			"author": "诺希斯",
+			"note": "其中一副应属于幼年地精。"
+		},
+		"post_address": {
+			"title": "收件人七号",
+			"mechanism": "代签，分它半盒点心，恢复 7 生命。替它退件，领 8 货币跑腿费。",
+			"archive": "七号第一次把收件人写成自己。它在门外等到点心都凉了。",
+			"author": "莉娜",
+			"note": "这回让我来敲门！"
+		},
+		"seed_archive": {
+			"title": "旧种库",
+			"mechanism": "只移列顶，每列最多3块，三列各自同色，越少步越好。\n0分起 3生命，40分起 8生命，70分起 8生命+10币，100分起 36币或契约三选一",
+			"archive": "聚居地把春天分装进三色种盒。最后一位值班人睡在冷库门口。",
+			"author": "露米",
+			"note": "等第一颗种子发芽我就叫醒你。"
+		},
+		"height_door": {
+			"title": "长高的门",
+			"mechanism": "拓下刻线交给协会，领 9 货币。脱鞋量身高，歇脚恢复 6 生命。",
+			"archive": "旧校舍每年都给门框添一道刻线。最矮的地精在旁边画了一块砖。",
+			"author": "赫默",
+			"note": "踮脚算不算作弊呀？"
+		}
+	}
+}

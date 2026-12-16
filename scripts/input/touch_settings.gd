@@ -19,6 +19,8 @@ var dynamic_joystick := false
 var button_opacity := 0.85
 var haptics_enabled := true
 var _slider: HSlider
+var _codex: CodexView
+var _from_title := false
 
 const PREFERENCES_PATH := "user://touch_settings.cfg"
 const NO_TOUCH := -1
@@ -151,8 +153,38 @@ func _toggle_aim() -> void:
 	_save_preferences()
 
 
+func bind_codex(store: SettlementCoordinator, from_title := false) -> void:
+	_from_title = from_title
+	codex_requested.connect(_open_codex.bind(store))
+
+
+func _open_codex(store: SettlementCoordinator) -> void:
+	if _codex == null:
+		_codex = CodexView.new()
+		add_child(_codex)
+		_codex.closed.connect(func():
+			_menu.show()
+			$Menu/Codex.grab_focus()
+		)
+	_codex.open(store.read_meta())
+	if _codex.visible:
+		_menu.hide()
+
+
+func _input(event: InputEvent) -> void:
+	# 战斗内由 TouchControls 转换坐标并分发设置输入。
+	if not _from_title or not is_visible_in_tree() or not _menu.visible:
+		return
+	if event.is_action_pressed("ui_cancel"):
+		close_menu()
+		get_viewport().set_input_as_handled()
+	elif event is InputEventScreenTouch or event is InputEventScreenDrag:
+		if handle_touch(event, get_canvas_transform().affine_inverse() * event.position):
+			get_viewport().set_input_as_handled()
+
+
 func is_menu_open() -> bool:
-	return _menu.visible
+	return _menu.visible or (_codex != null and _codex.visible)
 
 
 func open_menu() -> void:
@@ -162,6 +194,8 @@ func open_menu() -> void:
 
 
 func close_menu() -> void:
+	if _codex != null and _codex.visible:
+		_codex.close()
 	reset_touch()
 	_set_menu_open(false)
 

@@ -296,6 +296,7 @@ func test_robot_boss_resume_rolls_back_battle_and_preserves_weapon_reselect() ->
 	assert_int(run.resume_run(SLOT, reselect)).is_equal(OK)
 	assert_bool(run.is_awaiting_weapon_reselect()).is_true()
 	var view := run.get_node("WeaponReselectView") as WeaponReselectView
+	view.begin_reshape()
 	assert_bool(view.select_target("staff")).is_true()
 	assert_bool(view.submit_confirm()).is_true()
 	assert_str(run.get_run_state().weapon_id).is_equal("staff")

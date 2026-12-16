@@ -573,8 +573,21 @@ func test_victory_credits_meta_and_restarts_in_the_released_physical_slot() -> v
 			else:
 				assert_bool(_run.submit_node_option_leave()).is_true()
 			assert_int(_run.get_checkpoint_error()).is_equal(OK)
+	var page := _run.get_node_or_null("Message/Settlement")
+	assert_object(page).is_not_null()
+	if page == null:
+		return
+	assert_bool(page.get_node("Blackout").visible).is_true()
+	assert_bool(page.get_node("Blackout/Anchor").visible).is_false()
 	for _tick in RunController.RESTART_GRACE_TICKS + 1:
 		await get_tree().physics_frame
+	assert_bool(page.get_node("Blackout").visible).is_false()
+	var roll := page.get_node("Clip/Roll") as Label
+	assert_str(roll.text).contains("赫默").contains("道中契约").contains("收获古币").contains("累计 M：12")
+	var start_y := roll.position.y
+	for tick in 15:
+		await get_tree().physics_frame
+	assert_float(roll.position.y).is_less(start_y)
 	assert_int(receipts.size()).is_equal(1)
 	var receipt := receipts[0]
 	assert_str(receipt["payload"]["outcome"]).is_equal("victory")
@@ -919,6 +932,7 @@ func test_stage4_v2_weapon_reselect_previews_and_commits_after_migration() -> vo
 	assert_bool(_run.is_awaiting_weapon_reselect()).is_true()
 	var view := _reselect()
 	assert_bool(view.visible).is_true()
+	view.begin_reshape()
 	assert_bool(view.select_target("dual_blades")).is_true()
 	var preview := view.get_preview()
 	assert_int(int(preview["points"])).is_equal(9)
@@ -1004,6 +1018,8 @@ func test_v1_to_bow_then_back_keeps_reselect_checkpoint_and_discards_unspent_poi
 	_expect_phase(RunSaveCodec.WEAPON_RESELECT)
 	var funds := _run.get_run_state().currency
 	var view := _reselect()
+	assert_dict(view.get_preview()).is_empty()
+	view.begin_reshape()
 	assert_bool(view.select_target("bow")).is_true()
 	var preview := view.get_preview()
 	assert_int(preview["points"]).is_equal(6)
@@ -1011,12 +1027,16 @@ func test_v1_to_bow_then_back_keeps_reselect_checkpoint_and_discards_unspent_poi
 	assert_bool((view.get_node("Actions/Candidate0") as Button).disabled).is_true()
 	assert_bool(view.select_candidate(5)).is_true()
 	assert_str(view.get_body_text()).contains("剩余 2")
+	view.go_back()
 	assert_bool(view.select_target("staff")).is_true()
+	view.go_back()
 	assert_bool(view.select_target("bow")).is_true()
 	assert_array(view.get_preview()["candidates"]).is_equal(preview["candidates"])
 
 	_reload()
 	view = _reselect()
+	assert_dict(view.get_preview()).is_empty()
+	view.begin_reshape()
 	assert_bool(view.select_target("bow")).is_true()
 	assert_array(view.get_preview()["candidates"]).is_equal(preview["candidates"])
 	assert_int(view.get_preview()["points"]).is_equal(6)
@@ -1043,6 +1063,7 @@ func test_v1_to_bow_then_back_keeps_reselect_checkpoint_and_discards_unspent_poi
 	_reload()
 	_expect_phase(RunSaveCodec.WEAPON_RESELECT)
 	view = _reselect()
+	view.begin_reshape()
 	assert_bool(view.select_target("longsword")).is_true()
 	assert_int(view.get_preview()["points"]).is_equal(0)
 	assert_bool(view.submit_confirm()).is_true()
@@ -1132,6 +1153,7 @@ func test_same_seed_restart_keeps_initial_weapon_after_swap_and_reload() -> void
 	assert_array(_run.get_run_state().shop_slots()).has_size(6)
 	assert_bool(_run.submit_shop_leave()).is_true()
 	await _play_to_boss(0, shop + 1)
+	_reselect().begin_reshape()
 	assert_bool(_reselect().select_target("bow")).is_true()
 	assert_bool(_reselect().submit_confirm()).is_true()
 	_reload()
@@ -1148,8 +1170,18 @@ func test_same_seed_restart_keeps_initial_weapon_after_swap_and_reload() -> void
 			break
 		await get_tree().physics_frame
 	assert_bool(_run.is_awaiting_restart()).is_true()
+	assert_int(room.process_mode).is_equal(Node.PROCESS_MODE_DISABLED)
+	var curtain := _run.get_node_or_null("Message/Settlement/Blackout") as ColorRect
+	assert_object(curtain).is_not_null()
+	if curtain == null:
+		return
+	assert_str((curtain.get_node("Anchor") as Label).text).contains("归返锚石")
+	assert_bool(curtain.visible).is_true()
+	assert_bool(_run.restart_same_seed()).is_false()
 	for _tick in RunController.RESTART_GRACE_TICKS + 1:
 		await get_tree().physics_frame
+	assert_bool(curtain.visible).is_false()
+	assert_bool(RunController.RESTART_GRACE_TICKS <= 5 * Engine.physics_ticks_per_second).is_true()
 	assert_bool(_run.restart_same_seed()).is_true()
 	assert_int(_run.get_run_state().seed_value).is_equal(11)
 	assert_str(_run.get_run_state().weapon_id).is_equal("staff")
@@ -1162,3 +1194,48 @@ func test_same_seed_restart_keeps_initial_weapon_after_swap_and_reload() -> void
 	assert_bool(_run.get_shop_view().get_slot_rect(6).visible).is_true()
 	_press("ShopView/Shelf/Slot3")
 	assert_bool(_read().payload.run_state.shop_state.slots[3].sold).is_true()
+
+
+func test_recruit_skin_and_card_survive_cold_resume() -> void:
+	await _menu_press("TitleView/Main/StartButton")
+	await _menu_press("SaveSlotView/Main/Cards/Slot1/PrimaryButton")
+	var dialog := _run.get_node("SaveSlotView/Dialog")
+	for id in ["lina", "gnosis", "lumi"]:
+		var locked := dialog.get_node_or_null("Characters/" + id) as Button
+		assert_object(locked).is_not_null()
+		if locked == null:
+			return
+		assert_bool(locked.disabled).is_true()
+		assert_str(locked.text).contains("科技树招募")
+	assert_bool(dialog.get_node("Skin").disabled).is_true()
+	var meta := MetaSaveStore.new(_root)
+	assert_int(meta.credit(0, "recruit", 55)).is_equal(OK)
+	for id in range(1, 24):
+		assert_int(meta.purchase_node(id)).is_equal(OK)
+	_run.free()
+	_spawn()
+	await _menu_press("TitleView/Main/StartButton")
+	await _menu_press("SaveSlotView/Main/Cards/Slot1/PrimaryButton")
+	for id in ["hermo", "lina", "gnosis", "lumi"]:
+		assert_bool(_run.get_node("SaveSlotView/Dialog/Characters/" + id).disabled).is_false()
+	await _menu_press("SaveSlotView/Dialog/Characters/lina")
+	_press("SaveSlotView/Dialog/Skin")
+	_press("SaveSlotView/Dialog/Weapons/bow")
+	_press("SaveSlotView/Dialog/ConfirmButton")
+	assert_str(_read().payload.run_state.character_id).is_equal("lina")
+	assert_str(_read().payload.run_state.get("skin_id", "")).is_equal("alternate")
+	assert_str(meta.read().envelope.payload.collection_prefs.character_skins.get("lina", "")).is_equal("alternate")
+	_reload()
+	assert_bool(_run.select_node(0, 0)).is_true()
+	var player := _run.get_current_room().get_player()
+	assert_int(player.get_health()).is_equal(30)
+	assert_str(_run.get_run_state().weapon_id).is_equal("bow")
+	assert_object(player.get_node("Visual/CatgirlSpriteRoot/CatgirlBody").self_modulate).is_equal(CharacterSkinCatalog.ALTERNATES.lina)
+	assert_object(player.get_node("Visual/CatgirlSpriteRoot/CatgirlWeapon").self_modulate).is_equal(Color.WHITE)
+	await _win(0, 0)
+	_run.free()
+	_spawn()
+	await _menu_press("TitleView/Main/StartButton")
+	var card := "SaveSlotView/Main/Cards/Slot1/"
+	assert_str(_label_text(card + "Status")).contains("莉娜").contains("弓")
+	assert_str(_label_text(card + "Details")).contains("L1").contains("战斗").contains("30/30").contains("古币")

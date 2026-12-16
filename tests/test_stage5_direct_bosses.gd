@@ -159,6 +159,7 @@ func test_direct_boss_wins_unlock_weapon_reselect_and_terminal_summary() -> void
 				assert_bool(run.select_node(floor_index + 1, 0)).is_false()
 				var target := "bow" if floor_index == 0 else "staff"
 				var view := run.get_node("WeaponReselectView") as WeaponReselectView
+				view.begin_reshape()
 				assert_bool(view.select_target(target)).is_true()
 				assert_bool(view.submit_confirm()).is_true()
 				assert_str(run.get_run_state().weapon_id).is_equal(target)

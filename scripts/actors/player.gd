@@ -1399,3 +1399,14 @@ func get_window_readings() -> Dictionary:
 		"jump": _input_buffer.remaining(InputBuffer.JUMP, tick),
 		"attack": _input_buffer.remaining(InputBuffer.ATTACK, tick),
 	}
+
+
+func apply_character_skin(character: String, skin: String) -> void:
+	if _catgirl_enabled:
+		CharacterSkinCatalog.apply_skin(_catgirl_body, character, skin)
+
+
+func get_body_frame() -> Texture2D:
+	if not _catgirl_enabled:
+		return null
+	return _catgirl_body.sprite_frames.get_frame_texture(_catgirl_body.animation, _catgirl_body.frame)

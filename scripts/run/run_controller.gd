@@ -29,7 +29,7 @@ const ENEMY_MAX_HEALTH_BY_TYPE := {
 	RouteGenerator.TYPE_BOSS: 90,
 }
 ## 显示失败或结算后先忽略输入这么多 tick，避免触屏补发的模拟鼠标事件立刻触发重开。
-const RESTART_GRACE_TICKS := 30
+const RESTART_GRACE_TICKS := SettlementView.RETURN_TICKS
 const DEFEAT_TEXT := "战斗失败"
 const VICTORY_TITLE := "通关胜利"
 const SUMMARY_TITLE := "本轮试玩结束"
@@ -77,6 +77,7 @@ var _checkpoint_error: Error = OK
 var _resume_error := ""
 var _settlement: SettlementCoordinator
 var _settlement_text := ""
+var _settlement_view: SettlementView
 
 @onready var _tech_tree_view := TechTreeView.new()
 
@@ -109,6 +110,8 @@ func _ready() -> void:
 			queue_free()
 			return
 		RenderingServer.frame_post_draw.connect(_record_battle_frame)
+	_settlement_view = SettlementView.new()
+	_message.add_child(_settlement_view)
 	UiFont.apply_tree(_message)
 	UiFont.apply_emphasis(_message_label)
 	EconomyRules.rules()
@@ -183,6 +186,7 @@ func _present_title(error_text: String = "") -> void:
 
 
 func _show_slots() -> void:
+	_slot_view.configure_collection(_settlement.read_meta())
 	_title_view.hide()
 	_slot_view.show_slots(_settlement.reconcile())
 
@@ -193,10 +197,10 @@ func _on_reset_meta_confirmed() -> void:
 	_present_title("" if error == OK else "重置失败，请重试")
 
 
-func _on_new_slot_requested(slot_index: int, seed_value: int, weapon_id: String) -> void:
+func _on_new_slot_requested(slot_index: int, seed_value: int, weapon_id: String, character: String, skin: String) -> void:
 	var slots := _settlement.reconcile()
 	if slots[slot_index].status == SettlementCoordinator.SlotStatus.EMPTY:
-		var error := start_run(seed_value, slot_index, weapon_id)
+		var error := start_run(seed_value, slot_index, weapon_id, character, skin)
 		if error == OK:
 			_route_view.arm_input_grace()
 			return
@@ -230,6 +234,7 @@ func _on_abandon_slot_requested(slot_index: int, run_id: String) -> void:
 ## An unbound run is available for gameplay fixtures.
 func start_run(
 	seed_value: int, slot_index: int = -1, weapon_id: String = ContractDraft.DEFAULT_WEAPON,
+	character: String = "hermo", skin: String = "default",
 ) -> Error:
 	if _checkpoint_error != OK:
 		return _checkpoint_error
@@ -242,16 +247,26 @@ func start_run(
 	var error := _start_slot_error(previous)
 	if error != OK and previous.status != SaveStore.Status.IO_ERROR:
 		return error
+	var meta := _settlement.read_meta()
+	var payload: Dictionary = meta.envelope.get("payload", {})
+	var owned: Array = payload.get("unlocked_nodes", [])
+	if skin not in CharacterSkinCatalog.available_skins(character, owned):
+		return ERR_INVALID_PARAMETER
+	var skins: Dictionary = payload.get("collection_prefs", {}).get("character_skins", {}).duplicate()
+	if skins.get(character, "default") != skin:
+		skins[character] = skin
+		var pref_error := _settlement.update_collection_prefs({"character_skins": skins})
+		if pref_error != OK:
+			return pref_error
 	_reset_run_views()
 	_slot_index = slot_index
 	_save_store = store
 	_revision = _start_slot_revision(previous) if error == OK else -1
 	_run_id = Crypto.new().generate_random_bytes(16).hex_encode()
-	var meta := _settlement.read_meta()
-	var nodes: Array = []
-	if meta.status == SaveStore.Status.OK:
-		nodes = TechTree.new().gameplay_snapshot(meta.envelope.payload.unlocked_nodes)
+	var nodes := TechTree.new().gameplay_snapshot(owned)
 	_run_state = RunState.new(seed_value, [], weapon_id, nodes)
+	_run_state.character_id = character
+	_run_state.skin_id = skin
 	_route = _run_state.get_route()
 	_route_view.set_seed_text(str(seed_value))
 	_resume_phase = RunSaveCodec.MAP
@@ -288,6 +303,7 @@ func _reset_run_views() -> void:
 	_slot_view.hide()
 	_hide_run_views()
 	_message.visible = false
+	_settlement_view.hide()
 	_set_restart_buttons_visible(false)
 
 
@@ -976,10 +992,13 @@ func restart_same_seed() -> bool:
 		_refresh_summary_balance()
 		if slot.status != SettlementCoordinator.SlotStatus.EMPTY:
 			_message_label.text += "\n该栏位暂不可用"
+			_settlement_view.update_report(_settlement_report() + "\n该栏位暂不可用")
 			return false
-	var error := start_run(_run_state.seed_value, _slot_index, _run_state.initial_weapon_id)
+	var error := start_run(_run_state.seed_value, _slot_index, _run_state.initial_weapon_id,
+		_run_state.character_id, _run_state.skin_id)
 	if error != OK and _awaiting_restart:
 		_message_label.text = get_summary_text() + "\n该栏位暂不可用"
+		_settlement_view.update_report(_settlement_report() + "\n该栏位暂不可用")
 	return error == OK
 
 
@@ -1191,6 +1210,7 @@ func _enter_battle(node_type: String = RouteGenerator.TYPE_COMBAT) -> void:
 	_clear_room_input()
 	var player := _room.get_player()
 	player.equip_weapon(_run_state.weapon_id)
+	player.apply_character_skin(_run_state.character_id, _run_state.skin_id)
 	# 先让印记刷新有效最大生命，再写入跨房间生命，避免新上限提升被旧上限截断。
 	player.apply_run_marks(RunBuild.merge([], _run_state.all_marks()))
 	player.set_health(_run_state.health)
@@ -1419,6 +1439,30 @@ func _refresh_summary_balance() -> void:
 		if payload["settled_run_ids_by_slot"][_slot_index] != _run_id:
 			_settlement_text += "  收据已暂存，待结算"
 	_message_label.text = get_summary_text()
+	_settlement_view.update_report(_settlement_report())
+
+
+func _settlement_report() -> String:
+	var names := {}
+	for contract: Dictionary in _catalog:
+		names[contract.id] = ContractView.contract_name(contract.mark)
+	var choices: Array[String] = []
+	for id in _run_state.chosen_contract_ids:
+		choices.append(names.get(id, id))
+	if choices.is_empty():
+		for mark: Dictionary in _run_state.positive_marks:
+			choices.append(ContractView.contract_name(mark))
+	var lines: Array[String] = [
+		VICTORY_TITLE if _run_state.is_run_completed() else "已返回表世界",
+		"%s · %s   种子：%d" % [
+			SaveSlotView.CHARACTERS[_run_state.character_id],
+			ContractView.weapon_name(_run_state.initial_weapon_id), _run_state.seed_value,
+		],
+		"", "道中契约", "、".join(choices) if not choices.is_empty() else "无",
+		"", "收获古币 %d   剩余 %d" % [_run_state.collected_coins, _run_state.currency],
+		"勘察手记 · 本局获得 M：%d" % _run_state.meta_currency_preview(), _settlement_text,
+	]
+	return "\n".join(lines)
 
 
 func _present_summary() -> void:
@@ -1426,6 +1470,10 @@ func _present_summary() -> void:
 	_clear_room_input()
 	_route_view.visible = false
 	_show_message(get_summary_text(), true)
+	var portrait: Texture2D = null
+	if _room != null:
+		portrait = _room.get_player().get_body_frame()
+	_settlement_view.begin(_run_state.is_run_completed(), _settlement_report(), portrait, _run_state)
 	if OS.has_feature("android") and OS.is_debug_build():
 		print("RUN_SUMMARY seed=%d completed=%s" % [
 			_run_state.seed_value, str(_run_state.is_run_completed()),
@@ -1435,6 +1483,8 @@ func _present_summary() -> void:
 
 
 func _show_message(text: String, show_restart_buttons: bool = false) -> void:
+	_settlement_view.hide()
+	_message_label.visible = not show_restart_buttons
 	_message_label.text = text
 	_set_restart_buttons_visible(show_restart_buttons)
 	_message.visible = true

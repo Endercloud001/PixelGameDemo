@@ -754,6 +754,7 @@ func test_ranged_signature_epic_becomes_surplus_points_in_one_screen(weapon: Str
 	view.submitted.connect(func(weapon_id: String, ids: Array[String], confirmed: Array[String]) -> void:
 		commits.append(state.commit_weapon_reselect(weapon_id, ids, confirmed)))
 	view.show_reselect(state)
+	view.begin_reshape()
 	assert_bool(view.select_target(target)).is_true()
 	assert_bool(view.select_candidate(index)).is_true()
 	assert_bool(view.submit_confirm()).is_true()

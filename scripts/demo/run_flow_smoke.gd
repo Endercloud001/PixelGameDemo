@@ -1,7 +1,7 @@
 extends Node
 
 ## 导出产物真实入口全流程烟测：在无源码目录的导出 EXE 中启动 res://scenes/run/run.tscn，
-## 验证非法种子拦截、固定种子走完 3 层 24 节点（含普通/精英/商店/休息回血/事件/第 1-2 层重选壳/第 3 层通关）、
+## 验证非法种子拦截、固定种子走完 3 层 24 节点（含普通/精英/商店/休息回血/事件/第 1-2 层三步重塑/第 3 层通关）、
 ## 验证结算 M 实际入账与分项计时，以及同种子重开货币归 99。
 
 const RUN_SCENE := preload("res://scenes/run/run.tscn")
@@ -343,7 +343,17 @@ func _run_smoke() -> void:
 		]
 	)
 
+	# 黑场结束后检查玩家实际看到的滚动内容，重开按钮固定在滚动区域之外。
 	await _wait_ticks(RunController.RESTART_GRACE_TICKS + 1)
+	var roll := _run.get_node("Message/Settlement/Clip/Roll") as Label
+	if not roll.is_visible_in_tree() or not roll.text.contains("累计 M：%d" % earned):
+		_fail("settlement roll did not show the credited balance after blackout")
+		return
+	var start_y := roll.position.y
+	await _wait_ticks(12)
+	if roll.position.y >= start_y:
+		_fail("settlement roll did not advance")
+		return
 	_click_control(_run.get_node("Message/RestartSameSeedButton") as Control)
 	var restarted_save := RunSaveCodec.store(_save_root, 0).read()
 	if _run.is_awaiting_restart() or restarted_save.status != SaveStore.Status.OK:
@@ -385,8 +395,12 @@ func _swap_weapon_after_boss(floor_index: int) -> bool:
 	if not view.visible or not _run.is_awaiting_weapon_reselect():
 		_fail("missing weapon swap screen after floor %d" % (floor_index + 1))
 		return false
-	_tap_control(view.get_node("Actions/" + weapon_id) as Control)
-	_tap_control(view.get_node("Actions/ConfirmSwap") as Control)
+	for action: String in ["Reshape", weapon_id, "ConfirmSwap"]:
+		var control := view.get_node_or_null("Actions/" + action) as Control
+		if control == null or not control.is_visible_in_tree() or (control is Button and control.disabled):
+			_fail("weapon swap action unavailable after floor %d: %s" % [floor_index + 1, action])
+			return false
+		_tap_control(control)
 	var route_view := _run.get_node("RouteView") as RouteView
 	if (view.visible or not route_view.visible or _run.is_awaiting_weapon_reselect()
 			or not route_view.is_node_selectable(floor_index + 1, 0)

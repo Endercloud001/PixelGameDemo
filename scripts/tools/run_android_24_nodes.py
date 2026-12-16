@@ -108,7 +108,7 @@ RESTART_FILL_INSET = 6.0
 RESTART_MIN_HIT_RATIO = 2.0 / 3.0
 
 # 取 TitleView / SaveSlotView 的绿色按钮填充区。宽取样可区分空栏位和已有档的窄读档按钮。
-TITLE_START_FILL = (190.0, 156.0, 450.0, 202.0)
+TITLE_START_FILL = (40.0, 120.0, 214.0, 160.0)
 EMPTY_SLOT_FILLS = tuple((374.0, 68.0 + 82 * row, 602.0, 108.0 + 82 * row) for row in range(3))
 FIRST_RESUME_FILL = (374.0, 68.0, 474.0, 108.0)
 FIRST_SLOT_RIGHT_PROBE = (576.0, 78.0)

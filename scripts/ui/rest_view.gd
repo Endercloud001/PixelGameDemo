@@ -1,6 +1,7 @@
 class_name RestView
 extends CanvasLayer
 
+signal draft_requested
 signal heal_requested
 signal enhance_requested(mark_index: int)
 signal leave_requested
@@ -15,6 +16,7 @@ var _page := 0
 @onready var _status: Label = $Status
 @onready var _main: Control = $Main
 @onready var _reason: Label = $Main/Reason
+@onready var _draft: Button = $Main/Draft
 @onready var _heal: Button = $Main/Heal
 @onready var _enhance: Button = $Main/Enhance
 @onready var _panel: Control = $EnhancePanel
@@ -28,6 +30,7 @@ var _page := 0
 func _ready() -> void:
 	UiFont.apply_tree(self)
 	UiFont.apply_emphasis($Title)
+	_bind_button(_draft, draft_requested.emit)
 	_bind_button(_heal, heal_requested.emit)
 	_bind_button(_enhance, _open_panel)
 	_bind_button(_leave, leave_requested.emit)
@@ -48,6 +51,8 @@ func refresh_view() -> void:
 	var max_health := _state.effective_max_health()
 	_status.text = "生命: %d/%d" % [_state.health, max_health]
 	_heal.text = "恢复生命 (+%d)" % RunState.rest_heal_amount(max_health)
+	_draft.visible = RunContent.unlocked(_state.run_start_snapshot, 20)
+	_set_enabled(_draft, _state.can_draft_at_rest())
 	_options = _state.rest_enhance_options()
 	var reasons: Array[String] = []
 	if _state.rest_heal_used():
@@ -68,6 +73,8 @@ func refresh_view() -> void:
 		_heal.grab_focus()
 	elif not _enhance.disabled:
 		_enhance.grab_focus()
+	elif not _draft.disabled:
+		_draft.grab_focus()
 	else:
 		_leave.grab_focus()
 

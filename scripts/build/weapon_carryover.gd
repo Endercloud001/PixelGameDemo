@@ -98,7 +98,7 @@ func preview(snapshot: Dictionary, target: String) -> Dictionary:
 		"positive_marks": positive, "negative_marks": negative,
 		"selected_marks": _selection_order(positive, negative),
 		"next_claim_id": snapshot["next_claim_id"],
-		"candidates": _candidates(snapshot["seed_value"], floor, target) if points > 0 else [],
+		"candidates": _candidates(snapshot["seed_value"], floor, target, snapshot.get("run_start_snapshot", {})) if points > 0 else [],
 	}
 
 
@@ -198,10 +198,10 @@ func _value(mark: Dictionary) -> int:
 	return price + int(_rules["enhanced_bonus"]) if mark.get("enhanced", false) else price
 
 
-func _candidates(seed_value: int, floor: int, target: String) -> Array:
+func _candidates(seed_value: int, floor: int, target: String, opening: Dictionary) -> Array:
 	var pool: Array = []
 	for contract: Dictionary in _catalog:
-		if contract["mark"]["kind"] == target:
+		if contract["mark"]["kind"] == target and ContractDraft.in_pool(contract, target, opening):
 			pool.append(contract)
 	pool.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a["id"] < b["id"])
 	var rng := RandomNumberGenerator.new()

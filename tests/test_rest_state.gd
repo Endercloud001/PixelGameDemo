@@ -28,6 +28,63 @@ func _at_rest(contracts: Array, health: int = 1) -> RunState:
 	return state
 
 
+func test_legacy_and_locked_rest_cannot_draft_even_when_other_actions_are_free() -> void:
+	for scope in [RunContent.legacy(), RunContent.opening()]:
+		var opening := _at_rest([], 1).snapshot()
+		opening.run_start_snapshot = scope
+		var state := RunState.from_snapshot(opening)
+		assert_bool(state.grant_benediction(RunState.BENEDICTION_REST_ANY)).is_true()
+		var exposed := state.run_start_snapshot
+		exposed.unlocked_gameplay_nodes.append(20)
+		assert_bool(state.begin_rest_draft()).is_false()
+		assert_bool(state.commit_rest_heal()).is_true()
+
+
+func test_rest_draft_locks_other_actions_across_reload_and_preserves_pity() -> void:
+	var opening := _at_rest([], 1).snapshot()
+	opening.run_start_snapshot = RunContent.opening([20])
+	opening.pity_offset_permille = 30
+	var state := RunState.from_snapshot(opening)
+	assert_bool(state.begin_rest_draft()).is_true()
+	var offers: Array = state.rest_contracts()
+	assert_array(offers).has_size(3)
+	var restored := RunState.from_snapshot(state.snapshot())
+	assert_array(restored.rest_contracts()).is_equal(offers)
+	assert_bool(restored.begin_rest_draft()).is_false()
+	assert_bool(restored.commit_rest_heal()).is_false()
+	assert_bool(restored.commit_node_leave()).is_false()
+	assert_bool(restored.commit_rest_contract(offers[0].id)).is_true()
+	assert_bool(restored.is_node_settled()).is_true()
+	assert_int(restored.pity_offset_permille).is_equal(30)
+
+
+func test_rest_any_can_enhance_new_gift_then_heal_without_redrawing() -> void:
+	var opening := _at_rest([], 1).snapshot()
+	opening.run_start_snapshot = RunContent.opening([20])
+	var state := RunState.from_snapshot(opening)
+	assert_bool(state.grant_benediction(RunState.BENEDICTION_REST_ANY)).is_true()
+	assert_bool(state.begin_rest_draft()).is_true()
+	var cards := state.rest_contracts()
+	var ids := {}
+	for card in cards:
+		ids[card.id] = true
+	assert_int(ids.size()).is_equal(3)
+	var other := RunState.from_snapshot(opening)
+	other.pity_offset_permille = ContractDraft.OFFSET_CAP_PERMILLE
+	assert_bool(other.begin_rest_draft()).is_true()
+	assert_array(other.rest_contracts()).is_equal(cards)
+	for card in cards:
+		if card.rarity != "epic":
+			assert_bool(state.commit_rest_contract(card.id)).is_true()
+			break
+	assert_bool(state.commit_rest_enhance(0)).is_true()
+	assert_bool(state.commit_rest_heal()).is_true()
+	assert_bool(state.commit_rest_heal()).is_false()
+	assert_bool(state.commit_rest_enhance(0)).is_false()
+	assert_bool(state.begin_rest_draft()).is_false()
+	assert_bool(state.commit_node_leave()).is_true()
+
+
 func test_heal_rounds_up_from_effective_max_and_clamps_at_full_health() -> void:
 	var contract := _contract("max_health_common")
 	var injured := _at_rest([contract])

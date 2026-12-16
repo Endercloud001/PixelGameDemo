@@ -116,7 +116,7 @@ func test_new_slot_saves_each_selected_weapon() -> void:
 		assert_bool(pick.button_pressed).is_true()
 		await _menu_press("SaveSlotView/Dialog/ConfirmButton")
 		assert_str(_run.get_run_state().weapon_id).is_equal(weapon)
-		assert_int(_read()["schema_version"]).is_equal(2)
+		assert_int(_read()["schema_version"]).is_equal(3)
 		assert_str(_read()["payload"]["run_state"]["weapon_id"]).is_equal(weapon)
 		_run.free()
 		_spawn()
@@ -366,6 +366,38 @@ func test_failed_shop_write_keeps_purchase_and_blocks_progress_until_retry() -> 
 	assert_bool(_run.is_awaiting_shop()).is_true()
 	assert_bool(_run.get_run_state().shop_slots()[0]["sold"]).is_true()
 	assert_int(_run.get_run_state().currency).is_equal(old_currency - price)
+
+
+func _purchase_from_other_slot(node: int) -> void:
+	var meta := MetaSaveStore.new(_root)
+	assert_int(meta.credit(2, "other-run", 12)).is_equal(OK)
+	for id in [1, 2, 3, 4, 5, node]:
+		assert_int(meta.purchase_node(id)).is_equal(OK)
+
+
+func test_rest_draft_persists_before_cards_can_be_claimed() -> void:
+	_purchase_from_other_slot(20)
+	assert_int(_run.start_run(11, SLOT)).is_equal(OK)
+	var index := await _advance_until(RouteGenerator.TYPE_REST)
+	_run.get_run_state().health = 1
+	assert_bool(_run.select_node(0, index)).is_true()
+	var pity := _run.get_run_state().pity_offset_permille
+	_press("RestView/Main/Draft")
+	_expect_phase("rest")
+	var cards := _run.get_offered_contracts()
+	assert_array(cards).has_size(3)
+	assert_bool(_read().payload.run_state.rest_draft_used).is_true()
+	_reload()
+	assert_bool(_run.is_awaiting_contract()).is_true()
+	assert_bool(_run.get_rest_view().visible).is_false()
+	assert_array(_run.get_offered_contracts()).is_equal(cards)
+	assert_bool(_run.submit_rest_heal()).is_false()
+	assert_bool(_run.submit_rest_leave()).is_false()
+	assert_bool(_run.choose_contract(0)).is_true()
+	_expect_phase("map")
+	_reload()
+	assert_int(_run.get_run_state().pity_offset_permille).is_equal(pity)
+	assert_bool(_run.get_run_state().is_node_settled()).is_true()
 
 
 func test_rest_without_benediction_reloads_then_heals_and_settles() -> void:
@@ -618,6 +650,28 @@ func test_incompatible_route_and_phase_locks_are_explicitly_rejected() -> void:
 	_assert_rejected(invalid, "resume_phase")
 
 
+func test_v3_rejects_missing_scope_and_duplicate_unlocks() -> void:
+	assert_int(_run.start_run(11, SLOT)).is_equal(OK)
+	var record := _read()
+	record.payload.run_state.erase("run_start_snapshot")
+	_assert_rejected(record, "run_state.run_start_snapshot")
+	record.payload.run_state.run_start_snapshot = RunContent.opening([20, 20])
+	_assert_rejected(record, "run_state.run_start_snapshot")
+
+
+func test_v2_bow_keeps_weapon_and_uses_legacy_pool() -> void:
+	var record := RunSaveCodec.encode(SLOT, "old", RunSaveCodec.MAP, 1, RunState.new(42, [], "bow"), [], _run.get_timing_stats())
+	record.schema_version = 2
+	for key in ["run_start_snapshot", "character_id", "rest_draft_used", "rest_contracts"]:
+		record.payload.run_state.erase(key)
+	var decoded := RunSaveCodec.decode(record, SLOT)
+	assert_int(decoded.error).is_equal(OK)
+	var state: Dictionary = decoded.payload.run_state
+	assert_str(state.weapon_id).is_equal("bow")
+	assert_str(state.get("character_id", "")).is_equal("hermo")
+	assert_str(state.get("run_start_snapshot", {}).get("content_mode", "")).is_equal("stage5_compat")
+
+
 func test_v1_run_migrates_without_rewriting_main_or_backup() -> void:
 	var old := _v1_record(RunState.new(42), RunSaveCodec.MAP)
 	var bytes := JSON.stringify(old)
@@ -629,7 +683,8 @@ func test_v1_run_migrates_without_rewriting_main_or_backup() -> void:
 		var read := store.read()
 		assert_int(read.status).is_equal(SaveStore.Status.OK)
 		assert_bool(read.recovered_from_backup).is_equal(use_backup)
-		assert_int(read.envelope["schema_version"]).is_equal(2)
+		assert_int(read.envelope["schema_version"]).is_equal(3)
+		assert_str(read.envelope.payload.run_state.run_start_snapshot.content_mode).is_equal("stage5_compat")
 		assert_str(read.envelope["payload"]["run_state"].get("weapon_id", "")).is_equal("longsword")
 		assert_int(read.envelope["revision"]).is_equal(7)
 		var path := _root.path_join(SLOT_FILE + (".bak" if use_backup else ""))
@@ -737,12 +792,13 @@ func test_v1_terminal_receipt_credits_meta_v1_once_and_cleans_slot() -> void:
 func test_v2_rejects_sword_alias_and_future_backup_locks_v1_main() -> void:
 	var state := RunState.new(11)
 	var new := RunSaveCodec.encode(SLOT, "new-run", RunSaveCodec.MAP, 7, state, [], _run.get_timing_stats())
+	new.schema_version = 2
 	new["payload"]["run_state"]["weapon_id"] = "sword"
 	_assert_rejected(new, "run_state.weapon_id")
 	var store := RunSaveCodec.store(_root, SLOT)
 	assert_int(store.write(new)).is_equal(ERR_INVALID_DATA)
 	_save_text(SLOT_FILE, JSON.stringify(_v1_record(state, RunSaveCodec.MAP)))
-	new["schema_version"] = 3
+	new["schema_version"] = RunSaveCodec.RUN_SLOT_SCHEMA_VERSION + 1
 	var future := JSON.stringify(new)
 	_save_text(SLOT_FILE + ".bak", future)
 	assert_int(store.read().status).is_equal(SaveStore.Status.FUTURE_VERSION)
@@ -750,7 +806,7 @@ func test_v2_rejects_sword_alias_and_future_backup_locks_v1_main() -> void:
 	assert_str(FileAccess.get_file_as_string(_root.path_join(SLOT_FILE + ".bak"))).is_equal(future)
 
 
-## 固化阶段 4（`schema_version = 2`）存档夹具：扩池后旧档必须零迁移可读且行为不变。
+## 固化阶段 4（`schema_version = 2`）存档夹具：扩池后旧档必须迁移后可读且行为不变。
 func _stage4_v2_record(name: String) -> Dictionary:
 	var path := STAGE4_V2_DIR.path_join(name + ".json")
 	var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(path))
@@ -759,7 +815,7 @@ func _stage4_v2_record(name: String) -> Dictionary:
 	).is_true()
 	if not parsed is Dictionary:
 		return {}
-	assert_int(int(parsed["schema_version"])).is_equal(RunSaveCodec.RUN_SLOT_SCHEMA_VERSION)
+	assert_int(int(parsed["schema_version"])).is_equal(2)
 	assert_int(int(parsed["revision"])).is_equal(7)
 	assert_bool(parsed["payload"]["run_state"].has("initial_weapon_id")).is_true()
 	return parsed
@@ -781,7 +837,7 @@ func _assert_stage4_v2_not_rewritten(raw: String) -> void:
 	assert_array(Array(DirAccess.get_files_at(_root))).is_equal([SLOT_FILE])
 
 
-func test_stage4_v2_contract_draft_reads_held_marks_and_offers_without_migration() -> void:
+func test_stage4_v2_contract_draft_reads_held_marks_and_offers_after_migration() -> void:
 	var raw := _resume_stage4_v2("contract_draft")
 	_assert_stage4_v2_not_rewritten(raw)
 	assert_bool(_run.is_awaiting_contract()).is_true()
@@ -833,7 +889,7 @@ func test_stage4_v2_shop_reads_sold_shelf_and_keeps_purchase_behavior() -> void:
 	assert_bool(_run.is_awaiting_shop()).is_false()
 
 
-func test_stage4_v2_rest_enhances_an_old_mark_after_zero_migration_read() -> void:
+func test_stage4_v2_rest_enhances_an_old_mark_after_migration() -> void:
 	var raw := _resume_stage4_v2("rest")
 	_assert_stage4_v2_not_rewritten(raw)
 	assert_bool(_run.is_awaiting_rest()).is_true()
@@ -857,7 +913,7 @@ func test_stage4_v2_rest_enhances_an_old_mark_after_zero_migration_read() -> voi
 	assert_bool(_run.get_run_state().rest_enhance_used()).is_true()
 
 
-func test_stage4_v2_weapon_reselect_previews_and_commits_without_migration() -> void:
+func test_stage4_v2_weapon_reselect_previews_and_commits_after_migration() -> void:
 	var raw := _resume_stage4_v2("weapon_reselect")
 	_assert_stage4_v2_not_rewritten(raw)
 	assert_bool(_run.is_awaiting_weapon_reselect()).is_true()
@@ -895,11 +951,11 @@ func _v1_record(state: RunState, phase: String, offered: Array = [], summary: St
 	return record
 
 
-func test_v2_round_trips_each_weapon_through_normal_run_entry() -> void:
+func test_v3_round_trips_each_weapon_through_normal_run_entry() -> void:
 	for weapon: String in ["longsword", "dual_blades", "bow", "staff"]:
 		assert_int(_run.start_run(11, SLOT, weapon)).is_equal(OK)
 		var record := _read()
-		assert_int(record["schema_version"]).is_equal(2)
+		assert_int(record["schema_version"]).is_equal(3)
 		assert_str(record["payload"]["run_state"]["weapon_id"]).is_equal(weapon)
 		_reload()
 		assert_str(_run.get_run_state().weapon_id).is_equal(weapon)
@@ -1069,7 +1125,13 @@ func _play_to_boss(floor: int, start: int, preferred: String = "") -> void:
 
 func test_same_seed_restart_keeps_initial_weapon_after_swap_and_reload() -> void:
 	assert_int(_run.start_run(11, SLOT, "staff")).is_equal(OK)
-	await _play_to_boss(0, 0)
+	_purchase_from_other_slot(21)
+	_reload()
+	var shop := await _advance_until(RouteGenerator.TYPE_SHOP)
+	assert_bool(_run.select_node(0, shop)).is_true()
+	assert_array(_run.get_run_state().shop_slots()).has_size(6)
+	assert_bool(_run.submit_shop_leave()).is_true()
+	await _play_to_boss(0, shop + 1)
 	assert_bool(_reselect().select_target("bow")).is_true()
 	assert_bool(_reselect().submit_confirm()).is_true()
 	_reload()
@@ -1092,3 +1154,11 @@ func test_same_seed_restart_keeps_initial_weapon_after_swap_and_reload() -> void
 	assert_int(_run.get_run_state().seed_value).is_equal(11)
 	assert_str(_run.get_run_state().weapon_id).is_equal("staff")
 	assert_str(_read()["payload"]["run_state"]["weapon_id"]).is_equal("staff")
+	assert_array(_run.get_run_state().run_start_snapshot.unlocked_gameplay_nodes).is_equal([1, 2, 3, 4, 5, 21])
+	assert_int(await _advance_until(RouteGenerator.TYPE_SHOP)).is_equal(shop)
+	assert_bool(_run.select_node(0, shop)).is_true()
+	assert_array(_run.get_run_state().shop_slots()).has_size(7)
+	_reload()
+	assert_bool(_run.get_shop_view().get_slot_rect(6).visible).is_true()
+	_press("ShopView/Shelf/Slot3")
+	assert_bool(_read().payload.run_state.shop_state.slots[3].sold).is_true()

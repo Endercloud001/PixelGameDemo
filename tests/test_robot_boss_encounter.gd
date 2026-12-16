@@ -287,7 +287,7 @@ func test_robot_boss_resume_rolls_back_battle_and_preserves_weapon_reselect() ->
 		await _tick(6)
 	assert_bool(run.is_awaiting_weapon_reselect()).is_true()
 	var reselect := store.read().envelope
-	assert_int(reselect["schema_version"]).is_equal(2)
+	assert_int(reselect["schema_version"]).is_equal(3)
 	assert_float(float(reselect["payload"]["route_version"])).is_equal(1.0)
 	assert_str(reselect["payload"]["resume_phase"]).is_equal(RunSaveCodec.WEAPON_RESELECT)
 	run.queue_free()

@@ -54,6 +54,13 @@ static func clear_cache() -> void:
 	_events = []
 
 
+static func in_pool(event: Dictionary, floor_number: int, snapshot: Dictionary) -> bool:
+	if snapshot.get("content_mode") == RunContent.LEGACY:
+		var bounds: Array = RunContent.LEGACY_EVENTS.get(event.id, [])
+		return not bounds.is_empty() and floor_number >= bounds[0] and floor_number <= bounds[1]
+	return RunContent.includes(event, snapshot) and floor_number >= event.floor_min and floor_number <= event.floor_max
+
+
 static func find(event_id: String) -> Dictionary:
 	if _events.is_empty():
 		_events = load_catalog()
@@ -205,7 +212,10 @@ static func _max_prior_overlap(counts: Dictionary, floor_number: int) -> int:
 
 
 static func _validate_event(entry: Dictionary, where: String, rates: Dictionary) -> Array[String]:
-	var errors := _fields(entry, EVENT_FIELDS, where)
+	var fields := EVENT_FIELDS + ["unlock_node"] if entry.has("unlock_node") else EVENT_FIELDS
+	var errors := _fields(entry, fields, where)
+	if not RunContent.valid_unlock(entry.get("unlock_node", 0)):
+		errors.append("%s.unlock_node 非法" % where)
 	for field: String in ["title", "desc"]:
 		if not DataValidator.is_non_empty_string(entry.get(field)):
 			errors.append("%s.%s must be non-empty text" % [where, field])

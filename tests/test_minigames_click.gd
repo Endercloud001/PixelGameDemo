@@ -5,7 +5,7 @@ extends GdUnitTestSuite
 ##
 ## 覆盖：3 款小游戏的同种子确定性布局、点击/键盘/触屏三通道、翻牌锁输入与踩雷保底档、
 ## 40 G 截断预显与 36 G 契约三选一、扫雷标旗模式切换、棋盘与待领牌中断后的同种子重玩，
-## 以及阶段 4 旧 `v2` 存档零迁移可读（不升 `v3`）。
+## 以及阶段 4 旧 `v2` 存档迁移至 `v3` 后可读。
 
 const RUN_SCENE := preload("res://scenes/run/run.tscn")
 const SLOT := 1
@@ -708,11 +708,11 @@ func test_interrupted_board_and_pending_contract_replay_the_same_seed() -> void:
 	assert_str(_read()["payload"]["resume_phase"]).is_equal(RunSaveCodec.EVENT_RESULT)
 	assert_array(_read()["payload"]["offered_contracts"]).is_empty()
 	assert_int(_run.get_run_state().positive_marks.size()).is_equal(1)
-	assert_int(int(_read()["schema_version"])).is_equal(2)
+	assert_int(int(_read()["schema_version"])).is_equal(3)
 
 
-func test_stage4_v2_archives_still_decode_without_migration() -> void:
-	assert_int(RunSaveCodec.RUN_SLOT_SCHEMA_VERSION).is_equal(2)
+func test_stage4_v2_archives_still_decode_after_migration() -> void:
+	assert_int(RunSaveCodec.RUN_SLOT_SCHEMA_VERSION).is_equal(3)
 	var route := RouteGenerator.generate(11)
 	var node_index := _event_node(route, FLOOR_TWO)
 	assert_int(node_index).is_greater_equal(0)
@@ -730,6 +730,7 @@ func test_stage4_v2_archives_still_decode_without_migration() -> void:
 	var record := RunSaveCodec.encode(
 		SLOT, "stage4-run", RunSaveCodec.EVENT_CHOICE, 7, state, [], _timing()
 	)
+	record.schema_version = 2
 	var decoded := RunSaveCodec.decode(record, SLOT)
 	assert_int(decoded["error"]).is_equal(OK)
 	var restored: RunState = decoded["state"]
@@ -753,18 +754,19 @@ func test_stage4_v2_archives_still_decode_without_migration() -> void:
 	var result_record := RunSaveCodec.encode(
 		SLOT, "stage4-run", RunSaveCodec.EVENT_RESULT, 8, result_state, [], _timing()
 	)
+	result_record.schema_version = 2
 	var result_decoded := RunSaveCodec.decode(result_record, SLOT)
 	assert_int(result_decoded["error"]).is_equal(OK)
 	assert_bool((result_decoded["state"] as RunState).has_event_result()).is_true()
 
-	# 新款点击类小游戏提交后仍是 v2（不升 v3）：回执多一个 minigame 键而已。
+	# 小游戏提交后按当前版本保存回执。
 	_start_at_event(71, MEMORY_EVENT, FLOOR_TWO)
 	var panel := _memory_flip()
 	await _clear_board(panel)
 	await _ticks(MinigameView.GRACE_TICKS + 1)
 	assert_bool(_run.choose_event_top_reward("cash")).is_true()
 	var envelope := _read()
-	assert_int(int(envelope["schema_version"])).is_equal(2)
+	assert_int(int(envelope["schema_version"])).is_equal(3)
 	assert_str(envelope["payload"]["resume_phase"]).is_equal(RunSaveCodec.EVENT_RESULT)
 	var receipt: Dictionary = envelope["payload"]["run_state"]["current_event_state"]["result"]
 	assert_int(int(receipt["minigame"]["score"])).is_equal(MemoryFlipPanel.MAX_SCORE)

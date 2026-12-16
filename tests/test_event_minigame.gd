@@ -426,7 +426,7 @@ func test_abandon_minigame_returns_to_choices_without_spending_the_event() -> vo
 
 
 func test_legacy_v2_event_archives_still_decode_against_layered_catalog() -> void:
-	assert_int(RunSaveCodec.RUN_SLOT_SCHEMA_VERSION).is_equal(2)
+	assert_int(RunSaveCodec.RUN_SLOT_SCHEMA_VERSION).is_equal(3)
 	var route := RouteGenerator.generate(11)
 	var node_index := -1
 	for index in RouteGenerator.NODES_PER_FLOOR:
@@ -447,6 +447,7 @@ func test_legacy_v2_event_archives_still_decode_against_layered_catalog() -> voi
 	var record := RunSaveCodec.encode(
 		SLOT, "stage4-run", RunSaveCodec.EVENT_CHOICE, 7, state, [], _timing()
 	)
+	record.schema_version = 2
 	var decoded := RunSaveCodec.decode(record, SLOT)
 	assert_int(decoded["error"]).is_equal(OK)
 	assert_str(decoded["payload"]["resume_phase"]).is_equal(RunSaveCodec.EVENT_CHOICE)
@@ -473,6 +474,7 @@ func test_legacy_v2_event_archives_still_decode_against_layered_catalog() -> voi
 	var result_record := RunSaveCodec.encode(
 		SLOT, "stage4-run", RunSaveCodec.EVENT_RESULT, 8, result_state, [], _timing()
 	)
+	result_record.schema_version = 2
 	var result_decoded := RunSaveCodec.decode(result_record, SLOT)
 	assert_int(result_decoded["error"]).is_equal(OK)
 	var result_restored: RunState = result_decoded["state"]

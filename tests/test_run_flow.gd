@@ -390,9 +390,11 @@ func test_second_battle_reads_first_contract_marks_and_health() -> void:
 	var player := second.get_player()
 	var multipliers := player.get_run_multipliers()
 	assert_dict(multipliers).is_equal(RunBuild.multipliers(_contract_marks(chosen)))
-	var changed := multipliers.values().filter(func(value: float) -> bool: return not is_equal_approx(value, 1.0))
-	assert_int(changed.size()).is_greater_equal(1)
-	assert_int(player.get_health()).is_equal(RunState.INITIAL_HEALTH - 1)
+	if chosen.has("mechanic_id"):
+		assert_dict(player.weapon_actions.mechanic(chosen.mechanic_id)).is_equal(chosen.params)
+	else:
+		assert_bool(multipliers.values().any(func(value): return not is_equal_approx(value, 1.0))).is_true()
+	assert_int(player.get_health()).is_equal(player.get_max_health() - 1)
 
 	second.parameters.edit("enemy.death_fade_ticks", 2)
 	await get_tree().physics_frame

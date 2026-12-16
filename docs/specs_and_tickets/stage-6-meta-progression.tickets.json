@@ -1,0 +1,98 @@
+{
+  "spec_doc": "docs/specs_and_tickets/stage-6-meta-progression.spec.md",
+  "note": "blocked_by_issues 一律为 GitHub issue 号（直接阻塞边，无传递边）。阶段 6 工单 T1a–T8 对应 #124–#133。",
+  "tickets": [
+    {
+      "ticket": 1,
+      "key": "T1a",
+      "issue": 124,
+      "title": "[阶段 6 T1a] 科技树 25 节点目录、局外 v1→v2 迁移与共享图鉴遇见底座",
+      "blocked_by_issues": []
+    },
+    {
+      "ticket": 2,
+      "key": "T1b",
+      "issue": 125,
+      "title": "[阶段 6 T1b] 局内 v1→v2→v3 迁移、开局快照、旧局兼容与安定点/商店解锁规则",
+      "blocked_by_issues": [
+        124
+      ]
+    },
+    {
+      "ticket": 3,
+      "key": "T2a",
+      "issue": 126,
+      "title": "[阶段 6 T2a] 通用契约扩充（+18 至 48 条）、节点 1/2/17 池标注与取消统一 3× 机制封顶",
+      "blocked_by_issues": [
+        125
+      ]
+    },
+    {
+      "ticket": 4,
+      "key": "T2b",
+      "issue": 127,
+      "title": "[阶段 6 T2b] 四武器特色契约扩充（+24 至每系 32 条）、节点 3–6/18/19 标注与对位越池例外",
+      "blocked_by_issues": [
+        126
+      ]
+    },
+    {
+      "ticket": 5,
+      "key": "T3",
+      "issue": 128,
+      "title": "[阶段 6 T3] 事件池扩充（+10 至 31 条）、五款小游戏跨三层开放与节点 7–12/16 池标注",
+      "blocked_by_issues": [
+        125
+      ]
+    },
+    {
+      "ticket": 6,
+      "key": "T4",
+      "issue": 129,
+      "title": "[阶段 6 T4] 纯景观主界面、25 节点科技树界面与三档收藏（背景/切歌/皮肤）",
+      "blocked_by_issues": [
+        124
+      ]
+    },
+    {
+      "ticket": 7,
+      "key": "T5",
+      "issue": 130,
+      "title": "[阶段 6 T5] 三栏状态卡、四角色选人、单视图三步重选武器与终局下滚结算",
+      "blocked_by_issues": [
+        125,
+        129
+      ]
+    },
+    {
+      "ticket": 8,
+      "key": "T6",
+      "issue": 131,
+      "title": "[阶段 6 T6] 局内 ESC/HUD 暂停菜单、统一设置（三套 UI 主题/双音量/触屏微调）与 40px 顶部 HUD",
+      "blocked_by_issues": [
+        124
+      ]
+    },
+    {
+      "ticket": 9,
+      "key": "T7",
+      "issue": 132,
+      "title": "[阶段 6 T7] 图鉴书本目录（契约/怪物/事件三章）、遇见追踪与节点 22 权限解锁",
+      "blocked_by_issues": [
+        127,
+        128,
+        131
+      ]
+    },
+    {
+      "ticket": 10,
+      "key": "T8",
+      "issue": 133,
+      "title": "[阶段 6 T8] 阶段 6 最低验证（含 #88 新口径复查）、字库子集化与双端导出门禁收口",
+      "blocked_by_issues": [
+        130,
+        132
+      ]
+    }
+  ]
+}

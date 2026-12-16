@@ -1,10 +1,19 @@
 class_name HealthHud
 extends CanvasLayer
 
-## 画面角落的生命格：三块原生色块，由玩家 health_changed 信号驱动（#11）。
-##
-## 只在屏幕坐标绘制，不随摄像机移动。满格为亮红，空格为暗色占位，
-## 因此任何时候都能数出「还剩几格生命」。
+signal pause_requested
+
+# 每行九位，从左到右绘制 2px 像素。避免依赖字体中的图标字形。
+const ICONS := {
+	"heart": [0, 198, 495, 511, 511, 254, 124, 56, 16],
+	"combat": [257, 387, 198, 108, 56, 170, 68, 170, 257],
+	"event": [124, 198, 198, 12, 24, 48, 0, 48, 48],
+	"shop": [108, 56, 124, 238, 455, 471, 455, 238, 124],
+	"elite": [257, 387, 511, 254, 146, 146, 254, 124, 84],
+	"rest": [16, 24, 88, 124, 108, 56, 0, 198, 124],
+	"boss": [16, 273, 443, 511, 427, 511, 254, 0, 254],
+}
+const WEAPONS := {"longsword": "长剑", "dual_blades": "双刀", "bow": "弓", "staff": "法杖"}
 
 const FILLED_COLOR := Color(0.86, 0.27, 0.32, 1.0)
 const EMPTY_COLOR := Color(0.25, 0.22, 0.28, 1.0)
@@ -40,6 +49,22 @@ var _barrier_text := Label.new()
 
 
 func _ready() -> void:
+	$Bar/Pause.pressed.connect(func(): pause_requested.emit())
+	$Bar.draw.connect(_draw_icon.bind($Bar, "heart", Vector2(8, 10), FILLED_COLOR))
+	for i in RouteGenerator.NODES_PER_FLOOR:
+		var icon := Control.new()
+		icon.custom_minimum_size = Vector2(24, 32)
+		icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		$Bar/Route.add_child(icon)
+		var current := ColorRect.new()
+		current.name = "Current"
+		current.color = LAST_STAND_FLASH_COLOR
+		current.position = Vector2(1, 27)
+		current.size = Vector2(22, 3)
+		current.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		current.hide()
+		icon.add_child(current)
+		icon.draw.connect(_draw_route_icon.bind(icon))
 	_health_text.name = "HealthCount"
 	UiFont.apply_emphasis(_health_text, TEXT_NORMAL_COLOR)
 	_health_text.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -47,6 +72,7 @@ func _ready() -> void:
 	_setup_mechanism_rows()
 	_player = get_node_or_null(player_path) as Player
 	if _player != null:
+		set_weapon(_player.get_weapon_id())
 		_player.health_changed.connect(_on_health_changed)
 		_player.last_stand_charges_changed.connect(_on_last_stand_charges_changed)
 		_player.last_stand_triggered.connect(_on_last_stand_triggered)
@@ -71,7 +97,7 @@ func _physics_process(_delta: float) -> void:
 func _setup_mechanism_rows() -> void:
 	var stack := VBoxContainer.new()
 	stack.name = "Mechanisms"
-	stack.position = Vector2(0, 22)
+	stack.position = Vector2(-16, 32)
 	stack.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	stack.add_theme_constant_override("separation", 1)
 	$Lives.add_child(stack)
@@ -127,7 +153,7 @@ func get_filled_count() -> int:
 	return _filled_count
 
 
-## 最大生命不等于 3 时改用数值文本，避免把 10× 刻度硬塞进三格。
+## 保留训练房三格模式的判定。顶部数字在两种模式下都显示。
 func is_using_text() -> bool:
 	return _max_health != SLOT_COUNT
 
@@ -185,12 +211,46 @@ func _render(current_health: int, max_health: int) -> void:
 	_max_health = max_health
 	_filled_count = clampi(current_health, 0, max_health)
 	var use_slots := not is_using_text()
-	_health_text.visible = not use_slots
-	if not use_slots:
-		_health_text.text = "%d / %d" % [_filled_count, max_health]
-		var status := get_last_stand_status_text()
-		if not status.is_empty():
-			_health_text.text += " " + status
+	_health_text.position.x = 58 if use_slots else 0
+	_health_text.text = "%d / %d" % [_filled_count, max_health]
+	var status := get_last_stand_status_text()
+	if not status.is_empty():
+		_health_text.text += " " + status
 	for index in _slots.size():
 		_slots[index].visible = use_slots
 		_slots[index].color = FILLED_COLOR if index < _filled_count else EMPTY_COLOR
+
+
+
+func set_currency(amount: int) -> void:
+	$Bar/Currency.text = "古币 %d" % amount
+
+
+func set_weapon(weapon_id: String) -> void:
+	$Bar/Weapon.text = WEAPONS.get(weapon_id, weapon_id)
+
+
+func set_route_progress(nodes: Array, current_index: int) -> void:
+	for i in $Bar/Route.get_child_count():
+		var icon: Control = $Bar/Route.get_child(i)
+		var entry: Variant = nodes[i] if i < nodes.size() else ""
+		icon.set_meta("kind", entry.get("type", "") if entry is Dictionary else entry)
+		icon.get_node("Current").visible = i == current_index
+		icon.queue_redraw()
+
+
+func _draw_route_icon(icon: Control) -> void:
+	var kind: String = icon.get_meta("kind", "")
+	var tint := icon.get_theme_color("font_color", "Label")
+	if icon.get_node("Current").visible:
+		tint = icon.get_theme_stylebox("panel", "Panel").border_color
+		icon.get_node("Current").color = tint
+	_draw_icon(icon, kind, Vector2(3, 4), tint)
+
+
+func _draw_icon(canvas: Control, kind: String, origin: Vector2, tint: Color) -> void:
+	var rows: Array = ICONS.get(kind, [])
+	for y in rows.size():
+		for x in 9:
+			if rows[y] & (1 << x):
+				canvas.draw_rect(Rect2(origin + Vector2(x, y) * 2, Vector2(2, 2)), tint)

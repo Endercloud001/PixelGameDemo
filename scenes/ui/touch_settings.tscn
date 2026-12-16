@@ -7,53 +7,119 @@ mouse_filter = 2
 script = ExtResource("1_settings")
 
 [node name="Open" type="Button" parent="."]
-offset_left = 508.0
-offset_top = 12.0
+offset_left = 516.0
+offset_top = 44.0
 offset_right = 628.0
-offset_bottom = 62.0
+offset_bottom = 80.0
 focus_mode = 0
 text = "操作设置"
 
 [node name="Menu" type="Panel" parent="."]
+offset_left = 40.0
+offset_top = 12.0
+offset_right = 600.0
+offset_bottom = 348.0
 visible = false
-offset_left = 124.0
-offset_top = 40.0
-offset_right = 516.0
-offset_bottom = 320.0
 
 [node name="Title" type="Label" parent="Menu"]
 offset_left = 16.0
-offset_top = 10.0
-offset_right = 376.0
-offset_bottom = 50.0
-text = "操作设置"
+offset_top = 8.0
+offset_right = 544.0
+offset_bottom = 32.0
+text = "设置"
 horizontal_alignment = 1
 
 [node name="Layout" type="Button" parent="Menu"]
-offset_left = 20.0
-offset_top = 56.0
-offset_right = 372.0
-offset_bottom = 102.0
-focus_mode = 0
+offset_left = 16.0
+offset_top = 40.0
+offset_right = 268.0
+offset_bottom = 80.0
 
 [node name="Jump" type="Button" parent="Menu"]
-offset_left = 20.0
-offset_top = 110.0
-offset_right = 372.0
-offset_bottom = 156.0
-focus_mode = 0
+offset_left = 16.0
+offset_top = 86.0
+offset_right = 268.0
+offset_bottom = 126.0
 
 [node name="Aim" type="Button" parent="Menu"]
-offset_left = 20.0
-offset_top = 164.0
-offset_right = 372.0
-offset_bottom = 210.0
-focus_mode = 0
+offset_left = 16.0
+offset_top = 132.0
+offset_right = 268.0
+offset_bottom = 172.0
+
+[node name="Dynamic" type="Button" parent="Menu"]
+offset_left = 16.0
+offset_top = 178.0
+offset_right = 268.0
+offset_bottom = 218.0
+
+[node name="Haptics" type="Button" parent="Menu"]
+offset_left = 16.0
+offset_top = 224.0
+offset_right = 268.0
+offset_bottom = 264.0
+
+[node name="Theme" type="Button" parent="Menu"]
+offset_left = 288.0
+offset_top = 40.0
+offset_right = 544.0
+offset_bottom = 80.0
+
+[node name="MusicLabel" type="Label" parent="Menu"]
+offset_left = 288.0
+offset_top = 86.0
+offset_right = 544.0
+offset_bottom = 108.0
+
+[node name="Music" type="HSlider" parent="Menu"]
+offset_left = 288.0
+offset_top = 108.0
+offset_right = 544.0
+offset_bottom = 140.0
+min_value = 0.0
+max_value = 1.0
+step = 0.05
+
+[node name="SfxLabel" type="Label" parent="Menu"]
+offset_left = 288.0
+offset_top = 146.0
+offset_right = 544.0
+offset_bottom = 168.0
+
+[node name="Sfx" type="HSlider" parent="Menu"]
+offset_left = 288.0
+offset_top = 168.0
+offset_right = 544.0
+offset_bottom = 200.0
+min_value = 0.0
+max_value = 1.0
+step = 0.05
+
+[node name="OpacityLabel" type="Label" parent="Menu"]
+offset_left = 288.0
+offset_top = 206.0
+offset_right = 544.0
+offset_bottom = 228.0
+
+[node name="Opacity" type="HSlider" parent="Menu"]
+offset_left = 288.0
+offset_top = 228.0
+offset_right = 544.0
+offset_bottom = 260.0
+min_value = 0.3
+max_value = 1.0
+step = 0.05
+
+[node name="Codex" type="Button" parent="Menu"]
+offset_left = 16.0
+offset_top = 276.0
+offset_right = 268.0
+offset_bottom = 320.0
+text = "图鉴"
 
 [node name="Done" type="Button" parent="Menu"]
-offset_left = 116.0
-offset_top = 218.0
-offset_right = 276.0
-offset_bottom = 264.0
-focus_mode = 0
+offset_left = 288.0
+offset_top = 276.0
+offset_right = 544.0
+offset_bottom = 320.0
 text = "完成"

@@ -316,10 +316,9 @@ func test_contract_branch_draws_three_matching_candidates_without_touching_pity_
 func test_bow_conflict_cancel_returns_to_the_same_three_candidates() -> void:
 	var target := _find_bow_rapid_seed()
 	assert_int(target.x).is_greater(0)
-	var scatter := {
-		"id": "scatter_shot_up", "kind": "bow",
-		"effect": "mechanic.scatter_shot", "amount": 1.0,
-	}
+	var scatter: Dictionary = ContractDraft.load_catalog(ContractDraft.CATALOG_PATH).filter(
+		func(entry): return entry.id == "bow_scatter_shot"
+	)[0].mark
 	_start_at_event(target.x, MINIGAME_EVENT, "bow", {
 		"positive_marks": [scatter], "selected_marks": [scatter.duplicate(true)],
 	})

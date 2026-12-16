@@ -5,7 +5,10 @@ var _store: SettlementCoordinator
 
 
 func before_test() -> void:
-	_root = ProjectSettings.globalize_path("res://reports").path_join(Crypto.new().generate_random_bytes(12).hex_encode())
+	var temp := OS.get_environment("TEMP") if OS.get_name() == "Windows" else OS.get_environment("TMPDIR")
+	if temp.is_empty():
+		temp = ProjectSettings.globalize_path("res://reports")
+	_root = temp.replace("\\", "/").path_join("title-ui-" + Crypto.new().generate_random_bytes(12).hex_encode())
 	assert_int(DirAccess.make_dir_recursive_absolute(_root)).is_equal(OK)
 	_store = SettlementCoordinator.new(_root)
 	assert_int(MetaSaveStore.new(_root).credit(0, "test", 24)).is_equal(OK)
@@ -15,6 +18,11 @@ func after_test() -> void:
 	for file in DirAccess.get_files_at(_root):
 		assert_int(DirAccess.remove_absolute(_root.path_join(file))).is_equal(OK)
 	assert_int(DirAccess.remove_absolute(_root)).is_equal(OK)
+
+
+func _wait_for_input() -> void:
+	for tick in SaveMenuView.INPUT_GRACE_TICKS + 1:
+		await get_tree().physics_frame
 
 
 func _press(control: Control) -> void:
@@ -33,12 +41,12 @@ func test_title_navigation_and_collection_round_trip() -> void:
 		assert_bool(title.get_node("Main/" + button).visible).is_false()
 	assert_bool(title.select_background("forest_lab")).is_false()
 	assert_bool(title.select_bgm("variation_1")).is_false()
-	await get_tree().create_timer(0.2).timeout
+	await _wait_for_input()
 	_press(title.get_node("Main/TechTreeButton"))
 	var view := run.get_node("TechTreeView") as TechTreeView
 	assert_bool(view.visible).is_true()
 	assert_bool(title.visible).is_false()
-	await get_tree().create_timer(0.2).timeout
+	await _wait_for_input()
 	_press(view.get_node("Main/Nodes/Node24"))
 	assert_str(view.get_node("Main/Description").text).contains("正式音乐尚未收录（阶段 7 实装）")
 	for id in [1, 2, 3, 7, 8, 16, 17, 18, 24, 25]:
@@ -50,7 +58,7 @@ func test_title_navigation_and_collection_round_trip() -> void:
 	assert_bool(view.visible).is_false()
 	assert_bool(title.get_node("Main/Playback").disabled).is_true()
 	assert_str(title.get_node("Main/Playback").text).is_equal("曲目待收录")
-	await get_tree().create_timer(0.2).timeout
+	await _wait_for_input()
 	for bg in ["ancient_forest", "baroque_hall", "forest_lab", "twilight_city", "camp"]:
 		_press(title.get_node("Main/BackgroundButton"))
 		assert_str(title.get_node("Main/Landscape").background).is_equal(bg)
@@ -63,7 +71,7 @@ func test_title_navigation_and_collection_round_trip() -> void:
 	title.show_title(SettlementCoordinator.new(_root).read_meta())
 	assert_str(title.get_node("Main/Landscape").background).is_equal("twilight_city")
 	assert_str(title.get_node("Main/BgmButton/Fill/Label").text).contains("变奏二")
-	await get_tree().create_timer(0.2).timeout
+	await _wait_for_input()
 	var settings := [false]
 	title.settings_requested.connect(func(): settings[0] = true)
 	_press(title.get_node("Main/SettingsButton"))

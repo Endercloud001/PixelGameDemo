@@ -1413,7 +1413,6 @@ static func _run_encounter(
 	var atk_move_mult := float(mults.get("player.attack_move_speed", 1.0))
 	var invuln_mult := float(mults.get("player.invulnerability_ticks", 1.0))
 	var hit_base := maxi(1, roundi(float(base_dmg) * 0.5)) if weapon == "dual_blades" else base_dmg
-	var single_cap := RunBuild.mechanic_damage_limit(hit_base, RunBuild.MAX_MECHANIC_MULTIPLIER)
 
 	var opening_guard := 1.0
 	if state.has_benediction(RunState.BENEDICTION_OPENING_SURGE):
@@ -1510,16 +1509,16 @@ static func _run_encounter(
 			scale *= float(mechs.get("-bleeding_slash", {}).get("first_hit_scale", 1.0))
 			scale *= float(mechs.get("-cleave_arc", {}).get("main_damage_scale", 1.0))
 			scale *= _execution_scale(mechs, enemy_hps[primary_idx], enemy_max_hps[primary_idx])
-			var pre_crit := mini(maxi(1, roundi(float(base_dmg) * scale)), single_cap)
+			var pre_crit := maxi(1, roundi(float(base_dmg) * scale))
 			if mechs.has("blade_wave"):
 				var wave_bonus := base_dmg if mechs.has("-blade_wave") else roundi(float(base_dmg) * 0.12)
-				pre_crit = mini(pre_crit + wave_bonus, single_cap)
+				pre_crit += wave_bonus
 			var is_crit := rng.randf() < crit_chance
 			var dmg := roundi(float(pre_crit) * CRIT_MULT) if is_crit else pre_crit
 			cycle_dmg_list.append(dmg)
 			# 剑气可能顺带打到第 2 个目标
 			if not sweep.is_empty():
-				_append_secondary_hits(cycle_dmg_list, alive_indices.size(), sweep, base_dmg, single_cap, true)
+				_append_secondary_hits(cycle_dmg_list, alive_indices.size(), sweep, base_dmg, true)
 			elif alive_indices.size() > 1 and (mechs.has("blade_wave") or box_mult > 1.05):
 				cycle_dmg_list.append(base_dmg if mechs.has("blade_wave") else dmg)
 			if mechs.has("bleeding_slash"):
@@ -1558,10 +1557,10 @@ static func _run_encounter(
 				if hp == 0:
 					elapsed_ticks += cycle_ticks
 					break
-			var d1_pre := mini(maxi(1, roundi(float(db_dmg) * front_scale)), single_cap)
+			var d1_pre := maxi(1, roundi(float(db_dmg) * front_scale))
 			var d1 := roundi(float(d1_pre) * CRIT_MULT) if rng.randf() < clampf(crit_chance + crit_bonus, 0.0, 1.0) else d1_pre
 			cycle_dmg_list.append(d1)
-			_append_secondary_hits(cycle_dmg_list, alive_indices.size(), sweep, db_dmg, single_cap, true)
+			_append_secondary_hits(cycle_dmg_list, alive_indices.size(), sweep, db_dmg, true)
 			var actual_first := mini(d1, enemy_hps[primary_idx])
 			var healed := _healing_gain(hp, max_hp, actual_first, overdrive)
 			hp += healed
@@ -1588,11 +1587,10 @@ static func _run_encounter(
 				if mechs.has("aerial_followup") or mechs.has("-aerial_followup"):
 					s2_scale *= float(mechs.get("aerial_followup", {}).get("air_damage_scale", 1.0)) if airborne \
 						else float(mechs.get("-aerial_followup", {}).get("ground_damage_scale", 1.0))
-				var d2_pre := mini(maxi(1, roundi(float(db_dmg) * s2_scale)), single_cap)
+				var d2_pre := maxi(1, roundi(float(db_dmg) * s2_scale))
 				var d2 := roundi(float(d2_pre) * CRIT_MULT) if rng.randf() < clampf(crit_chance + crit_bonus, 0.0, 1.0) else d2_pre
-				# 两斩各有独立 attack_id，分别限制其单目标预算。
 				cycle_dmg_list[0] += d2
-				var second_sweep := mini(maxi(1, roundi(float(db_dmg) * float(sweep.get("sweep_scale", 0.0)))), single_cap)
+				var second_sweep := maxi(1, roundi(float(db_dmg) * float(sweep.get("sweep_scale", 0.0))))
 				for slot in range(1, cycle_dmg_list.size()):
 					cycle_dmg_list[slot] += second_sweep
 				healed = _healing_gain(hp, max_hp, mini(d2, enemy_hps[primary_idx] - actual_first), overdrive)
@@ -1641,7 +1639,7 @@ static func _run_encounter(
 					if rapid_counter % int(mechs["rapid_shot"]["shots_per_bonus"]) == 0:
 						total_pre += float(base_dmg) * light_scale * float(mechs["rapid_shot"]["bonus_damage_scale"])
 				total_pre *= _hunt_scale(mechs, primary_idx == hunted_idx and elapsed_ticks < hunt_expires)
-				var pre_crit := mini(maxi(1, roundi(total_pre)), single_cap)
+				var pre_crit := maxi(1, roundi(total_pre))
 				var dmg := roundi(float(pre_crit) * CRIT_MULT) if rng.randf() < crit_chance else pre_crit
 				cycle_dmg_list.append(dmg)
 			else:
@@ -1691,21 +1689,15 @@ static func _run_encounter(
 				if mechs.has("repeat_shot"):
 					var rep: Dictionary = mechs["repeat_shot"]
 					rep_dmg = roundi(float(maxi(1, roundi(per_arrow * float(rep["repeat_damage_scale"]))) * int(rep["repeat_count"])) * 0.72)
-				# 同一目标单次攻击（多段/溢出合计）机制总伤硬顶：每目标独立预算，暴击另乘。
-				var budgets := {}
 				var first_target_damage := 0
 				for a_idx in arrows:
 					var target_idx := a_idx if a_idx < alive_indices.size() else 0
 					if not blast.is_empty() and target_idx < cycle_dmg_list.size():
 						continue # 爆裂已结算的同一出生实例跳过后续弹道直击。
-					if not budgets.has(target_idx):
-						budgets[target_idx] = single_cap
 					var enemy_idx := alive_indices[target_idx]
 					var hunt_scale := _hunt_scale(mechs, enemy_idx == hunted_idx and elapsed_ticks < hunt_expires)
 					var pre_crit := maxi(1, roundi(per_arrow * hunt_scale)) + rep_dmg
-					var per_pre := mini(pre_crit, int(budgets[target_idx]))
-					budgets[target_idx] = int(budgets[target_idx]) - per_pre
-					var arrow_dmg := roundi(float(per_pre) * CRIT_MULT) if rng.randf() < crit_chance else per_pre
+					var arrow_dmg := roundi(float(pre_crit) * CRIT_MULT) if rng.randf() < crit_chance else pre_crit
 					if a_idx < alive_indices.size():
 						cycle_dmg_list.append(arrow_dmg)
 					elif not cycle_dmg_list.is_empty():
@@ -1716,7 +1708,7 @@ static func _run_encounter(
 						hunted_idx = enemy_idx
 						hunt_expires = elapsed_ticks + int(hunt["mark_ticks"])
 					if a_idx == 0:
-						_append_secondary_hits(cycle_dmg_list, alive_indices.size(), blast, base_dmg, single_cap)
+						_append_secondary_hits(cycle_dmg_list, alive_indices.size(), blast, base_dmg)
 				if shot_kind == "perfect" and mechs.has("bloom_shot"):
 					var heal_amt := roundi(
 						float(mini(first_target_damage, enemy_hps[alive_indices[0]])) \
@@ -1752,7 +1744,7 @@ static func _run_encounter(
 					orb_scale *= _orb_direct_scale(mechs)
 				if snowball_ticks > 0:
 					perm_slow_ratio = maxf(perm_slow_ratio, float(ice["permanent_slow_ratio"]))
-				var pre_crit := mini(maxi(1, roundi(float(base_dmg) * orb_scale)), single_cap)
+				var pre_crit := maxi(1, roundi(float(base_dmg) * orb_scale))
 				var dmg := roundi(float(pre_crit) * CRIT_MULT) if rng.randf() < crit_chance else pre_crit
 				var hits_count := mini(int(mechs.get("electrodynamics", {}).get("max_targets", 1)), alive_indices.size())
 				if snowball_ticks > 0:
@@ -1775,7 +1767,7 @@ static func _run_encounter(
 					var beam_scale := float(beam["beam_damage_scale"])
 					if barrier > 0 and mechs.has("hailstorm"):
 						beam_scale *= float(mechs["hailstorm"]["shielded_damage_scale"])
-					var dmg := mini(maxi(1, roundi(float(base_dmg) * beam_scale)), single_cap)
+					var dmg := maxi(1, roundi(float(base_dmg) * beam_scale))
 					dmg = roundi(float(dmg) * CRIT_MULT) if rng.randf() < crit_chance else dmg
 					cycle_ticks = roundi((16.0 + float(HitStopTable.DEFAULT_MEDIUM_TICKS)) / (uptime * 0.91))
 					for _t in alive_indices.size():
@@ -1791,7 +1783,7 @@ static func _run_encounter(
 					var ray_scale := float(ray["pulse_damage_scale"])
 					if barrier > 0 and mechs.has("hailstorm"):
 						ray_scale *= float(mechs["hailstorm"]["shielded_damage_scale"])
-					var dmg := mini(maxi(1, roundi(float(base_dmg) * ray_scale)), single_cap)
+					var dmg := maxi(1, roundi(float(base_dmg) * ray_scale))
 					dmg = roundi(float(dmg) * CRIT_MULT) if rng.randf() < crit_chance else dmg
 					for _t in alive_indices.size():
 						cycle_dmg_list.append(dmg)
@@ -1818,7 +1810,7 @@ static func _run_encounter(
 							orb_scale *= _orb_direct_scale(mechs)
 						if barrier > 0 and mechs.has("hailstorm"):
 							orb_scale *= float(mechs["hailstorm"]["shielded_damage_scale"])
-						var pre_crit := mini(maxi(1, roundi(float(base_dmg) * orb_scale)), single_cap)
+						var pre_crit := maxi(1, roundi(float(base_dmg) * orb_scale))
 						var dmg := roundi(float(pre_crit) * CRIT_MULT) if rng.randf() < crit_chance else pre_crit
 						var hits_count := mini(int(mechs.get("electrodynamics", {}).get("max_targets", 1)), alive_indices.size())
 						for t_idx in hits_count:
@@ -1839,7 +1831,7 @@ static func _run_encounter(
 			healing_done += healed
 			barrier += roundi(float(actual_first) * float(siphon.get("barrier_ratio", 0.0)))
 			var nova: Dictionary = mechs.get("frost_nova", {})
-			_append_secondary_hits(cycle_dmg_list, alive_indices.size(), nova, base_dmg, single_cap)
+			_append_secondary_hits(cycle_dmg_list, alive_indices.size(), nova, base_dmg)
 			# 两怪波次只对仍存活的次要目标附加减速。首要目标的节奏不受波及。
 			if cycle_dmg_list.size() > 1 and cycle_dmg_list[1] < enemy_hps[alive_indices[1]]:
 				var secondary_res := float(data.duration_scales.get(kinds[alive_indices[1]], 1.0))
@@ -1999,7 +1991,7 @@ static func _healing_gain(hp: int, max_hp: int, actual_loss: int, params: Dictio
 
 
 static func _append_secondary_hits(
-	hits: Array[int], alive_count: int, params: Dictionary, base: int, cap: int, sweep := false
+	hits: Array[int], alive_count: int, params: Dictionary, base: int, sweep := false
 ) -> void:
 	if params.is_empty():
 		return
@@ -2009,7 +2001,7 @@ static func _append_secondary_hits(
 		return
 	# 次要目标代表主判定外、半径内的敌人。
 	var limit := alive_count - 1 if sweep else int(params.get("splash_max_targets", 0))
-	var damage := mini(maxi(1, roundi(float(base) * scale)), cap)
+	var damage := maxi(1, roundi(float(base) * scale))
 	for _slot in mini(alive_count - 1, limit):
 		hits.append(damage)
 

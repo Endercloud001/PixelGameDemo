@@ -726,7 +726,7 @@ func test_overdrive_self_damage_precedes_hit_and_purification_restores_leech() -
 	assert_int(purified.healing_done).is_greater(0)
 
 
-func test_siphon_uses_actual_loss_and_splash_obeys_per_target_cap() -> void:
+func test_siphon_uses_actual_loss_and_splash_preserves_full_damage() -> void:
 	var data := BalanceRunner.load_sim_data()
 	var state := RunState.new(12, [], "staff")
 	var contract: Dictionary = data.contracts_by_id["staff_siphon_orb"]
@@ -738,8 +738,8 @@ func test_siphon_uses_actual_loss_and_splash_obeys_per_target_cap() -> void:
 	var hits: Array[int] = [30]
 	BalanceRunner._append_secondary_hits(hits, 3, {
 		"splash_scale": 10.0, "splash_radius_pixels": 56, "splash_max_targets": 1,
-	}, 10, RunBuild.mechanic_damage_limit(10, RunBuild.MAX_MECHANIC_MULTIPLIER))
-	assert_array(hits).is_equal([30, 30])
+	}, 10)
+	assert_array(hits).is_equal([30, 100])
 
 
 func _mechanic_encounter(

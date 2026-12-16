@@ -555,3 +555,52 @@ func test_legacy_events_keep_floor_limits_when_new_pool_changes() -> void:
 		assert_bool(EventCatalog.in_pool(event, 3, legacy)).is_true()
 		assert_bool(EventCatalog.in_pool(event, 1, RunContent.opening())).is_false()
 		assert_bool(EventCatalog.in_pool(event, 1, RunContent.opening([3]))).is_true()
+
+
+func test_general_pools_and_legacy_membership() -> void:
+	var counts := {0: 0, 1: 0, 2: 0, 17: 0}
+	var catalog := _real_catalog()
+	for entry: Dictionary in catalog:
+		var weapon: String = "bow" if entry.mark.kind == "general" else entry.mark.kind
+		assert_bool(ContractDraft.in_pool(entry, weapon, RunContent.legacy())).is_equal(entry.id in RunContent.LEGACY_CONTRACTS)
+		if entry.mark.kind != "general":
+			continue
+		var node := int(entry.get("unlock_node", -1))
+		assert_bool(counts.has(node)).is_true()
+		if counts.has(node):
+			counts[node] += 1
+		assert_bool(ContractDraft.in_pool(entry, weapon, RunContent.opening())).is_equal(node == 0)
+		assert_bool(ContractDraft.in_pool(entry, weapon, RunContent.opening([1, 2, 17]))).is_true()
+	assert_array(counts.values()).is_equal([12, 12, 12, 12])
+
+
+func test_general_gifts_upgrade_without_changing_the_penalty_then_purify() -> void:
+	var by_id := {}
+	for entry: Dictionary in _real_catalog():
+		by_id[entry.id] = entry
+	for family in ["opening_strike", "crit_damage", "hitstun", "low_guard", "slow_strength", "knockback_speed"]:
+		var common: Dictionary = by_id[family + "_common"]
+		var state := RunState.new(11, [], "bow", [1, 2, 17])
+		assert_bool(state.advance_to(0, 0)).is_true()
+		state.begin_battle()
+		assert_bool(state.report_battle_result(true)).is_true()
+		assert_bool(state.claim_contract_reward(state.pending_reward_id(), common)).is_true()
+		var snapshot := state.snapshot()
+		snapshot.node_index = 5
+		snapshot.current_node_type = RouteGenerator.TYPE_REST
+		snapshot.node_settled = false
+		state = RunState.from_snapshot(snapshot)
+		assert_bool(state.begin_node_option()).is_true()
+		assert_bool(state.commit_rest_enhance(0)).is_true()
+		assert_float(state.positive_marks[0].amount).is_equal(by_id[family + "_rare"].mark.amount)
+		assert_float(state.negative_marks[0].amount).is_equal(common.negative_mark.amount)
+		snapshot = state.snapshot()
+		snapshot.node_index = 3
+		snapshot.current_node_type = RouteGenerator.TYPE_SHOP
+		snapshot.node_settled = false
+		snapshot.currency = 500
+		state = RunState.from_snapshot(snapshot)
+		assert_bool(state.begin_node_option()).is_true()
+		assert_bool(state.commit_shop_purify()).is_true()
+		assert_array(state.negative_marks).is_empty()
+		assert_str(state.positive_marks[0].source_contract_id).is_equal(family + "_rare")

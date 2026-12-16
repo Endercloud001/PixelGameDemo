@@ -6,7 +6,7 @@ signal contact_damage_dealt(amount: int)
 signal enemy_hit(damage: int, direction: int, lethal: bool)
 signal enemy_hit_at(damage: int, world_point: Vector2)
 signal damage_resolved(attack_id: int, source: Player, target: Enemy, health_lost: int)
-## raw_damage 已结算预算与暴击，actual_hp_loss 另外扣除过量伤害。
+## raw_damage 已结算机制与暴击，actual_hp_loss 另外扣除过量伤害。
 signal damage_receipt(receipt: Dictionary)
 signal bow_perfect_cue
 signal player_volley_fired(attack_id: int, kind: String, count: int)
@@ -48,7 +48,6 @@ class BurnZone extends RefCounted:
 @export_range(1, 180) var staff_repeat_ticks := 12
 @export_range(0.0, 3.0) var overflow_coefficient := 0.6
 @export_range(0.0, 3.0) var full_pool_damage_bonus := 0.35
-@export_range(1.0, 3.0) var mechanic_damage_cap := RunBuild.MAX_MECHANIC_MULTIPLIER
 
 var _player: Player
 var _enemies: Array[Enemy] = []
@@ -57,7 +56,7 @@ var _hit_count := 0
 var _wall_query := PhysicsRayQueryParameters2D.new()
 var _projectile_pool: ObjectPool
 var _pending_volleys: Array[Dictionary] = []
-var _damage_budgets: Dictionary = {}
+var _burst_targets: Dictionary = {}
 var _delayed_hits: Array[Dictionary] = []
 var _combat_tick := 0
 var _rapid_main_shots := 0
@@ -126,7 +125,7 @@ func get_hit_count() -> int:
 
 
 ## 所有调用者将同一 tick 的弹道交给同一入口。提交顺序决定余槽选取。
-## 每项含 origin、velocity、damage，另可指定弹道属性。首弹的 base_damage 确定整组预算。
+## 每项含 origin、velocity、damage，另可指定弹道属性。首弹的 base_damage 用于整组爆裂伤害。
 func request_player_volley(specs: Array, kind := "primary") -> int:
 	if specs.is_empty():
 		return 0
@@ -160,7 +159,7 @@ func clear_player_projectiles() -> void:
 	_projectile_pool.clear_active()
 	_pending_volleys.clear()
 	_delayed_hits.clear()
-	_damage_budgets.clear()
+	_burst_targets.clear()
 	_rapid_main_shots = 0
 	_impact_traces.clear()
 	_full_pool_charge = false
@@ -222,7 +221,7 @@ func _physics_process(delta: float) -> void:
 		var projectile := item as PlayerProjectileScript
 		if not projectile.advance(delta, targets, _solid_wall_hit, _settle_projectile):
 			_projectile_pool.release(projectile)
-	_prune_damage_budgets()
+	_prune_burst_targets()
 	_refresh_moving_geometry()
 	_advance_enemy_projectiles(delta)
 
@@ -446,7 +445,7 @@ func _fire_staff_ray(attack: WeaponActionsScript.RangedAttack, origin: Vector2,
 		for box: Rect2 in enemy.get_hurt_boxes():
 			fraction = minf(fraction, PlayerProjectileScript.entry_fraction(origin, end, box.grow(width / 2.0)))
 		if fraction < 1.0 and _solid_wall_hit(origin, enemy.get_visual_anchor()).is_empty():
-			_apply_damage(enemy, attack_id, base * attack.damage_scale, origin, base, "beam",
+			_apply_damage(enemy, attack_id, base * attack.damage_scale, origin, "beam",
 				0.0, true, "super_beam" if beam else "hold")
 
 
@@ -462,7 +461,7 @@ func _fire_staff_chain(target: Enemy, origin: Vector2, base: int,
 			break
 		var point := target.get_visual_anchor()
 		_trace_lightning(origin, point, attack_id + index)
-		_apply_damage(target, attack_id, base * attack.damage_scale, origin, base, "chain",
+		_apply_damage(target, attack_id, base * attack.damage_scale, origin, "chain",
 			1.0 if chain_crit else 0.0, chain_crit, attack.kind)
 		target.apply_status(&"electrodynamics", &"slow", params.slow_ratio, int(params.slow_ticks))
 		hit.append(target)
@@ -606,7 +605,7 @@ func _advance_burn_zones() -> void:
 		var hit_tick := int(_burn_targets.get(enemy.get_spawn_id(), _combat_tick + interval - 1))
 		if hit_tick <= _combat_tick:
 			_apply_damage(enemy, _player.weapon_actions.next_attack_id(), params.burn_damage,
-				strongest.center, _player.get_attack_damage(), "dot", 0.0, false)
+				strongest.center, "dot", 0.0, false)
 			hit_tick = _combat_tick + interval
 		targets[enemy.get_spawn_id()] = hit_tick
 	_burn_targets = targets
@@ -696,7 +695,7 @@ func _start_melee_active(actions: WeaponActionsScript, mechanics: Dictionary) ->
 
 
 ## 回旋斩/旋刃：一次挥砍的开帧额外扫到攻击框之外、半径以内的敌人。
-## 同一攻击编号仍共用 3× 预算；正面目标只走主判定，避免同帧重复结算。
+## 正面目标只走主判定，避免同帧重复结算。
 func _sweep_melee(actions: WeaponActionsScript, params: Dictionary) -> void:
 	var origin := _player.get_visual_anchor()
 	var box := _player.get_attack_box()
@@ -716,7 +715,7 @@ func _sweep_melee(actions: WeaponActionsScript, params: Dictionary) -> void:
 		if not _solid_wall_hit(origin, point).is_empty():
 			continue
 		_apply_damage(enemy, actions.melee_attack_id, maxi(1, roundi(float(base_damage) * scale)),
-			origin, base_damage, "primary", 0.0, false)
+			origin, "primary", 0.0, false)
 		# 登记横扫目标：同一挥砍内即使随后移入攻击框也不再被主判定重复命中。
 		_player.register_attack_target(enemy)
 		_trace(origin, point, Color(0.72, 0.92, 1.0), 1.0)
@@ -753,7 +752,7 @@ func _settle_player_attack(enemy: Enemy, actions: WeaponActionsScript, mechanics
 		else:
 			scale *= float(mechanics.get("aerial_followup", {}).get("air_damage_scale", 1.0))
 	var receipt := _apply_damage(enemy, actions.melee_attack_id, maxi(1, roundi(base_damage * scale)),
-		origin, base_damage, "primary", crit_bonus)
+		origin, "primary", crit_bonus)
 	_player.register_attack_target(enemy)
 	if receipt.is_empty():
 		return
@@ -776,21 +775,21 @@ func _settle_player_attack(enemy: Enemy, actions: WeaponActionsScript, mechanics
 	var bleed: Dictionary = mechanics.get("bleeding_slash", {})
 	if not bleed.is_empty() and not receipt.is_lethal:
 		const BLEED_INTERVAL := 30
-		_schedule_hits(enemy, actions.melee_attack_id, base_damage, origin, "dot", int(bleed.bleed_damage),
+		_schedule_hits(enemy, actions.melee_attack_id, origin, "dot", int(bleed.bleed_damage),
 			BLEED_INTERVAL, maxi(1, floori(float(bleed.bleed_ticks) / BLEED_INTERVAL)))
 
 
 func _settle_projectile(enemy: Enemy, projectile: PlayerProjectileScript, source: Vector2) -> bool:
 	var effects := projectile.hit_effects
 	var burst: Dictionary = effects.get("burst", {})
-	if not burst.is_empty() and _damage_budgets.get(projectile.attack_id, {}).get("spent", {}).has(enemy.get_spawn_id()):
+	if not burst.is_empty() and _burst_targets.get(projectile.attack_id, {}).has(enemy.get_spawn_id()):
 		return false
 	var actions := _player.weapon_actions
 	var damage := projectile.damage
 	if effects.has("hunt_ticks_on_hit") and not actions.mechanic("hunter_mark").is_empty():
 		damage = maxi(1, roundi(projectile.scaled_damage * actions.hunt_damage_scale(enemy.get_spawn_id())))
 	var receipt := _apply_damage(enemy, projectile.attack_id, damage, source,
-		projectile.base_damage, projectile.source_kind, 0.0, true, effects.get("staff_intent", ""))
+		projectile.source_kind, 0.0, true, effects.get("staff_intent", ""))
 	if receipt.is_empty():
 		return false
 	if effects.has("ice_slow"):
@@ -803,13 +802,15 @@ func _settle_projectile(enemy: Enemy, projectile: PlayerProjectileScript, source
 		_player.heal(roundi(float(lost) * float(siphon.get("heal_ratio", 0.0))))
 		_player.add_barrier(roundi(float(lost) * float(siphon.get("barrier_ratio", 0.0))))
 	if not burst.is_empty():
+		var settled: Dictionary = _burst_targets.get_or_add(projectile.attack_id, {})
+		settled[enemy.get_spawn_id()] = true
 		_apply_burst(enemy, projectile.attack_id, projectile.base_damage, burst, projectile.source_kind)
 	var hunt_ticks := int(effects.get("hunt_ticks_on_hit", 0))
 	if hunt_ticks > 0 and not receipt.is_lethal and not actions.mechanic("hunter_mark").is_empty():
 		actions.mark_hunted(enemy.get_spawn_id(), hunt_ticks)
 	var repeat: Dictionary = effects.get("repeat", {})
 	if not repeat.is_empty() and not receipt.is_lethal:
-		_schedule_hits(enemy, projectile.attack_id, projectile.base_damage, source, "hold",
+		_schedule_hits(enemy, projectile.attack_id, source, "hold",
 			maxi(1, roundi(projectile.damage * float(repeat.repeat_damage_scale))),
 			int(repeat.repeat_interval_ticks), int(repeat.repeat_count))
 	return true
@@ -827,7 +828,7 @@ func _apply_burst(primary: Enemy, attack_id: int, base_damage: float, params: Di
 	if radius <= 0.0 or scale <= 0.0 or limit <= 0 or not is_instance_valid(primary):
 		return
 	var center := primary.get_visual_anchor()
-	var settled: Dictionary = _damage_budgets.get(attack_id, {}).get("spent", {})
+	var settled: Dictionary = _burst_targets.get(attack_id, {})
 	var slow_ratio := float(params.get("slow_ratio", 0.0))
 	var slow_ticks := int(params.get("slow_ticks", 0))
 	var applied := 0
@@ -844,27 +845,27 @@ func _apply_burst(primary: Enemy, attack_id: int, base_damage: float, params: Di
 			continue
 		if not _solid_wall_hit(center, point).is_empty():
 			continue
-		var receipt := _apply_damage(enemy, attack_id, base_damage * scale, center, base_damage,
+		var receipt := _apply_damage(enemy, attack_id, base_damage * scale, center,
 			source_kind, 0.0, false)
 		if receipt.is_empty():
 			continue
+		settled[spawn_id] = true
 		if slow_ticks > 0 and not receipt.is_lethal:
 			enemy.apply_status(&"frost_nova", &"slow", slow_ratio, slow_ticks)
 		_trace(center, point, Color(0.62, 0.88, 1.0), 1.0)
 		applied += 1
 
 
-func _schedule_hits(enemy: Enemy, attack_id: int, base_damage: float, origin: Vector2,
+func _schedule_hits(enemy: Enemy, attack_id: int, origin: Vector2,
 		source_kind: String, damage: int, interval: int, count: int) -> void:
 	for index in range(1, count + 1):
 		_delayed_hits.append({"target": enemy, "spawn_serial": enemy.spawn_serial,
 			"tick": _combat_tick + interval * index, "attack_id": attack_id,
-			"damage": damage, "base_damage": base_damage, "origin": origin, "source_kind": source_kind})
+			"damage": damage, "origin": origin, "source_kind": source_kind})
 
 
-## 同一攻击编号下，每个出生实例独立消耗暴击前的预算。
 func _apply_damage(enemy: Enemy, attack_id: int, damage: float, source: Vector2,
-		base_damage: float, source_kind := "primary", crit_bonus := 0.0, can_crit := true,
+		source_kind := "primary", crit_bonus := 0.0, can_crit := true,
 		staff_intent := "") -> Dictionary:
 	if not enemy.is_targetable():
 		return {}
@@ -872,19 +873,8 @@ func _apply_damage(enemy: Enemy, attack_id: int, damage: float, source: Vector2,
 	var shielded := _player.get_barrier() > 0
 	if shielded and staff_intent in ["hold", "super_beam"]:
 		damage *= float(actions.mechanic("hailstorm").get("shielded_damage_scale", 1.0))
-	if not _damage_budgets.has(attack_id):
-		_damage_budgets[attack_id] = {"limit": RunBuild.mechanic_damage_limit(base_damage, mechanic_damage_cap),
-			"spent": {}}
-	var budget: Dictionary = _damage_budgets[attack_id]
-	var spent: Dictionary = budget.spent
-	var target_id := enemy.get_spawn_id()
-	var previous := int(spent.get(target_id, 0))
-	var limited := mini(maxi(1, roundi(damage)), int(budget.limit) - previous)
-	if limited <= 0:
-		return {}
-	spent[target_id] = previous + limited
 	var is_crit := can_crit and _player.roll_crit(crit_bonus)
-	var raw_damage := roundi(limited * Player.CRIT_DAMAGE_MULTIPLIER) if is_crit else limited
+	var raw_damage := _player.resolve_hit_damage(damage, enemy.get_health() == enemy.get_max_health(), is_crit)
 	var lethal := raw_damage >= enemy.get_health()
 	var health_lost := enemy.apply_damage(raw_damage, source, source_kind != "dot")
 	_hit_count += 1
@@ -921,7 +911,7 @@ func _advance_delayed_hits() -> void:
 		if hit.tick > _combat_tick:
 			_delayed_hits.append(hit)
 			continue
-		var receipt := _apply_damage(target, hit.attack_id, hit.damage, hit.origin, hit.base_damage,
+		var receipt := _apply_damage(target, hit.attack_id, hit.damage, hit.origin,
 			hit.source_kind, 0.0, hit.source_kind != "dot")
 		if not receipt.is_empty():
 			var point := target.get_visual_anchor()
@@ -929,17 +919,15 @@ func _advance_delayed_hits() -> void:
 				Color(0.93, 0.29, 0.44) if hit.source_kind == "dot" else BOW_GOLD)
 
 
-func _prune_damage_budgets() -> void:
-	if _damage_budgets.is_empty():
+func _prune_burst_targets() -> void:
+	if _burst_targets.is_empty():
 		return
-	var live := {_player.weapon_actions.melee_attack_id: true}
+	var live := {}
 	for projectile in _projectile_pool.active_items():
 		live[projectile.attack_id] = true
-	for hit in _delayed_hits:
-		live[hit.attack_id] = true
-	for id in _damage_budgets.keys():
+	for id in _burst_targets.keys():
 		if not live.has(id):
-			_damage_budgets.erase(id)
+			_burst_targets.erase(id)
 
 
 func _settle_damage(target: Player, source: Enemy) -> bool:

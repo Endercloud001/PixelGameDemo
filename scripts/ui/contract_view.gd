@@ -39,6 +39,12 @@ const EFFECT_NAMES := {
 	"player.crit_chance": "暴击概率",
 	"player.invulnerability_ticks": "受击无敌",
 	"player.max_health": "最大生命",
+	"player.crit_damage": "暴击伤害",
+	"player.opening_strike": "对满血敌人伤害",
+	"player.hitstun_ticks": "受击硬直时间",
+	"player.low_guard": "半血及以下所受伤害",
+	"player.slow_strength": "受到的减速幅度",
+	"player.knockback_speed": "受击击退速度",
 }
 ## 这些效果按整数百分比显示，其余保留一位小数。
 const INTEGER_PERCENT_EFFECTS: Array[String] = [

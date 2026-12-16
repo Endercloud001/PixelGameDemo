@@ -418,6 +418,16 @@ func get_run_effective_values() -> Dictionary:
 	}
 
 
+## 满血加成先于暴击，仍按每次命中分别取整。
+func resolve_hit_damage(damage: float, full_health: bool, critical: bool) -> int:
+	if full_health:
+		damage *= _multiplier("player.opening_strike")
+	var base := maxi(1, roundi(damage))
+	if critical:
+		return roundi(base * CRIT_DAMAGE_MULTIPLIER * _multiplier("player.crit_damage"))
+	return base
+
+
 ## 当前暴击概率，已钳制在 0.0..1.0。
 func get_crit_chance() -> float:
 	return _effective_crit_chance
@@ -818,6 +828,8 @@ func take_damage(amount: int, source_position: Vector2) -> bool:
 		)
 		_first_damage_guard = false
 
+	if _health * 2 <= get_max_health():
+		effective_amount = maxi(1, roundi(effective_amount * _multiplier("player.low_guard")))
 	effective_amount += int(weapon_actions.penalty("bloodfire", "extra_damage", 0.0))
 	var absorbed := mini(_barrier, effective_amount)
 	_set_barrier(_barrier - absorbed)
@@ -847,8 +859,8 @@ func _lose_health(amount: int) -> void:
 
 ## 受击硬直与远离来源的击退；锁血拦截与正常扣血共用同一条反馈路径。
 func _apply_hit_feedback(source_position: Vector2) -> void:
-	_hitstun_ticks = hitstun_ticks
-	_knockback_velocity_x = _knockback_direction(source_position) * knockback_speed
+	_hitstun_ticks = roundi(hitstun_ticks * _multiplier("player.hitstun_ticks"))
+	_knockback_velocity_x = _knockback_direction(source_position) * knockback_speed * _multiplier("player.knockback_speed")
 
 
 ## 朝远离伤害来源的方向击退；同 x 时退向角色背后，避免零向量。
@@ -986,7 +998,7 @@ func get_slow_ratio() -> float:
 	var strongest := 0.0
 	for slow: Dictionary in _received_slows.values():
 		strongest = maxf(strongest, slow.ratio)
-	return strongest
+	return strongest * _multiplier("player.slow_strength")
 
 
 ## 无敌期间按固定间隔闪烁；无敌结束后一定恢复可见。

@@ -573,7 +573,7 @@ func test_siphon_orb_direct_penalty_disappears_after_purify() -> void:
 # --- 预算与 8 槽弹道守护 ----------------------------------------------------
 
 
-func test_stacked_ranged_mechanics_stop_at_the_three_times_single_target_budget() -> void:
+func test_stacked_ranged_mechanics_exceed_triple_damage() -> void:
 	_equip("bow")
 	assert_bool(_room.parameters.edit("enemy.max_health", 100)).is_true()
 	var enemies := _targets([230], [150])
@@ -588,9 +588,9 @@ func test_stacked_ranged_mechanics_stop_at_the_three_times_single_target_budget(
 	_player.position.y -= 8
 	_source.set_frames([_release()])
 	await _advance(20)
-	assert_array(_raw_damage(hits)).is_equal([30])
-	assert_int(hits[0]["actual_hp_loss"]).is_equal(30)
-	assert_int(enemies[0].get_health()).is_equal(70)
+	assert_array(_raw_damage(hits)).is_equal([36])
+	assert_int(hits[0]["actual_hp_loss"]).is_equal(36)
+	assert_int(enemies[0].get_health()).is_equal(64)
 
 
 func test_eight_slot_projectile_pool_rejects_overflow_and_concentrates_damage() -> void:

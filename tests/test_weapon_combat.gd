@@ -97,7 +97,7 @@ func test_partial_absorption_spends_last_stand_only_on_remaining_lethal_damage()
 	assert_int(_player.get_last_stand_charges()).is_zero()
 
 
-func test_volley_spends_precrit_budget_separately_per_target() -> void:
+func test_volley_resolves_each_critical_hit_on_both_targets() -> void:
 	_player.apply_run_marks([{"id": "crit", "effect": "player.crit_chance", "amount": 1.0}])
 	_room.set_node_mode(true)
 	_room.configure_wave([Enemy.KIND_CHASER, Enemy.KIND_CHASER], [250, 300])
@@ -110,9 +110,9 @@ func test_volley_spends_precrit_budget_separately_per_target() -> void:
 		"damage": 8, "base_damage": 4, "penetration": 2}
 	_combat.request_player_volley([shot, shot, shot])
 	await _advance(2)
-	assert_int(receipts.size()).is_equal(4)
-	if receipts.size() == 4:
-		assert_array(_raw_damage(receipts)).is_equal([12, 12, 6, 6])
+	assert_int(receipts.size()).is_equal(6)
+	if receipts.size() == 6:
+		assert_array(_raw_damage(receipts)).is_equal([12, 12, 12, 12, 12, 12])
 		assert_bool(receipts.all(func(hit: Dictionary) -> bool: return hit.is_crit)).is_true()
 
 
@@ -484,7 +484,7 @@ func test_repeat_shot_stops_when_a_followup_kills_the_target() -> void:
 		assert_bool(hits[1].is_lethal).is_true()
 
 
-func test_repeat_damage_shares_the_stacked_perfect_arrow_budget() -> void:
+func test_repeat_damage_follows_the_full_stacked_perfect_arrow() -> void:
 	_equip("bow")
 	assert_bool(_room.parameters.edit("enemy.max_health", 100)).is_true()
 	var marks := _contract_marks("bow_repeat_shot", true)
@@ -497,8 +497,8 @@ func test_repeat_damage_shares_the_stacked_perfect_arrow_budget() -> void:
 	_player.position.y -= 8
 	_source.set_frames([_release()])
 	await _advance(44)
-	assert_array(_raw_damage(hits)).is_equal([30])
-	assert_int(_enemy.get_health()).is_equal(70)
+	assert_array(_raw_damage(hits)).is_equal([46, 30, 30])
+	assert_int(_enemy.get_health()).is_zero()
 
 
 func test_scatter_light_interval_and_repeat_light_damage_stack() -> void:

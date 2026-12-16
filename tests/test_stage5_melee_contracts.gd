@@ -365,7 +365,7 @@ func test_overdrive_self_damage_respects_last_stand_and_skips_lethal_followups(
 	assert_int(hits.size()).is_equal(expected_hits)
 
 
-func test_stacked_melee_mechanics_stop_at_the_three_times_budget() -> void:
+func test_stacked_melee_mechanics_exceed_triple_damage_but_only_drain_remaining_hp() -> void:
 	var marks := _contract_marks("longsword_heavy_slash", true)
 	marks.append_array(_contract_marks("longsword_execution", true))
 	_player.apply_run_marks(marks)
@@ -374,8 +374,8 @@ func test_stacked_melee_mechanics_stop_at_the_three_times_budget() -> void:
 	var hits := _receipts()
 	_source.set_frames(_hold(12))
 	await _advance(12)
-	# 1.7 × 2.6 = 4.42 倍被单目标 3× 预算夹到 30 点。
-	assert_array(_raw_damage(hits)).is_equal([30])
+	# 1.7 × 2.6 = 4.42 倍，目标只剩 10 点生命。
+	assert_array(_raw_damage(hits)).is_equal([44])
 	assert_int(hits[0]["actual_hp_loss"]).is_equal(10)
 
 

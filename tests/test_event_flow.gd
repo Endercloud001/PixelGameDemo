@@ -15,7 +15,7 @@ func after_test() -> void:
 
 func _find_early_event(event_id: String) -> Vector2i:
 	var pool := EventCatalog.events().filter(func(entry: Dictionary) -> bool:
-		return int(entry["floor_min"]) <= 1 and 1 <= int(entry["floor_max"])
+		return EventCatalog.in_pool(entry, 1, RunContent.opening())
 	)
 	for seed_value in range(1, 600):
 		var route := RouteGenerator.generate(seed_value)

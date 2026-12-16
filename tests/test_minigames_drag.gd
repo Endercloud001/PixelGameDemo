@@ -71,6 +71,7 @@ func _start_at_event(seed_value: int, event_id: String) -> void:
 	var node_index := _event_node(route, FLOOR_INDEX)
 	assert_int(node_index).is_greater_equal(0)
 	var state := RunState.from_snapshot({
+		"run_start_snapshot": RunContent.opening([9, 10, 11, 12]),
 		"seed_value": seed_value, "floor_index": FLOOR_INDEX, "node_index": node_index,
 		"weapon_id": "longsword", "initial_weapon_id": "longsword",
 		"current_node_type": RouteGenerator.TYPE_EVENT,
@@ -203,7 +204,7 @@ func _keyboard_moves(panel: StackSortMinigame, moves: Array) -> void:
 		assert_bool(panel.handle_key(KEY_ENTER)).is_true()
 
 
-func test_catalog_registers_both_drag_minigames_on_floors_two_and_three() -> void:
+func test_catalog_registers_both_drag_minigames_on_all_floors() -> void:
 	assert_bool(MinigameRegistry.has(MinigameRegistry.STACK_SORT_ID)).is_true()
 	assert_bool(MinigameRegistry.has(MinigameRegistry.KLOTSKI_ID)).is_true()
 	var data: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(EventCatalog.PATH))
@@ -211,7 +212,7 @@ func test_catalog_registers_both_drag_minigames_on_floors_two_and_three() -> voi
 	for event_id in [STACK_EVENT, KLOTSKI_EVENT]:
 		var event := EventCatalog.find(event_id)
 		assert_bool(event.is_empty()).is_false()
-		assert_int(int(event["floor_min"])).is_equal(2)
+		assert_int(int(event["floor_min"])).is_equal(1)
 		assert_int(int(event["floor_max"])).is_equal(3)
 		var choice: Dictionary = event["choices"][EVENT_CHOICE_INDEX]
 		var minigame: Dictionary = choice["minigame"]

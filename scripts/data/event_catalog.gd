@@ -131,9 +131,22 @@ static func validate(data: Variant) -> Array[String]:
 			))
 	# 结构合法后才做可达历史精确防卡枚举，避免非法楼层区间污染历史计算。
 	if errors.is_empty():
-		var unreachable := _reachable_exhaustion_error(entries)
-		if not unreachable.is_empty():
-			errors.append(unreachable)
+		# 解锁只增加区间。新增事件若覆盖目标层，总量加一而最坏重叠至多加一；
+		# 否则两项都不变。初始池的下界因此覆盖任意中间池和全开池。
+		var opening := RunContent.opening()
+		var initial := []
+		var legacy := []
+		for event: Dictionary in entries:
+			if RunContent.includes(event, opening):
+				initial.append(event)
+			var bounds: Array = RunContent.LEGACY_EVENTS.get(event.id, [])
+			if not bounds.is_empty():
+				legacy.append({"id": event.id, "floor_min": bounds[0], "floor_max": bounds[1]})
+		var pools := {RunContent.CURRENT: initial, RunContent.LEGACY: legacy}
+		for mode: String in pools:
+			var unreachable := _reachable_exhaustion_error(pools[mode], mode)
+			if not unreachable.is_empty():
+				errors.append(unreachable)
 	return errors
 
 
@@ -144,15 +157,17 @@ static func validate(data: Variant) -> Array[String]:
 ## 事件楼层区间在加载期已校验为 `1..FLOOR_COUNT` 内的连续闭区间，因此同一区间的事件
 ## 在防卡语义下完全等价。把可达已见集合按 6 种连续楼层区间计数即可得到最坏前序重叠
 ## 上限，无需求解全部 ID 组合：整体复杂度 O(N)。
-static func _reachable_exhaustion_error(entries: Array) -> String:
+static func _reachable_exhaustion_error(entries: Array, mode: String) -> String:
+	if entries.size() < MIN_EVENTS:
+		return "catalog.events %s requires at least %d events" % [mode, MIN_EVENTS]
 	var counts := _interval_counts(entries)
 	for floor_number in range(1, FLOOR_COUNT + 1):
 		var minimum := _unseen_from_counts(counts, floor_number)
 		if minimum < EVENTS_PER_FLOOR:
 			return (
-				"catalog.events floor %d can be exhausted by reachable prior draws "
+				"catalog.events %s floor %d can be exhausted by reachable prior draws "
 				+ "(minimum %d unseen, requires at least 2)"
-			) % [floor_number, minimum]
+			) % [mode, floor_number, minimum]
 	return ""
 
 

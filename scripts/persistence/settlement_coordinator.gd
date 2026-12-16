@@ -47,6 +47,31 @@ func read_meta() -> SaveStore.ReadResult:
 	return result
 
 
+func purchase_node(node_id: int) -> Error:
+	_settlement_lock.lock()
+	var error := _meta.purchase_node(node_id)
+	_settlement_lock.unlock()
+	return error
+
+
+func record_encounter(category: String, entry_id: String) -> Error:
+	return record_encounters({category: [entry_id]})
+
+
+func record_encounters(batch: Dictionary) -> Error:
+	_settlement_lock.lock()
+	var error := _meta.record_encounters(batch)
+	_settlement_lock.unlock()
+	return error
+
+
+func update_collection_prefs(patch: Dictionary) -> Error:
+	_settlement_lock.lock()
+	var error := _meta.update_collection_prefs(patch)
+	_settlement_lock.unlock()
+	return error
+
+
 ## Writes the receipt first. A failure after that point leaves it available for reconcile().
 ## receipt contains slot_index, run_id, outcome, meta_currency_earned and optional summary_snapshot.
 func settle(receipt: Dictionary) -> Error:

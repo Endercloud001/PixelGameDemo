@@ -51,9 +51,11 @@ func _assert_cross_slot_retry(remaining_suffix: String) -> void:
 	_assert_slot_empty(0)
 
 
-func test_meta_payload_is_exactly_currency_and_three_physical_slot_ids() -> void:
+func test_meta_payload_requires_currency_and_three_physical_slot_ids() -> void:
 	var store := SaveStore.new(_root, SaveSchema.META_SAVE, 0, MetaSaveStore.schema())
-	var valid := {"meta_currency": 5, "settled_run_ids_by_slot": ["", "B", ""]}
+	var valid := {"meta_currency": 5, "settled_run_ids_by_slot": ["", "B", ""],
+		"unlocked_nodes": [], "encountered": {"contracts": [], "enemies": [], "events": []},
+		"collection_prefs": MetaSaveStore.DEFAULT_PREFS.duplicate(true)}
 	var envelope := _meta_envelope(valid)
 	assert_int(store.write(envelope)).is_equal(OK)
 	var loaded: Dictionary = SettlementCoordinator.new(_root).read_meta().envelope["payload"]
@@ -64,7 +66,11 @@ func test_meta_payload_is_exactly_currency_and_three_physical_slot_ids() -> void
 		{"meta_currency": true}, {"meta_currency": INF}, {"meta_currency": 9007199254740992},
 		{"settled_run_ids_by_slot": ["", "B"]}, {"settled_run_ids_by_slot": ["", "", "", ""]},
 		{"settled_run_ids_by_slot": ["", 3, ""]}, {"settled_run_ids_by_slot": {"1": "B"}},
-		{"tech_tree": []},
+		{"tech_tree": []}, {"unlocked_nodes": [0]}, {"unlocked_nodes": [2]},
+		{"unlocked_nodes": [15]}, {"unlocked_nodes": [22]}, {"unlocked_nodes": [26]},
+		{"unlocked_nodes": [1, 1]}, {"unlocked_nodes": [2, 1]}, {"unlocked_nodes": [1.5]},
+		{"encountered": {}}, {"encountered": {"contracts": [1], "enemies": [], "events": []}},
+		{"collection_prefs": {}},
 	]:
 		var malformed := valid.duplicate(true)
 		malformed.merge(fields, true)
@@ -120,6 +126,9 @@ func test_double_corruption_survives_restart_until_explicit_reset_then_replays()
 		assert_str(FileAccess.get_file_as_string(path)).is_equal(expected)
 	var restarted := SettlementCoordinator.new(_root)
 	assert_int(restarted.read_meta().status).is_equal(SaveStore.Status.CORRUPT)
+	assert_int(restarted.purchase_node(1)).is_equal(ERR_FILE_CORRUPT)
+	assert_int(restarted.record_encounter("contracts", "c")).is_equal(ERR_FILE_CORRUPT)
+	assert_int(restarted.update_collection_prefs({})).is_equal(ERR_FILE_CORRUPT)
 	var pending := restarted.reconcile()[1]
 	assert_int(pending.status).is_equal(SettlementCoordinator.SlotStatus.PENDING_SETTLEMENT)
 	assert_int(pending.error).is_equal(ERR_FILE_CORRUPT)
@@ -197,7 +206,7 @@ func test_future_and_io_error_slots_are_protected_from_both_cleanup_paths() -> v
 
 func test_future_meta_leaves_the_receipt_pending_and_refuses_reset() -> void:
 	var future := _meta_envelope({"future_payload": []})
-	future["schema_version"] = 2
+	future["schema_version"] = 3
 	var contents := JSON.stringify(future)
 	assert_int(_put(BACKUP, contents)).is_equal(OK)
 	var coordinator := SettlementCoordinator.new(_root)
@@ -207,6 +216,9 @@ func test_future_meta_leaves_the_receipt_pending_and_refuses_reset() -> void:
 	assert_int(pending.error).is_equal(ERR_UNAVAILABLE)
 	assert_str(_slot_payload(2)["resume_phase"]).is_equal("terminal_receipt")
 	assert_int(coordinator.confirm_reset_meta()).is_equal(ERR_UNAVAILABLE)
+	assert_int(coordinator.purchase_node(1)).is_equal(ERR_UNAVAILABLE)
+	assert_int(coordinator.record_encounter("contracts", "c")).is_equal(ERR_UNAVAILABLE)
+	assert_int(coordinator.update_collection_prefs({})).is_equal(ERR_UNAVAILABLE)
 	assert_str(FileAccess.get_file_as_string(_root.path_join(BACKUP))).is_equal(contents)
 	assert_bool(FileAccess.file_exists(_root.path_join(MAIN))).is_false()
 
@@ -235,7 +247,7 @@ func test_invalid_receipt_is_rejected_before_any_write() -> void:
 
 
 func _meta_envelope(payload: Dictionary) -> Dictionary:
-	return {"archive_kind": SaveSchema.META_SAVE, "schema_version": 1,
+	return {"archive_kind": SaveSchema.META_SAVE, "schema_version": 2,
 		"revision": 1, "saved_at_unix": 1, "payload": payload}
 
 
@@ -306,3 +318,108 @@ func test_minimal_terminal_receipts_skip_the_resumable_validator() -> void:
 	assert_int(coordinator.settle(invalid)).is_equal(ERR_INVALID_DATA)
 	_assert_slot_empty(2)
 	assert_int(_balance(coordinator)).is_equal(15)
+
+
+func test_v1_migrates_without_inventing_unlocks_or_encounters() -> void:
+	var legacy := _meta_envelope({"meta_currency": 55, "settled_run_ids_by_slot": ["A", "B", "C"]})
+	legacy["schema_version"] = 1
+	assert_int(_put(MAIN, JSON.stringify(legacy))).is_equal(OK)
+	var migrated := SettlementCoordinator.new(_root).read_meta().envelope
+	assert_int(migrated["schema_version"]).is_equal(2)
+	assert_dict(migrated["payload"]).is_equal({
+		"meta_currency": 55, "settled_run_ids_by_slot": ["A", "B", "C"],
+		"unlocked_nodes": [], "encountered": {"contracts": [], "enemies": [], "events": []},
+		"collection_prefs": {"selected_background": "camp", "selected_bgm": "default", "character_skins": {}},
+	})
+
+
+func test_purchase_spends_legacy_balance_once_and_recovers_both_fields() -> void:
+	var legacy := _meta_envelope({"meta_currency": 55, "settled_run_ids_by_slot": ["A", "B", "C"]})
+	legacy.schema_version = 1
+	assert_int(_put(MAIN, JSON.stringify(legacy))).is_equal(OK)
+	var coordinator := SettlementCoordinator.new(_root)
+	assert_int(coordinator.purchase_node(2)).is_not_equal(OK)
+	for id in [7, 1, 2, 3, 4, 5, 6] + range(8, 26):
+		assert_int(coordinator.purchase_node(id)).is_equal(OK)
+		assert_int(coordinator.purchase_node(id)).is_not_equal(OK)
+	_assert_mirrored()
+	assert_int(_put(MAIN, "broken")).is_equal(OK)
+	var meta := SettlementCoordinator.new(_root).read_meta()
+	assert_bool(meta.recovered_from_backup).is_true()
+	assert_int(meta.envelope.payload.meta_currency).is_equal(0)
+	assert_array(meta.envelope.payload.unlocked_nodes).is_equal(range(1, 26))
+	assert_array(meta.envelope.payload.settled_run_ids_by_slot).is_equal(["A", "B", "C"])
+	assert_int(meta.envelope.revision).is_equal(26)
+
+
+func test_failed_main_rename_preserves_balance_and_ownership() -> void:
+	var coordinator := SettlementCoordinator.new(_root)
+	assert_int(coordinator.purchase_node(1)).is_not_equal(OK)
+	assert_int(coordinator.settle(_receipt(0, "A", 1))).is_equal(OK)
+	var fault := func(_source: String, dest: String) -> Variant:
+		return ERR_FILE_CANT_WRITE if dest.get_file() == MAIN else null
+	var blocked := SettlementCoordinator.new(_root, {"rename": fault})
+	assert_int(blocked.purchase_node(1)).is_equal(ERR_FILE_CANT_WRITE)
+	assert_int(_balance(coordinator)).is_equal(1)
+	assert_array(coordinator.read_meta().envelope.payload.unlocked_nodes).is_empty()
+	_assert_mirrored()
+
+
+func test_purchase_retry_after_mirror_failure_never_charges_twice() -> void:
+	var coordinator := SettlementCoordinator.new(_root)
+	assert_int(coordinator.settle(_receipt(0, "A", 4))).is_equal(OK)
+	var fault := func(path: String, bytes: PackedByteArray) -> Variant:
+		if path.get_file() == BACKUP + ".tmp" and bytes.get_string_from_utf8().contains('"meta_currency":3'):
+			return ERR_FILE_CANT_WRITE
+		return null
+	var interrupted := SettlementCoordinator.new(_root, {"write": fault})
+	assert_int(interrupted.purchase_node(1)).is_equal(ERR_FILE_CANT_WRITE)
+	assert_int(coordinator.purchase_node(1)).is_equal(ERR_ALREADY_EXISTS)
+	_assert_mirrored()
+	assert_int(coordinator.settle(_receipt(0, "A", 4))).is_equal(OK)
+	assert_int(_balance(coordinator)).is_equal(3)
+	assert_array(coordinator.read_meta().envelope.payload.unlocked_nodes).is_equal([1])
+
+
+func test_encounters_are_shared_across_settlements_and_duplicate_batches_skip_writes() -> void:
+	var coordinator := SettlementCoordinator.new(_root)
+	var batch := {"contracts": ["c2", "c1", "c1"], "enemies": ["boss"]}
+	assert_int(coordinator.record_encounters(batch)).is_equal(OK)
+	assert_int(coordinator.record_encounter("events", "event")).is_equal(OK)
+	assert_int(coordinator.record_encounters({"events": ["extra"], "contracts": [" "]})).is_not_equal(OK)
+	assert_int(coordinator.record_encounter("slots", "extra")).is_not_equal(OK)
+	for slot in 3:
+		assert_int(coordinator.settle(_receipt(slot, str(slot), 1))).is_equal(OK)
+	var fault := func(_path: String, _bytes: PackedByteArray) -> Error: return ERR_FILE_CANT_WRITE
+	var restarted := SettlementCoordinator.new(_root, {"write": fault})
+	assert_int(restarted.record_encounters(batch)).is_equal(OK)
+	assert_int(restarted.record_encounter("events", "event")).is_equal(OK)
+	var meta: Dictionary = restarted.read_meta().envelope
+	assert_int(meta.revision).is_equal(5)
+	assert_int(meta.payload.meta_currency).is_equal(3)
+	assert_dict(meta.payload.encountered).is_equal({
+		"contracts": ["c1", "c2"], "enemies": ["boss"], "events": ["event"],
+	})
+	_assert_mirrored()
+
+
+func test_collection_preferences_require_ownership_and_cannot_change_gameplay() -> void:
+	var coordinator := SettlementCoordinator.new(_root)
+	var prefs := {"selected_background": "ancient_forest", "selected_bgm": "variation_1",
+		"character_skins": {"hermo": "alternate"}}
+	assert_int(coordinator.settle(_receipt(0, "A", 30))).is_equal(OK)
+	for key in prefs:
+		assert_int(coordinator.update_collection_prefs({key: prefs[key]})).is_not_equal(OK)
+	for id in [1, 2, 3, 4, 5, 19, 20, 21, 23, 24, 25]:
+		assert_int(coordinator.purchase_node(id)).is_equal(OK)
+	for key in prefs:
+		assert_int(coordinator.update_collection_prefs({key: prefs[key]})).is_equal(OK)
+	for patch in [{"unlocked_nodes": []}, {"meta_currency": 55}, {"selected_bgm": "missing"},
+			{"selected_background": 1}, {"character_skins": {"lina": "alternate"}},
+			{"character_skins": {"hermo": "unknown"}}, {"ui_theme": "A"}]:
+		assert_int(coordinator.update_collection_prefs(patch)).is_not_equal(OK)
+	var payload: Dictionary = SettlementCoordinator.new(_root).read_meta().envelope.payload
+	assert_dict(payload.collection_prefs).is_equal(prefs)
+	assert_int(payload.meta_currency).is_equal(1)
+	assert_array(payload.unlocked_nodes).is_equal([1, 2, 3, 4, 5, 19, 20, 21, 23, 24, 25])
+	_assert_mirrored()

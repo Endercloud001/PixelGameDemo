@@ -470,7 +470,7 @@ func test_lethal_choice_and_terminal_receipt_survive_corrupt_meta_until_reset() 
 func test_future_meta_remains_read_only_and_does_not_block_slot_selection() -> void:
 	var record := {
 		"archive_kind": SaveSchema.META_SAVE,
-		"schema_version": SaveSchema.CURRENT_SCHEMA_VERSION + 1,
+		"schema_version": MetaSaveStore.META_SAVE_SCHEMA_VERSION + 1,
 		"revision": 1,
 		"saved_at_unix": 100,
 		"payload": {"meta_currency": 50},
@@ -726,7 +726,7 @@ func test_v1_terminal_receipt_credits_meta_v1_once_and_cleans_slot() -> void:
 	_spawn()
 	assert_int(RunSaveCodec.store(_root, SLOT).read().status).is_equal(SaveStore.Status.EMPTY)
 	var paid := meta.read().envelope
-	assert_int(paid["schema_version"]).is_equal(1)
+	assert_int(paid["schema_version"]).is_equal(2)
 	assert_int(paid["payload"]["meta_currency"]).is_equal(9)
 	assert_str(paid["payload"]["settled_run_ids_by_slot"][SLOT]).is_equal("legacy-run")
 	_run.free()

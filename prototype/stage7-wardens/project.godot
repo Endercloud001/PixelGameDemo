@@ -1,0 +1,12 @@
+config_version=5
+[application]
+config/name="G2 Wardens Lab"
+run/main_scene="res://room.tscn"
+config/features=PackedStringArray("4.3", "GL Compatibility")
+[display]
+window/size/viewport_width=960
+window/size/viewport_height=540
+[physics]
+common/physics_ticks_per_second=60
+[rendering]
+renderer/rendering_method="gl_compatibility"

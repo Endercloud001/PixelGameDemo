@@ -9,6 +9,7 @@ import tempfile
 import unittest
 import wave
 from pathlib import Path
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import bake_audio_sfx as baker
@@ -35,6 +36,53 @@ class TestAudioContract(unittest.TestCase):
         self.assertEqual(spec["sfx"][1]["notes"], ["C5"])
         self.assertEqual(spec["budgets"]["sfx_max_bytes"], 2_000_000)
         self.assertEqual(spec["format_rules"]["sfx"]["target_lufs_range"], [-13, -10])
+
+
+class TestManifest(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.manifest = self.root / "assets/audio/audio_manifest.json"
+        self.credits = self.root / "assets/CREDITS.json"
+        spec = baker.read_json(ROOT / baker.SPEC)
+        spec["sfx"] = [dict(id="new", mode="design", output="assets/audio/sfx/new.wav")]
+        baker.write_json(self.root / baker.SPEC, spec)
+        self.old = dict(id="old", mode="design", path="assets/audio/sfx/old.wav", bytes=3)
+        self.wav = self.root / self.old["path"]
+        self.wav.parent.mkdir(parents=True)
+        self.wav.write_bytes(b"old")
+        baker.write_json(self.credits, {"music": [42]})
+
+    def test_rebuild_changes_only_sfx(self):
+        metadata = {"schema_version": "1.1.0", "bgm": [{"path": "assets/audio/bgm/title.wav"}],
+                    "extra": {"中文": [2, None]}}
+
+        def render(root, entry, defaults, rules, path, note, index):
+            path.write_bytes(b"new")
+            return dict(id="new", mode="design", bytes=3)
+
+        with patch.object(baker, "bake_one", render):
+            for options in ({"only": "new"}, {}, {"clean": True}):
+                with self.subTest(options=options):
+                    baker.write_json(self.manifest, dict(metadata, sfx=[self.old]))
+                    rows = baker.bake(self.root, **options)
+                    self.assertEqual(baker.read_json(self.manifest), dict(metadata, sfx=rows))
+                    self.assertEqual([r["id"] for r in rows], ["new", "old"] if "only" in options else ["new"])
+                    self.assertEqual(self.wav.exists(), not options.get("clean"))
+                    self.assertEqual(baker.read_json(self.credits)["music"], [42])
+
+    def test_invalid_manifest_stops_before_render_or_cleanup(self):
+        for raw in ('{', '[]', '{}', '{"sfx": {}}', '{"sfx": [null]}',
+                    '{"sfx": [{}]}', '{"sfx": [], "bgm": {}}'):
+            with self.subTest(raw=raw), patch.object(baker, "bake_one") as render:
+                self.manifest.write_bytes(raw.encode())
+                with self.assertRaises(ValueError):
+                    baker.bake(self.root, clean=True)
+                render.assert_not_called()
+                self.assertEqual(self.manifest.read_bytes(), raw.encode())
+                self.assertEqual(self.wav.read_bytes(), b"old")
+                self.assertEqual(baker.read_json(self.credits), {"music": [42]})
 
 
 @unittest.skipUnless(HAS_EARSHOT, "真实音频渲染需要 .venv-audio")

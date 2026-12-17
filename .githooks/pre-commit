@@ -1,14 +1,27 @@
 #!/bin/sh
 set -eu
 
+# 优先使用已激活环境的 python。实际执行探针，跳过商店占位别名及过旧版本。
+interpreter=
+for candidate in python python3; do
+    if "$candidate" -B -c 'import sys; sys.exit(sys.version_info < (3, 10))' >/dev/null 2>&1; then
+        interpreter=$candidate
+        break
+    fi
+done
+if [ -z "$interpreter" ]; then
+    echo "pre-commit 需要可运行的 Python 3.10+（python 或 python3）" >&2
+    exit 1
+fi
+
 # 归档文档只读守卫：放行 docs/archived/ 新增与纯重命名迁入，拦截正文改写/删除。
 # 快速检查与 CI 对齐，像素质量沿用默认 WARN 口径。
 status=0
-python -B scripts/hooks/check_archived_readonly.py --staged || status=1
-python -B scripts/hooks/check_godot43_api.py --staged || status=1
-python -B scripts/tools/check_art_budget.py || status=1
-python -B scripts/tools/check_art_quality.py || status=1
-python -B scripts/tools/subset_ui_font.py --check || status=1
-python -B -m unittest discover -s scripts/hooks -v || status=1
-python -B -m unittest discover -s scripts/tools -v || status=1
+"$interpreter" -B scripts/hooks/check_archived_readonly.py --staged || status=1
+"$interpreter" -B scripts/hooks/check_godot43_api.py --staged || status=1
+"$interpreter" -B scripts/tools/check_art_budget.py || status=1
+"$interpreter" -B scripts/tools/check_art_quality.py || status=1
+"$interpreter" -B scripts/tools/subset_ui_font.py --check || status=1
+"$interpreter" -B -m unittest discover -s scripts/hooks -v || status=1
+"$interpreter" -B -m unittest discover -s scripts/tools -v || status=1
 exit "$status"

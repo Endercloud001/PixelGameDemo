@@ -80,7 +80,7 @@ func _list(marks: Array) -> String:
 func key_help(android: bool) -> String:
 	if android:
 		return "触屏操作\n\n摇杆或方向键移动\n上箭头跳跃，剑形按键攻击\n右上角暂停"
-	return "键鼠操作\n\nA / D 或左右方向键移动\n空格跳跃，J 或鼠标左键攻击\nESC 暂停或继续\n\n手柄菜单\n方向键选择，A 确认，B 返回"
+	return "键鼠操作\n\nA / D 或左右方向键移动\n空格跳跃，J 或鼠标左键攻击\nESC 暂停或继续"
 
 
 func _choose(key: String) -> void:

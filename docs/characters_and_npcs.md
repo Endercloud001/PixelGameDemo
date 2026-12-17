@@ -6,6 +6,17 @@
 
 ---
 
+## 阶段 7 角色参考与第二套服饰
+
+| 角色 | 用户提供的默认形象参考 |
+|---|---|
+| 赫默 | [neko_reference.jpg](images/neko_reference.jpg) |
+| 莉娜 | [Lina.jpeg](images/Lina.jpeg) |
+| 诺希斯 | [Gnosis.png](images/Gnosis.png) |
+| 露米 | [Lumi.jpeg](images/Lumi.jpeg) |
+
+节点 23 为四人各解锁一套完整的第二套服饰。用户先行制作并交付相应示意图，Agent 收图后再开发对应服饰。默认形象参考只用于默认服饰。阶段 6 的临时染色不能作为正式交付。两套服饰共用角色动作骨架与武器权限。
+
 ## 1. 四位可玩角色总览
 
 四位主角皆为受「智慧协会（Chokmah Association）」委托的有能力冒险者或魔法师；视觉气质隐性呼应四把首发武器（玩法上不锁武器）。

@@ -162,4 +162,4 @@ python -B scripts/tools/check_art_quality.py
 python -B scripts/tools/check_art_budget.py
 ```
 
-半透明、指定色板外杂色、跨格溢出、漏登记或预算超限都须修复。步态半周期 IoU ≥0.95 时人工确认双腿交替。保留检查 ID、实测值、阈值与 WARN、ADVISORY、FAIL，质量检查的 `--strict` 将 WARN 升为阻断。普通每只 ≤18,432 B，精英 ≤28,672 B，全部精灵 PNG 共 ≤358,400 B。超额先复用部件、换色和去重，再按[协作指南](art_collaboration_pipeline.md)第六步完成引擎和双端回归。
+半透明、指定色板外杂色、跨格溢出、漏登记或预算超限都须修复。步态半周期 IoU ≥0.95 时人工确认双腿交替。保留检查 ID、实测值、阈值与 WARN、ADVISORY、FAIL，质量检查的 `--strict` 将 WARN 升为阻断。普通每只 ≤18,432 B，精英 ≤28,672 B，`assets/sprites/` 下的 PNG 合计 ≤2,000,000 B。超额先复用部件、换色和去重，再按[协作指南](art_collaboration_pipeline.md)第六步完成引擎和双端回归。

@@ -110,7 +110,7 @@
     }
   },
   "apk_art_budget": {
-    "total_art_budget_bytes": 358400,
+    "total_art_budget_bytes": 2000000,
     "png_compression_policy": "indexed_palette_or_rgba_optimized"
   },
   "player_catgirl": {

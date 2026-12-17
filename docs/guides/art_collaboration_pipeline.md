@@ -4,7 +4,7 @@
 
 所有机器可校验的画布、锚点、动画与体积上限以 [`data/art_spec.json`](../../data/art_spec.json) 为唯一事实来源。
 
-使用 Agent Sprite Forge 时，按 [ASF 美术操作手册](asf_art_pipeline.md) 在 `art_work/` 制作和复核。第 5 步用 `scripts/tools/import_asf_clip.py` 桥接动作包，按实际来源在 [`assets/CREDITS.json`](../../assets/CREDITS.json) 登记第三方工具、素材和 AI 辅助记录。第 6 步先跑 `scripts/tools/check_art_quality.py` 和 `scripts/tools/check_art_budget.py`，再做引擎与双端验收。所有批次共用第四节的 358,400 B 总额。
+使用 Agent Sprite Forge 时，按 [ASF 美术操作手册](asf_art_pipeline.md) 在 `art_work/` 制作和复核。第 5 步用 `scripts/tools/import_asf_clip.py` 桥接动作包，按实际来源在 [`assets/CREDITS.json`](../../assets/CREDITS.json) 登记第三方工具、素材和 AI 辅助记录。第 6 步先跑 `scripts/tools/check_art_quality.py` 和 `scripts/tools/check_art_budget.py`，再做引擎与双端验收。所有批次共用第四节的 PNG 总预算。
 
 > **结构原型与正式制作**。已入库的猫娘、奇美拉和灰盒图集仍用于验证比例、锚点、判定框与字节预算。正式制作遵循[美术圣经](../art_bible.md)、[角色与 NPC](../characters_and_npcs.md)和[体验与交互](../game_experience_and_ux.md)。配置里的旧访谈提示记录原型交付时的状态。程序化生成结合手绘精修，AI 像素图只作参考，美术补缺限 CC0 并登记 `assets/CREDITS.json`。
 
@@ -51,13 +51,15 @@
 - 三套 UI 风格共用布局、九宫格尺寸和字体，仅切换 Theme、轻量图标与边框。HUD 顶部 40px 显示数字生命、古币、武器、八节点图标与暂停入口。
 - 统一收编为 `ui_atlas.png`（九宫格边框、按钮、生命图标、契约卡底板，预算 `≤ 25 KB`）与 `icons_16x16.png`（武器、印记、补给品与状态图标，预算 `≤ 20 KB`）。
 
-## 四、美术 PNG 字节预算分配（硬上限 ≤ 350 KB）
+## 四、美术 PNG 字节预算分配
 
-美术 PNG 预算独立校验。按 [ADR-0009](../ADRs/0009-game-content-budget.md) 另测双端游戏内容增量，旧 APK 整包余量已失效。全部 PNG 采用索引色调色板压缩。下表按正式名录列单项上限，所有类别合计仍须 ≤358,400 B。
+[阶段 7 G1 Q5](../grilling/2026-12-17-stage7-grilling.md) 已确定 `assets/sprites/` 下的 PNG 合计须 ≤2,000,000 B。估算计入四套默认服饰与四套完整第二服饰。
+
+美术 PNG 预算独立校验。按 [ADR-0009](../ADRs/0009-game-content-budget.md) 另测双端游戏内容增量，旧 APK 整包余量已失效。全部 PNG 采用索引色调色板压缩。下表按正式名录列单项上限，各类资产同时受单项和总额约束。
 
 | 资产 | 设计数量 | 单项上限 |
 |---|---|---|
-| 可玩角色 | 4 人共用骨架，武器层独立 | 主体 ≤30 KB，四武器层 ≤12 KB |
+| 可玩角色 | 4 人共用骨架，每人两套完整服饰，武器层独立 | 主体 ≤30 KB，四武器层 ≤12 KB |
 | 普通与精英 | 27 种普通、12 种精英 | 普通 ≤18 KB/种，精英 ≤28 KB/种 |
 | Boss | 4 场遭遇，L3 为三人组 | 巨型部件图集 ≤40 KB/只，L2B 贴墙主机 ≤48 KB |
 | 场景 | 4 套主题，另有 L2B 机房切换 | ≤25 KB/主题 |

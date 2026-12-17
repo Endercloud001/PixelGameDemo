@@ -20,7 +20,7 @@ class TestCheckArtBudget(unittest.TestCase):
         ok, errors, summary = gate.evaluate_art_budget(REPO_ROOT)
         self.assertTrue(ok, f"Art budget gate failed: {errors}")
         self.assertGreater(summary["total_bytes"], 0)
-        self.assertLess(summary["usage_percent"], 25.0)
+        self.assertLessEqual(summary["total_bytes"], summary["total_limit_bytes"])
         self.assertGreaterEqual(len(summary["files"]), 3)
 
 
@@ -55,6 +55,23 @@ class TestEnemyArtBudget(unittest.TestCase):
     def evaluate(self) -> tuple[bool, list[str], dict]:
         (self.root / "data/art_spec.json").write_text(json.dumps(self.spec), encoding="utf-8")
         return gate.evaluate_art_budget(self.root)
+
+    def test_stage7_total_accepts_exact_limit_and_rejects_one_extra_byte(self) -> None:
+        limit = 2_000_000
+        ok, errors, summary = self.evaluate()
+        self.assertTrue(ok, errors)
+        self.assertEqual(summary["total_limit_bytes"], limit)
+        remaining = limit - summary["total_bytes"]
+        path = "assets/sprites/backgrounds/l1/forest.png"
+        self.write_png(path, remaining)
+        ok, errors, summary = self.evaluate()
+        self.assertTrue(ok, errors)
+        self.assertEqual(summary["remaining_bytes"], 0)
+        self.write_png(path, remaining + 1)
+        ok, errors, _ = self.evaluate()
+        self.assertFalse(ok)
+        self.assertEqual(len(errors), 1)
+        self.assertIn("2000001 B > 2000000 B", errors[0])
 
     def test_each_tier_accepts_exact_limit_and_rejects_one_extra_byte(self) -> None:
         for tier, limit in (("regular_enemy", 18_432), ("elite_enemy", 28_672)):

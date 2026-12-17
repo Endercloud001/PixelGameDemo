@@ -23,7 +23,7 @@
 
 阶段 1–6 已合入并归档。主线支持三层 24 节点、四武器、3 栏位原子持久化（局外 `v2` / 局内 `v3` 与开局快照）、25 节点 / 55 M 科技树、176 契约与 31 事件（五款小游戏跨三层）、四角色选人、三栏状态卡、纯景观主界面、暂停与统一设置（三套 UI 主题/双音量/触屏微调）、图鉴书本目录、单视图三步重选武器及终局下滚结算。跨阶段平衡跟踪见 [#88](https://github.com/Endercloud001/PixelGameDemo/issues/88)（已按 [ADR-0010](docs/ADRs/0010-stage6-meta-progression-and-save-migration.md) 新口径完成阶段 6 双池最低验证）。[阶段 6 归档](docs/archived/stage-6/) · [G8 复盘](docs/retro/retro_%23124-%23133_stage6_meta_progression.md)
 
-[PR #118](https://github.com/Endercloud001/PixelGameDemo/pull/118) 与阶段 5.5 已落地 96×96 猫娘、四武器叠层、2× 战斗房、ASF v0.7.0 与 earshot 离线管线。**阶段 7 尚未启动**，下一步是按 §6.6 定案生产正式角色、敌群、Boss、场景与视听资产并在双端验证。 [路线图基线](docs/plans/game_development_roadmap.md#41-当前主线基线) · [科技树方案](docs/plans/tech_tree_v1.md)
+[PR #118](https://github.com/Endercloud001/PixelGameDemo/pull/118) 与阶段 5.5 已落地 96×96 猫娘、四武器叠层、2× 战斗房、ASF v0.7.0 与 earshot 离线管线。**阶段 7 已完成 [G1 访谈](docs/grilling/2026-12-17-stage7-grilling.md)**，已记录[三组 G2 原型结论](docs/plans/game_development_roadmap.md#67-阶段-7-g2-原型结论)。下一步为人工复核与 G3 调研。正式开发尚未开始。 [路线图基线](docs/plans/game_development_roadmap.md#41-当前主线基线) · [科技树方案](docs/plans/tech_tree_v1.md)
 
 - [阶段 6、7 设计基准](docs/plans/game_development_roadmap.md#66-阶段-67-设计基准) · [术语表](GLOSSARY.md) · [世界观](docs/worldbuilding.md) · [角色与 NPC](docs/characters_and_npcs.md) · [体验与交互](docs/game_experience_and_ux.md) · [美术与敌群](docs/art_bible.md) · [音频](docs/audio_spec.md)
 - 构想：[`docs/plans/basic_idea.md`](docs/plans/basic_idea.md)

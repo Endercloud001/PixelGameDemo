@@ -343,7 +343,14 @@ class ArchivedGuardCase(unittest.TestCase):
         hook.chmod(0o755)
         (worktree / "scripts" / "hooks").mkdir(parents=True)
         shutil.copyfile(CHECK, worktree / "scripts" / "hooks" / CHECK.name)
+        api = HOOKS_DIR / "check_godot43_api.py"
+        shutil.copyfile(api, worktree / "scripts" / "hooks" / api.name)
         (worktree / "scripts" / "tools").mkdir()
+        # 归档夹具没有正式资产，离线门禁仅核对调用参数。
+        for script, args in (("check_art_budget", []), ("check_art_quality", []),
+                             ("subset_ui_font", ["--check"])):
+            write(worktree / "scripts" / "tools" / f"{script}.py",
+                  f"import sys\nassert sys.argv[1:] == {args!r}\n")
         stub = (
             "import unittest\n\n"
             "class StubCase(unittest.TestCase):\n"

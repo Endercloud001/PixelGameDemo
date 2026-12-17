@@ -69,8 +69,9 @@ def check_format(path, kind):
             config = configparser.ConfigParser(interpolation=None)
             config.optionxform = str
             config.read_string(path.with_suffix(".wav.import").read_text(encoding="utf-8"))
+            # Godot 4.3 WAV 导入器的 IMA、前向循环为 1、2，运行时枚举为 2、1。
             return [f".wav.import 缺少 {key}={value}"
-                    for key, value in (("compress/mode", "2"), ("edit/loop_mode", "1"))
+                    for key, value in (("compress/mode", "1"), ("edit/loop_mode", "2"))
                     if config.get("params", key, fallback=None) != value]
     except (OSError, EOFError, wave.Error, configparser.Error, ValueError) as exc:
         return [f"WAV 格式或导入失败 {exc}"]

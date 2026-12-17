@@ -278,6 +278,49 @@ class ArchivedGuardCase(unittest.TestCase):
             {key: None for key in _STRIPPED_ENV_KEYS}, json.loads(result.stdout)
         )
 
+    def test_pre_commit_selects_working_python_and_runs_all_checks(self) -> None:
+        self.install_pre_commit(self.repo)
+        expected = [
+            "-B scripts/hooks/check_archived_readonly.py --staged",
+            "-B scripts/hooks/check_godot43_api.py --staged",
+            "-B scripts/tools/check_art_budget.py",
+            "-B scripts/tools/check_art_quality.py",
+            "-B scripts/tools/subset_ui_font.py --check",
+            "-B -m unittest discover -s scripts/hooks -v",
+            "-B -m unittest discover -s scripts/tools -v",
+        ]
+        # 用 Git 自带的 sh，避免 Windows PATH 没有 sh。只在解释器入口内恢复 git 等工具。
+        alias = 'alias.test-hook=!export ORIGINAL_PATH="$PATH"; PATH="$PWD/$TOOLS"; exec /bin/sh .githooks/pre-commit'
+        for commands, selected, status in (
+            (["python3"], "python3", 0),
+            (["python"], "python", 0),
+            (["python", "python3"], "python", 0),
+            (["python", "python3"], "python3", 1),
+            ([], None, 1),
+        ):
+            with self.subTest(commands=commands, selected=selected):
+                bin_dir = self.repo / f"bin-{len(commands)}-{selected}"
+                bin_dir.mkdir()
+                for name in commands:
+                    script = bin_dir / name
+                    # 模拟无效的商店别名，或记录实际调用并转发到当前解释器。
+                    body = "exit 127\n" if name != selected else (
+                        'case "$*" in *"-c "*) ;; *) echo "$*" >> calls ;; esac\n'
+                        'export PATH="$ORIGINAL_PATH"\n'
+                        'exec "$TEST_PYTHON" "$@"\n'
+                    )
+                    write(script, "#!/bin/sh\n" + body)
+                    script.chmod(0o755)
+                if status and selected:
+                    write(self.repo / "scripts/tools/check_art_budget.py", "raise SystemExit(7)\n")
+                result = run(["git", "-c", alias, "test-hook"], cwd=self.repo,
+                             env={"TEST_PYTHON": Path(sys.executable).as_posix(), "TOOLS": bin_dir.name})
+                calls = self.repo / "calls"
+                actual = calls.read_text("utf-8").splitlines() if calls.exists() else []
+                calls.unlink(missing_ok=True)
+                self.assertEqual(status, result.returncode, result.stderr)
+                self.assertEqual(expected if selected else [], actual, result.stderr)
+
     # 14. 真实 linked worktree 提交 hook 不受父仓库环境影响
     def test_linked_worktree_hook_keeps_parent_head_and_index_untouched(self) -> None:
         self.seed_base()

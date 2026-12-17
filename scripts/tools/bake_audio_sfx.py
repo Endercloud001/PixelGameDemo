@@ -127,6 +127,30 @@ def bake_one(root, entry, defaults, rules, path, note, index):
     return row
 
 
+def load_manifest(root, path):
+    if not path.exists():
+        return {"schema_version": "1.0.0", "sfx": []}
+    data = read_json(path)
+    if not isinstance(data, dict) or not isinstance(data.get("sfx"), list):
+        raise ValueError(f"{path}: 须为含 sfx 数组的对象")
+    bgm = data.get("bgm", [])
+    if not isinstance(bgm, list) or any(not isinstance(row, dict) for row in bgm):
+        raise ValueError(f"{path}: bgm 须为对象数组")
+    paths = set()
+    for row in data["sfx"]:
+        if (not isinstance(row, dict) or not isinstance(row.get("path"), str)
+                or not isinstance(row.get("id"), str) or not row["id"]
+                or not isinstance(row.get("mode"), str) or type(row.get("bytes")) is not int
+                or row["bytes"] < 0 or row["path"] in paths):
+            raise ValueError(f"{path}: 非法或重复的 SFX 记录 {row}")
+        output_path(root, row["path"])
+        paths.add(row["path"])
+    # 在覆盖 WAV 前拒绝 JSON 解码器默认接受的 NaN、Infinity。
+    json.dumps(data, allow_nan=False)
+    data.setdefault("schema_version", "1.0.0")
+    return data
+
+
 def bake(root=ROOT, spec=SPEC, only=None, clean=False):
     root = Path(root).resolve()
     config = read_json(root / spec)
@@ -139,7 +163,8 @@ def bake(root=ROOT, spec=SPEC, only=None, clean=False):
     manifest = root / "assets/audio/audio_manifest.json"
     credits_path = root / "assets/CREDITS.json"
     credits = read_json(credits_path) if credits_path.exists() else {}
-    old = read_json(manifest)["sfx"] if manifest.exists() else []
+    document = load_manifest(root, manifest)
+    old = document["sfx"]
     rows = [r for r in old if only and r["id"] != only]
     seen = {r["path"] for r in rows}
     with tempfile.TemporaryDirectory() as tmp:
@@ -178,7 +203,8 @@ def bake(root=ROOT, spec=SPEC, only=None, clean=False):
             dest.write_bytes(temp.read_bytes())
         for path in stale:
             path.unlink(missing_ok=True)
-        write_json(manifest, {"schema_version": "1.0.0", "sfx": rows})
+        document["sfx"] = rows
+        write_json(manifest, document)
         write_json(credits_path, credits)
     return rows
 

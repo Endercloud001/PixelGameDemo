@@ -105,7 +105,7 @@
 | 呈现层工程基线已接入正常开局。主战斗房为 `room_01_scale2x.tscn`（`1280×360`、`world_scale = 2.0`、`zoom = (1, 1)`）；接入 96×96 猫娘与四武器叠层、奇美拉部件和多判定框、三主题 32×32 灰盒图集及逐敌人 PNG 预算。 | [ADR-0008](../ADRs/0008-art-pipeline-96px-and-modular-boss.md) · [美术协作指南](../guides/art_collaboration_pipeline.md) · [PR #118](https://github.com/Endercloud001/PixelGameDemo/pull/118) |
 | PR #118 通过 Windows 导出烟测和 Android API 34 模拟器的 24 节点回归。 | 同一轮 [PR CI](https://github.com/Endercloud001/PixelGameDemo/pull/118/checks) 可追溯。目标设备的触屏、完整战斗 FPS 与 PSS 由真实设备单独复验，阶段 5 真机数据有自己的候选 SHA。 |
 
-**阶段 6 已收口并归档**（Issues `#124–#133`，[阶段 6 归档](../archived/stage-6/) · [G8 复盘](../retro/retro_%23124-%23133_stage6_meta_progression.md) · [ADR-0010](../ADRs/0010-stage6-meta-progression-and-save-migration.md)）：已交付 25 节点 / 55 M 科技树、局外 `v1→v2` 与局内 `v1→v2→v3` 显式迁移及开局快照、176 契约与 31 事件（五款小游戏跨三层）、四角色选人、三栏状态卡、纯景观主界面、暂停与统一设置（三套 UI 主题/双音量/触屏微调）、图鉴书本目录、单视图三步重选武器与终局下滚结算。**阶段 7 已完成 [G1 访谈](../grilling/2026-12-17-stage7-grilling.md)**，三组 [G2 原型](#67-阶段-7-g2-原型结论)已完成自动测量，仍待人工复核、G3 调研和旧档样例检查。正式开发尚未开始。跨阶段平衡跟踪见 [#88](https://github.com/Endercloud001/PixelGameDemo/issues/88)（已按 ADR-0010 新口径完成双池最低验证与反套利复查）。
+**阶段 6 已收口并归档**（Issues `#124–#133`，[阶段 6 归档](../archived/stage-6/) · [G8 复盘](../retro/retro_%23124-%23133_stage6_meta_progression.md) · [ADR-0010](../ADRs/0010-stage6-meta-progression-and-save-migration.md)）：已交付 25 节点 / 55 M 科技树、局外 `v1→v2` 与局内 `v1→v2→v3` 显式迁移及开局快照、176 契约与 31 事件（五款小游戏跨三层）、四角色选人、三栏状态卡、纯景观主界面、暂停与统一设置（三套 UI 主题/双音量/触屏微调）、图鉴书本目录、单视图三步重选武器与终局下滚结算。**阶段 7 已完成 [G1 访谈](../grilling/2026-12-17-stage7-grilling.md)**，用户已确认三组 [G2 原型](#67-阶段-7-g2-原型结论)方向。[G3 音乐调研](#68-阶段-7-g3-音乐调研)与[旧档样例检查](#69-阶段-7-旧档兼容取证)已完成。[阶段 7 正式规格](../specs_and_tickets/stage-7-presentation.spec.md)已按用户确认的四个测试入口定稿。正式开发尚未开始。跨阶段平衡跟踪见 [#88](https://github.com/Endercloud001/PixelGameDemo/issues/88)（已按 ADR-0010 新口径完成双池最低验证与反套利复查）。
 
 ### 4.2 历史基线（截至阶段 3.5 收口）
 
@@ -131,7 +131,7 @@
 - **构筑**：契约/正负印记；稀有度三档与怜悯机制；同 ID 取高覆盖、异 ID 加法；单属性倍率封顶（伤害约 2 倍）。
 - **武器**：单一主武器；正式版四把武器（长剑、双刃、弓、法杖）**从首发开局即全部开放**，科技树不锁武器，只解锁后续的印记池、事件、小游戏、角色与收藏内容；前两层 Boss 后可重选，单屏内依次确认意愿、选择目标、预览自动转换与一次性折算选购；同屏弹道上限 8；禁止「大数字」与「满屏弹道」。
 - **经济与成长**：古币开局 99、价格不随层数变，离境清零。勘察手记（M）只解锁内容与外观，[科技树](tech_tree_v1.md)共 25 节点、55 M。
-- **内容与表现**：四位冒险者共用 96×96 躯干骨架、27 帧主体与独立四武器层。`assets/sprites/` 下 PNG 合计 ≤2,000,000 B，音频离线烘焙 WAV，具体定案见 §6.6。
+- **内容与表现**：四位冒险者共用 96×96 躯干骨架、27 帧主体与独立四武器层。`assets/sprites/` 下 PNG 合计 ≤2,000,000 B，BGM 为 32,000 Hz 单声道 Ogg Vorbis，SFX 为 22,050 Hz 单声道 PCM WAV，见 §6.6 和 §6.8。
 - **素材许可**：项目通用许可闸门允许 CC0、CC BY / OGA-BY 等经核验素材。阶段 6–7 [美术圣经](../art_bible.md)对美术补缺收紧为仅 CC0，核对包内许可并登记到 `assets/CREDITS.json`。AI 像素画仅供概念参考。
 
 - **验收口径**：武器换与不换强度比 ±10%、各武器击杀 Boss 时长落入同一区间，均用自动化模拟。
@@ -223,13 +223,29 @@
 
 [四份前置附件](../created_by_human/stage07_attachments/)保留阶段 6 收口时的建议。预算、输入和验收范围以 [G1 纪要](../grilling/2026-12-17-stage7-grilling.md)及其修订为准。以下原型均从 `6c8d620` 分出，`merged_into_mainline=false`。分支只供复跑，正式实现仍须经过规格与拆票。
 
-| 原型与复跑入口 | 实测 | 后续取舍 |
+| 原型与复跑入口 | 实测 | 用户确认的方向与待验证项（2026-12-17） |
 |---|---|---|
-| [守望者](https://github.com/Endercloud001/PixelGameDemo/blob/44e582cff67b7b92f93292a43b7c424c17f8bceb/docs/prototypes/stage7_wardens_findings.md) · `prototype/stage7-wardens@44e582c` · `room.tscn` | 平地长剑固定输入，每组 84 条路线。交替有 25 条零接触且反击命中，短齐射与错峰均有 70 条。同时斩杀剩 13%，先后命中剩 7%。 | 优先试玩第 36、44、52 帧错峰，保留 3 帧短齐射对照。两组结果逐条相同，辨识度需人工比较。 |
-| [三套主题与触控](https://github.com/Endercloud001/PixelGameDemo/blob/a18b3eccb0733cc15ec8bf724848a1d27c74bf7b/docs/prototypes/stage7_readability_findings.md) · `prototype/stage7-readability@a18b3ec` · `probe.tscn`、`touch.tscn` | C 的 HUD 最低对比度 14.12∶1。选项修正后三套最低 5.12∶1。双按时描边线 436/616 列达到 3∶1，画到控件上层可达 565 列，但压住摇杆和攻击图标。 | C 默认。优先试热区外方向箭头，双圆遮挡下两组各保留 112/112 像素。右侧底板挡住 (417,258) 的弹心，须避让。Windows 静帧仍需人工看图和后续触屏实测。 |
-| [音乐与包体](https://github.com/Endercloud001/PixelGameDemo/blob/b951bb9ba29551750c5e0c11a9215526c1b5be73/docs/prototypes/stage7_audio_findings.md) · `prototype/stage7-audio@b951bb9` · `probe.py`、`listen.gd` | 同一首 12 秒改编片段，两档源响度均为 −16 LUFS。八路全增益峰值 +13.57 dBFS。单条重烘 SFX 在副本中丢失了清单的 `bgm` 字段。 | 优先试听 22,050 Hz 单声道 IMA ADPCM。13 首共 705 秒约 7.79 MB，属于估算。正式接入前须验证混音余量、重烘保留 BGM 和逐曲授权。 |
+| [守望者](https://github.com/Endercloud001/PixelGameDemo/blob/44e582cff67b7b92f93292a43b7c424c17f8bceb/docs/prototypes/stage7_wardens_findings.md) · `prototype/stage7-wardens@44e582c` · `room.tscn` | 平地长剑固定输入，每组 84 条路线。交替有 25 条零接触且反击命中，短齐射与错峰均有 70 条。同时斩杀剩 13%，先后命中剩 7%。 | 采用 8 帧错峰。战士、法师、游侠分别在第 36、44、52 帧出手。3 帧短齐射只留作原型对照。 |
+| [三套主题与触控](https://github.com/Endercloud001/PixelGameDemo/blob/a18b3eccb0733cc15ec8bf724848a1d27c74bf7b/docs/prototypes/stage7_readability_findings.md) · `prototype/stage7-readability@a18b3ec` · `probe.tscn`、`touch.tscn` | C 的 HUD 最低对比度 14.12∶1。选项修正后三套最低 5.12∶1。双按时描边线 436/616 列达到 3∶1，画到控件上层可达 565 列，但压住摇杆和攻击图标。 | 认可三套主题配色，默认 C。保留原描边和触控热区，在热区外加方向箭头，双圆遮挡下两组各保留 112/112 像素。右侧底板挡住 (417,258) 的弹心，正式实现须避让弹幕并复测触屏。 |
+| [音乐与包体](https://github.com/Endercloud001/PixelGameDemo/blob/b951bb9ba29551750c5e0c11a9215526c1b5be73/docs/prototypes/stage7_audio_findings.md) · `prototype/stage7-audio@b951bb9` · `probe.py`、`listen.gd` | 同一首 12 秒改编片段，两档源响度均为 −16 LUFS。八路全增益峰值 +13.57 dBFS。单条重烘 SFX 在副本中丢失了清单的 `bgm` 字段。 | BGM 采用 32,000 Hz。按单声道 IMA ADPCM、13 首共 705 秒及每首预留 1,024 B 估算，共 11,293,312 B，超过 BGM 上限 3,293,312 B。G3 已核查替代编码，G4 采用 Vorbis，预算未上调。正式接入前须验证混音余量、重烘保留 BGM 和逐曲授权。 |
 
 音频分支初测 Windows 导出失败。主控用隔离的 Godot 4.3 主程序和相同预设补测，按 [ADR-0009](../ADRs/0009-game-content-budget.md) 计算。Windows x86_64 release 的无曲对照内容为 144,224 B，22,050 / 32,000 Hz 分别增加 **133,056 / 192,768 B**。Android 双 ABI debug 对照为 2,590,720 B，分别增加 **88,785 / 118,701 B**。三条固定音效相同，候选只多一首曲。单曲增量不能代替完整游戏包体验收。
+
+### 6.8 阶段 7 G3 音乐调研
+
+[逐曲来源与改编方案](../research/stage7_music_sources.md)以 Komiku 发布的 9 份 CC0 MIDI 覆盖 10 首核心与 3 首变奏。只取谱面素材重新编配，标题、终局和三首主界面变奏共享四音动机。正式音色、录音和逐曲署名仍须核验。
+
+[编码与包体实测](../research/stage7_audio_budget.md)确认 G2 试听使用了正确的 IMA 前向循环。Godot 4.3 的 WAV 导入值为 1/2，基线检查误收的 2/1 会禁用循环。2026-12-17 用户确认仅将 BGM 改为 32,000 Hz 单声道 Ogg Vorbis，保留 13 首和现有预算，SFX 继续使用 22,050 Hz 单声道 PCM WAV。单段 12 秒导入资源从 192,402 B 降至 75,482 B。705 秒用作编曲和预算基准，双端全量包体和真机解码仍待验证。
+
+### 6.9 阶段 7 旧档兼容取证
+
+[阶段 6 旧档样例](../research/stage7_save_compatibility.md)在隔离副本中通过 47 个局部用例。18 份合成存档验证了旧档保存边界。16 个旧图鉴键均能对应到 43 条新名录中互不重复的中文名，[G4 规格](../specs_and_tickets/stage-7-presentation.spec.md)第 3 节固定了 43 个目标 ID 及 16 对映射。局外 v2 升至 v3，隔离未知键，节点 22 只影响浏览权限。局内沿用 v3 和路线 v1，保留旧路线生成规则。
+
+终局战中断样例与战前存档逐字节相同。续跑应回到战前检查点，下次进战再装配守望者。未选择的事件只存事件 ID，须保留对应选项的顺序、权重和结算规则。已确定的奖励、货架与事件结果不得重抽或重复入账。阶段 7 迁移与新敌群仍待实现和验收。
+
+### 6.10 阶段 7 G4 测试接缝
+
+2026-12-17 用户确认四个高层入口。战斗房间验招式、判定与角色场景，完整对局验跨层、旧档与结算，UI 与输入验键鼠和触屏，音频与资源交付验实际播放、许可、包体和设备表现。覆盖矩阵见[唯一正式规格](../specs_and_tickets/stage-7-presentation.spec.md)。规格与路线图合入同一基线、G5 获得逐项确认后，才可按项目流程进入实施。
 
 ## 7. 决策记录与前沿
 
@@ -284,7 +300,7 @@
 ## 8. 迷雾（Not yet specified）
 
 - **阶段 6**：把已合入的印记、事件和五款小游戏映射到初始池与解锁节点，明确旧档续跑、节点前置关系、图鉴完整解锁前的可见范围及皮肤数量。
-- **阶段 7**：首批正式资产接入后实测 PNG 余量。逐种映射完整招式，按 [G1 命中规则](../ADRs/0011-wardens-shared-health.md)验证守望者齐射与反击节奏，核验三套 UI 可读性、双端操作提示和旧档续跑。
+- **阶段 7**：首批正式资产接入后实测 PNG 余量。逐种映射完整招式，按 [G1 命中规则](../ADRs/0011-wardens-shared-health.md)验证守望者 8 帧错峰与反击节奏，核验三套 UI 可读性、双端操作提示和旧档续跑。
 - **内容增量**：用实际导出物核对正式图集与音频接入前后的内容字节。音频目标 ≤10 MB（含解锁曲的 BGM ≤8 MB，SFX ≤2 MB），按 D3 复核双端剩余空间。
 - **发布**：渠道、商店页、图标、版本号、签名与上架要求。
 
@@ -296,7 +312,7 @@
 ## 10. 何时缩小、转向与重开决策
 
 - **缩小地图**：一张票关闭或默认被推翻后，把结论写进 §5 或 §7，把已清晰的迷雾升级成新票。
-- **转向**：出现下列证据之一，暂停该阶段、回到 grilling——阶段 1 之后的整局计时明显偏离 30–40 分钟；Android 完整战斗全程最低完整秒低于 45 帧；D4 原型不被认可；D5 需要第三个键；换武器模拟无法落入 ±10%；包体门禁断言显示余量耗尽。
+- **转向**：出现下列证据之一，暂停该阶段、回到 grilling——阶段 1 之后的整局计时明显偏离 30–40 分钟；Android 完整战斗全程最低完整秒低于 45 帧；D4 原型不被认可；D5 需要第三个键；换武器出现可复现的折算套利（按 ADR-0010 决策四）；包体门禁断言显示余量耗尽。
 - **重开已定决定**：必须先有证据，再由用户明确同意，并在原条目后追加「变更」行，不删原文（访谈约定）。**agent 默认可由 agent 依据新证据修订并记录，用户已定与项目既有规则不可。**
 - **一次只解一张需要人在场的票**（wayfinder）；research 类票可后台并行。
 

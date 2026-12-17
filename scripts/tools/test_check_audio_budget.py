@@ -95,9 +95,19 @@ class TestAudioFixtures(unittest.TestCase):
                                   "author": "作者", "license": "Original", "verified_date": "2026-12-15"}}
         self.reject(".wav.import")
         sidecar = self.wav.with_suffix(".wav.import")
-        sidecar.write_text("[params]\nedit/loop_mode=1\n;compress/mode=2\n")
-        self.reject("compress/mode")
-        sidecar.write_text("[params]\ncompress/mode=2\nedit/loop_mode=1\n")
+        for params, missing in (
+            ("compress/mode=2\nedit/loop_mode=1", "compress/mode=1"),
+            ("compress/mode=2\nedit/loop_mode=2", "compress/mode=1"),
+            ("compress/mode=1\nedit/loop_mode=1", "edit/loop_mode=2"),
+            (";compress/mode=1\nedit/loop_mode=2", "compress/mode=1"),
+            ("compress/mode=1\n;edit/loop_mode=2", "edit/loop_mode=2"),
+            ("edit/loop_mode=2", "compress/mode=1"),
+            ("compress/mode=1", "edit/loop_mode=2"),
+        ):
+            with self.subTest(params=params):
+                sidecar.write_text(f"[params]\n{params}\n", encoding="utf-8")
+                self.reject(missing)
+        sidecar.write_text("[params]\ncompress/mode=1\nedit/loop_mode=2\n", encoding="utf-8")
         ok, errors, summary = self.evaluate()
         self.assertTrue(ok, errors)
         self.assertEqual(summary["bgm_bytes"], 61)

@@ -2,9 +2,13 @@
 set -eu
 
 # 归档文档只读守卫：放行 docs/archived/ 新增与纯重命名迁入，拦截正文改写/删除。
-# 三条检查与 CI 对齐，任一失败即拦截提交。
+# 快速检查与 CI 对齐，像素质量沿用默认 WARN 口径。
 status=0
 python -B scripts/hooks/check_archived_readonly.py --staged || status=1
+python -B scripts/hooks/check_godot43_api.py --staged || status=1
+python -B scripts/tools/check_art_budget.py || status=1
+python -B scripts/tools/check_art_quality.py || status=1
+python -B scripts/tools/subset_ui_font.py --check || status=1
 python -B -m unittest discover -s scripts/hooks -v || status=1
 python -B -m unittest discover -s scripts/tools -v || status=1
 exit "$status"

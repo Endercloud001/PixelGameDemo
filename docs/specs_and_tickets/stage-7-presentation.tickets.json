@@ -1,0 +1,184 @@
+{
+  "spec_doc": "docs/specs_and_tickets/stage-7-presentation.spec.md",
+  "note": "阶段 7 主线 18 票，blocked_by_issues 仅记录 GitHub 直接阻塞 Issue 号。T5-2 按角色收到草图后单独触发。",
+  "tickets": [
+    {
+      "ticket": 1,
+      "key": "T0-1",
+      "issue": 150,
+      "title": "[阶段 7 T0-1] 首屏可独立调音，Vorbis 门禁能拦截错误入库",
+      "blocked_by_issues": []
+    },
+    {
+      "ticket": 2,
+      "key": "T0-2",
+      "issue": 151,
+      "title": "[阶段 7 T0-2] 现有角色与房间经新目录可玩，四层独立装配，离线参考图不入包",
+      "blocked_by_issues": []
+    },
+    {
+      "ticket": 3,
+      "key": "T0-3",
+      "issue": 152,
+      "title": "[阶段 7 T0-3] 旧档续跑与 43 条图鉴迁移，保留已确定结果",
+      "blocked_by_issues": []
+    },
+    {
+      "ticket": 4,
+      "key": "T0-4",
+      "issue": 153,
+      "title": "[阶段 7 T0-4] R6-3 派发前识别父树索引锁，避免并发创建工作树",
+      "blocked_by_issues": []
+    },
+    {
+      "ticket": 5,
+      "key": "T0-5",
+      "issue": 154,
+      "title": "[阶段 7 T0-5] R6-4 定位无头退出残留，交付可复跑的诊断基线",
+      "blocked_by_issues": []
+    },
+    {
+      "ticket": 6,
+      "key": "T1-1",
+      "issue": 155,
+      "title": "[阶段 7 T1-1] 赫默用四武器打完蕨芽甲虫并再次进房",
+      "blocked_by_issues": [
+        150,
+        151,
+        152
+      ]
+    },
+    {
+      "ticket": 7,
+      "key": "T1-2",
+      "issue": 156,
+      "title": "[阶段 7 T1-2] 林海实战切换三主题，双指操作仍看清来袭方向",
+      "blocked_by_issues": [
+        151
+      ]
+    },
+    {
+      "ticket": 8,
+      "key": "T1-3",
+      "issue": 157,
+      "title": "[阶段 7 T1-3] 从标题到林海和首领，三曲与约 20 条音效实播",
+      "blocked_by_issues": [
+        150
+      ]
+    },
+    {
+      "ticket": 9,
+      "key": "T2-1",
+      "issue": 158,
+      "title": "[阶段 7 T2-1] 另三人默认服饰入局，四人节点 23 换装、存读及回退",
+      "blocked_by_issues": [
+        155,
+        156,
+        157
+      ]
+    },
+    {
+      "ticket": 10,
+      "key": "T2-2",
+      "issue": 159,
+      "title": "[阶段 7 T2-2] 宫殿、实验室、机房和古城按路线切换",
+      "blocked_by_issues": [
+        155,
+        156,
+        157
+      ]
+    },
+    {
+      "ticket": 11,
+      "key": "T3-1",
+      "issue": 160,
+      "title": "[阶段 7 T3-1] L1 古生物 7+3、融合兽和 11 条图鉴",
+      "blocked_by_issues": [
+        153,
+        155,
+        156,
+        157
+      ]
+    },
+    {
+      "ticket": 12,
+      "key": "T3-2",
+      "issue": 161,
+      "title": "[阶段 7 T3-2] L2A 神话生物 7+3、羽蛇神和 11 条图鉴",
+      "blocked_by_issues": [
+        153,
+        155,
+        156,
+        157
+      ]
+    },
+    {
+      "ticket": 13,
+      "key": "T3-3",
+      "issue": 162,
+      "title": "[阶段 7 T3-3] L2B 机器人 7+3、换景、主机三批召唤和 11 条图鉴",
+      "blocked_by_issues": [
+        153,
+        159
+      ]
+    },
+    {
+      "ticket": 14,
+      "key": "T3-4",
+      "issue": 163,
+      "title": "[阶段 7 T3-4] L3 类人 6+3、守望者共享血条和 10 条图鉴",
+      "blocked_by_issues": [
+        153,
+        159
+      ]
+    },
+    {
+      "ticket": 15,
+      "key": "T4-1",
+      "issue": 164,
+      "title": "[阶段 7 T4-1] 其余 10 曲与全套音效按实际场景播放",
+      "blocked_by_issues": [
+        158,
+        160,
+        161,
+        162,
+        163
+      ]
+    },
+    {
+      "ticket": 16,
+      "key": "T4-2a",
+      "issue": 165,
+      "title": "[阶段 7 T4-2a] 局外主界面、三栏状态卡、科技树、书本图鉴与终局结算",
+      "blocked_by_issues": [
+        158,
+        160,
+        161,
+        162,
+        163
+      ]
+    },
+    {
+      "ticket": 17,
+      "key": "T4-2b",
+      "issue": 166,
+      "title": "[阶段 7 T4-2b] 局内 HUD、暂停、非战斗节点、重选和五款小游戏双端走通",
+      "blocked_by_issues": [
+        158,
+        159
+      ]
+    },
+    {
+      "ticket": 18,
+      "key": "T5-1",
+      "issue": 167,
+      "title": "[阶段 7 T5-1] 同一候选复跑旧档、两条路线、双端包体和真机性能",
+      "blocked_by_issues": [
+        154,
+        164,
+        165,
+        166
+      ]
+    }
+  ]
+}

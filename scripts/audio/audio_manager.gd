@@ -6,6 +6,7 @@ const FADE_SECONDS := 0.4
 const MUSIC_GAIN := 0.32
 const VOICES := 8
 const RETRIGGER_MS := 40
+const EXIT_DRAIN_TIMEOUT_MSEC := 250
 const AudioEventRouterScript := preload("res://scripts/audio/audio_event_router.gd")
 
 var _effects := {}
@@ -17,6 +18,7 @@ var _current: AudioStreamPlayer
 var _scope: Node
 var _last_errors: Array[String] = []
 var _custom_manifest := false
+var _playback_started := false
 var _router := AudioEventRouterScript.new()
 
 
@@ -414,6 +416,7 @@ func play_sfx(id: String) -> bool:
 	voice.set_meta("priority", priority)
 	voice.volume_db = linear_to_db(0.24 if priority > 0 else 0.09)
 	voice.play()
+	_playback_started = true
 	_last_played[id] = now
 	return true
 
@@ -429,6 +432,7 @@ func play_music(id: String) -> bool:
 		next.set_meta("id", id)
 		next.volume_db = -80.0
 		next.play()
+		_playback_started = true
 	_current = next
 	set_process(true)
 	return true
@@ -481,6 +485,22 @@ func _exit_tree() -> void:
 	_router.detach()
 	set_physics_process(false)
 	stop_all()
+	if _playback_started:
+		_drain_audio_server()
+		_playback_started = false
+
+
+## AudioServer 在音频线程的下一次混音里才真正移除停止的播放节点及其流引用。
+## 退出前等待这次混音完成，避免引擎清理时把播放对象和资源报成泄漏。
+func _drain_audio_server() -> void:
+	var previous := AudioServer.get_time_since_last_mix()
+	var deadline := Time.get_ticks_msec() + EXIT_DRAIN_TIMEOUT_MSEC
+	while Time.get_ticks_msec() < deadline:
+		OS.delay_msec(1)
+		var elapsed := AudioServer.get_time_since_last_mix()
+		if elapsed < previous:
+			return
+		previous = elapsed
 
 
 func load_volumes(path := "user://touch_settings.cfg") -> void:

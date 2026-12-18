@@ -12,7 +12,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-from art_catalog import load_catalog
+from art_catalog import THEME_TEXTURE_FIELDS, load_catalog
 
 ROOT = Path(__file__).resolve().parents[2]
 ASF = ROOT / "third_party/agent-sprite-forge/skills"
@@ -48,6 +48,10 @@ def registered_assets(root: Path) -> dict[Path, Grid]:
     for meta_path in sorted((root / "assets/sprites/tiles").glob("*_meta.json")):
         for theme in read_json(meta_path)["themes"].values():
             assets[root / theme["path"]] = None
+    for theme in spec["room_themes"].values():
+        for field in THEME_TEXTURE_FIELDS:
+            if field in theme:
+                assets[root / theme[field]] = None
     return assets
 
 

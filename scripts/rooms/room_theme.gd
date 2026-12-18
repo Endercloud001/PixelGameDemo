@@ -110,7 +110,10 @@ static func colors(theme_id: String) -> Dictionary:
 ## 读取主题对应的 32×32 灰盒或正式图集元数据（若文件或主题条目缺失则返回空字典）。
 static func get_tileset_spec(theme_id: String, meta_path: String = TILESET_META_PATH) -> Dictionary:
 	if meta_path == TILESET_META_PATH and ArtCatalog.THEMES.has(theme_id):
-		var theme_entry: Variant = ArtCatalog.read_catalog().get("themes", {}).get(theme_id, {})
+		var catalog := ArtCatalog.read_catalog()
+		if catalog.is_empty():
+			return {}
+		var theme_entry: Variant = catalog.themes.get(theme_id, {})
 		if theme_entry is Dictionary and not str((theme_entry as Dictionary).get("tileset_path", "")).is_empty():
 			var formal := (theme_entry as Dictionary).duplicate(true)
 			formal["path"] = formal["tileset_path"]
@@ -157,13 +160,18 @@ static func apply_art(room: Node2D, theme_id: String = "") -> void:
 	var far_path := str(spec.get("far_parallax_path", ""))
 	var near_path := str(spec.get("near_parallax_path", ""))
 	if far_path.is_empty() or near_path.is_empty():
+		if resolved in ArtCatalog.REQUIRED_FORMAL_THEMES:
+			push_error("data/art/rooms.json [%s] 正式主题装配失败" % resolved)
 		_set_fallback_visuals_visible(room, true)
 		return
 
-	var tile_tex := load_tileset_texture(resolved)
+	var tile_tex := _load_runtime_texture(str(spec.get("path", "")))
 	var far_tex := _load_runtime_texture(far_path, "png")
 	var near_tex := _load_runtime_texture(near_path, "png")
 	if tile_tex == null or far_tex == null or near_tex == null:
+		push_error("data/art/rooms.json [%s] 纹理无法加载：%s、%s、%s" % [
+			resolved, spec.get("path", ""), far_path, near_path,
+		])
 		_set_fallback_visuals_visible(room, true)
 		return
 

@@ -30,6 +30,13 @@ ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = Path(__file__).resolve().parent / "run_android_24_nodes.py"
 GREEN = subject.RESTART_FILL_RGB
 WHITE = (235, 235, 235)
+# 主控 reports/stage7-wave1-control/preview-bdd779ffbf0d/mumu/route-smoke/
+# godot-live.log 中林海正式瓦片战斗房进入 (0,0) 后的首条状态日志。
+COORDINATOR_BATTLE_STATE_LINE = (
+    'RUN_BATTLE_STATE {"floor":0,"foes":[[1111.59985351562,-84,false],'
+    '[956.999694824219,-30,false]],"grounded":true,"hp":30,"node":0,'
+    '"shots":[],"vx":0,"x":64,"y":314}'
+)
 
 
 class WeaponCheckpointTests(unittest.TestCase):
@@ -178,9 +185,9 @@ class ForceStopResumeTests(unittest.TestCase):
         self.assertTrue(messages.empty())
         self.assertEqual(order.mock_calls, [
             call.resume(adb, mapping, "app.pkg", "app.pkg/App", entry),
-            call.enter(adb, mapping, entry),
+            call.enter(adb, mapping, entry, messages),
             call.resume(adb, mapping, "app.pkg", "app.pkg/App", entry),
-            call.enter(adb, mapping, entry),
+            call.enter(adb, mapping, entry, messages),
         ])
         self.assertEqual(record["completed_steps"], ["non_combat_checkpoint", "battle_rollback"])
         self.assertEqual(record["active_step"], "complete_reentered_battle")
@@ -360,6 +367,135 @@ class RawScreencapTests(unittest.TestCase):
     def test_short_buffer_raises(self):
         with self.assertRaises(ValueError):
             subject.raw_screencap_header_length(100, 640, 360)
+
+
+class BattleEntryStateTests(unittest.TestCase):
+    """林海正式瓦片主题下用 RUN_BATTLE_STATE 确认进战，旧主题探针保持兼容。"""
+
+    def test_parsed_state_matches_only_the_entered_floor_and_node(self):
+        self.assertTrue(
+            subject.battle_state_matches_entry(
+                COORDINATOR_BATTLE_STATE_LINE, subject.ROUTE[0]
+            )
+        )
+        self.assertFalse(
+            subject.battle_state_matches_entry(
+                COORDINATOR_BATTLE_STATE_LINE, subject.ROUTE[1]
+            )
+        )
+        self.assertFalse(
+            subject.battle_state_matches_entry(
+                'RUN_BATTLE_STATE {"floor": 1, "node": 0}', subject.ROUTE[0]
+            )
+        )
+        self.assertFalse(
+            subject.battle_state_matches_entry(
+                "RUN_BATTLE_FRAMES floor=0 node=0 fps=[60]", subject.ROUTE[0]
+            )
+        )
+        self.assertFalse(
+            subject.battle_state_matches_entry("RUN_BATTLE_STATE {broken", subject.ROUTE[0])
+        )
+
+    def test_enter_battle_accepts_state_log_for_tiled_linhai_room_without_color_probe(self):
+        mapping = subject.compute_viewport_mapping(1920, 1080)
+        tiled_floor = paint_viewport_points(
+            1920, 1080, mapping, [(x, 346) for x in (230, 320, 410)], (52, 58, 52)
+        )
+        self.assertFalse(subject.is_battle_screen(tiled_floor, mapping))
+        messages: queue.Queue = queue.Queue()
+        entry = subject.ROUTE[0]
+
+        def tap_and_enter(_adb, _mapping, vx, vy):
+            self.assertEqual((vx, vy), subject.node_tap_viewport(0, 0))
+            messages.put(COORDINATOR_BATTLE_STATE_LINE)
+
+        with patch.object(subject, "tap_viewport", side_effect=tap_and_enter) as tap, \
+                patch.object(
+                    subject, "capture_raw", return_value=tiled_floor
+                ) as capture:
+            subject.enter_battle(Mock(), mapping, entry, messages, timeout=0.1)
+        tap.assert_called_once()
+        capture.assert_not_called()
+
+    def test_enter_battle_drains_stale_state_before_tap_and_times_out_without_fresh_state(self):
+        mapping = subject.compute_viewport_mapping(640, 360)
+        messages: queue.Queue = queue.Queue()
+        # 上一次同节点尝试遗留的状态不能被当成本次进战证据。
+        messages.put(COORDINATOR_BATTLE_STATE_LINE)
+        with patch.object(subject, "tap_viewport") as tap, \
+                self.assertRaisesRegex(RuntimeError, r"Battle did not start at \(0, 0\)"):
+            subject.enter_battle(Mock(), mapping, subject.ROUTE[0], messages, timeout=0.01)
+        tap.assert_called_once()
+
+    def test_enter_battle_rejects_state_for_another_node_until_timeout(self):
+        mapping = subject.compute_viewport_mapping(640, 360)
+        messages: queue.Queue = queue.Queue()
+
+        def tap_and_wrong_node(_adb, _mapping, vx, vy):
+            messages.put(
+                'RUN_BATTLE_STATE {"floor": 0, "node": 1, "x": 64, '
+                '"y": 314, "grounded": true, "vx": 0, "foes": [], "shots": []}'
+            )
+
+        with patch.object(subject, "tap_viewport", side_effect=tap_and_wrong_node), \
+                self.assertRaisesRegex(RuntimeError, r"Battle did not start at \(0, 0\)"):
+            subject.enter_battle(Mock(), mapping, subject.ROUTE[0], messages, timeout=0.02)
+
+    def test_enter_battle_legacy_fallback_accepts_all_old_theme_floors(self):
+        mapping = subject.compute_viewport_mapping(2400, 1080)
+        for theme, floor_rgb in subject.ROOM_FLOOR_RGB_BY_THEME.items():
+            raw = paint_viewport_points(
+                2400, 1080, mapping, [(x, 346) for x in (230, 320, 410)], floor_rgb
+            )
+            with self.subTest(theme=theme), \
+                    patch.object(subject, "capture_raw", return_value=raw):
+                subject.enter_battle(Mock(), mapping, subject.ROUTE[0], timeout=0.05)
+
+    def test_enter_battle_legacy_fallback_rejects_map_background_on_timeout(self):
+        mapping = subject.compute_viewport_mapping(2400, 1080)
+        map_raw = paint_viewport_points(
+            2400, 1080, mapping, [(x, 346) for x in (230, 320, 410)],
+            subject.MENU_BACKGROUND_RGB,
+        )
+        with patch.object(subject, "capture_raw", return_value=map_raw), \
+                patch.object(subject.time, "sleep"), \
+                self.assertRaisesRegex(RuntimeError, r"Battle did not start at \(0, 0\)"):
+            subject.enter_battle(Mock(), mapping, subject.ROUTE[0], timeout=0.01)
+
+    def test_fight_does_not_bail_out_when_tiled_screen_misses_legacy_floor_probe(self):
+        mapping = subject.compute_viewport_mapping(640, 360)
+        tiled_floor = paint_viewport_points(
+            640, 360, mapping, [(x, 346) for x in (230, 320, 410)], (52, 58, 52)
+        )
+
+        class FakeMessages:
+            def __init__(self) -> None:
+                self.queue = [queue.Empty, "RUN_BATTLE_FRAMES floor=0 node=1 fps=[60, 59]"]
+                self.get_calls = 0
+
+            def get(self, timeout=None):
+                self.get_calls += 1
+                if not self.queue:
+                    raise queue.Empty
+                item = self.queue.pop(0)
+                if item is queue.Empty:
+                    raise queue.Empty
+                return item
+
+        messages = FakeMessages()
+        keyboard = Mock()
+        with patch.object(subject.time, "monotonic", side_effect=list(range(100, 200))), \
+                patch.object(
+                    subject, "capture_raw", return_value=tiled_floor
+                ) as capture:
+            attacks = subject.fight(
+                Mock(), mapping, 45, keyboard, messages, 0, 1, "longsword"
+            )
+        self.assertEqual(attacks, 0)
+        self.assertEqual(messages.queue, [])
+        self.assertGreaterEqual(messages.get_calls, 2)
+        capture.assert_not_called()
 
 
 class FpsAndMemoryTests(unittest.TestCase):

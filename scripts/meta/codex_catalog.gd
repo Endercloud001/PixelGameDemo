@@ -151,11 +151,9 @@ static func _validate_entries(
 	var expected := {"contracts": {}, "enemies": titles, "events": {}}
 	var contracts := ContractDraft.load_catalog(ContractDraft.CATALOG_PATH)
 	var events := EventCatalog.events()
-	if contracts.size() != 176 or events.size() != 31:
-		return "实战目录不完整 %s/%s" % [
-			ContractDraft.CATALOG_PATH,
-			"events" if events.size() != 31 else "contracts",
-		]
+	var catalog_err := _catalog_completeness_error(contracts.size(), events.size())
+	if not catalog_err.is_empty():
+		return catalog_err
 	for contract: Dictionary in contracts:
 		var family := ContractDraft.tier_family(contract.id)
 		if not expected.contracts.has(family):
@@ -172,6 +170,14 @@ static func _validate_entries(
 			var entry_err := _validate_entry(chapter, id, data[chapter].get(id), expected[chapter][id], source)
 			if not entry_err.is_empty():
 				return entry_err
+	return ""
+
+
+static func _catalog_completeness_error(contract_count: int, event_count: int) -> String:
+	if contract_count != 176:
+		return "实战目录不完整 %s/contracts" % ContractDraft.CATALOG_PATH
+	if event_count != 31:
+		return "实战目录不完整 %s/events" % EventCatalog.PATH
 	return ""
 
 

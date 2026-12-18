@@ -114,6 +114,12 @@ func test_index_and_entry_failures_report_source_id_and_field() -> void:
 	raw.contracts["bogus_contract"] = {}
 	assert_str(CodexCatalog.validate(raw)).contains("缺少条目").contains("codex_entries.json").contains("move_speed")
 
+	assert_str(CodexCatalog._catalog_completeness_error(175, 31))\
+		.contains("实战目录不完整").contains(ContractDraft.CATALOG_PATH).contains("contracts")
+	assert_str(CodexCatalog._catalog_completeness_error(176, 30))\
+		.contains("实战目录不完整").contains(EventCatalog.PATH).contains("events")
+	assert_str(CodexCatalog._catalog_completeness_error(176, 31)).is_empty()
+
 
 func test_unlock_does_not_forge_progress() -> void:
 	var catalog := CodexCatalog.new()

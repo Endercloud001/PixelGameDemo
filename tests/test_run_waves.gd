@@ -271,7 +271,7 @@ func test_floor_two_entry_spawns_each_variant_family_and_replays_the_same_seed()
 		_run, fantasy_room, fantasy_seed, 1, 0, RouteGenerator.TYPE_COMBAT,
 		EnemyWaveCatalog.FAMILY_FANTASY_BEAST
 	)
-	assert_str(fantasy_room.get_theme_id()).is_equal(RoomTheme.FANTASY_BEAST)
+	assert_str(fantasy_room.get_theme_id()).is_equal("l2a_baroque")
 	var fantasy_snapshot := _wave_snapshot(fantasy_room)
 
 	var robot_room := await _enter_floor(_run, robot_seed, 1)
@@ -279,7 +279,7 @@ func test_floor_two_entry_spawns_each_variant_family_and_replays_the_same_seed()
 		_run, robot_room, robot_seed, 1, 0, RouteGenerator.TYPE_COMBAT,
 		EnemyWaveCatalog.FAMILY_ROBOT
 	)
-	assert_str(robot_room.get_theme_id()).is_equal(RoomTheme.ROBOT)
+	assert_str(robot_room.get_theme_id()).is_equal("l2b_lab")
 
 	# 同种子重开：真实进战入口的波次配置逐项复现。
 	var replay_room := await _enter_floor(_run, fantasy_seed, 1)

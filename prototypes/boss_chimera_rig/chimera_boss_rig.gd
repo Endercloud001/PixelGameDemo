@@ -3,7 +3,7 @@ extends Node2D
 ## 按键：1-4 切姿态 | 5 二阶段 | F 受击闪白 | T 预警着色 | H 判定框 | C 猫娘对照
 
 const META_PATH := "res://assets/sprites/enemies/chimera_boss_parts_meta.json"
-const CATGIRL_PATH := "res://assets/sprites/player/catgirl_anchor_96.png"
+const CATGIRL_PATH := "res://assets/sprites/player/catgirl_96_meta.json"
 
 var _rig: ModularRigController
 var _catgirl_sprite: Sprite2D
@@ -23,7 +23,7 @@ func _ready() -> void:
 		push_error(err)
 
 	_catgirl_sprite = Sprite2D.new()
-	_catgirl_sprite.texture = load(CATGIRL_PATH) as Texture2D
+	_catgirl_sprite.texture = SpriteMetadataLoader.load_character_sheet(CATGIRL_PATH)["sprite_frames"].get_frame_texture(&"idle", 0) as Texture2D
 	_catgirl_sprite.centered = false
 	_catgirl_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	_catgirl_sprite.position = Vector2(150 - 48, 328 - 86)

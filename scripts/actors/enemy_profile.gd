@@ -54,6 +54,7 @@ const FIELDS: Array[String] = [
 	"hurtbox_rects",
 	"attack_box",
 	"modular_rig_meta",
+	"sprite_meta",
 ]
 
 const INTEGER_FIELDS := {
@@ -146,10 +147,20 @@ static func validate(profile: Variant) -> String:
 		for r: Variant in rects:
 			if not _is_valid_rect(r):
 				return "hurtbox_rects 元素必须是正尺寸有限 Rect2"
-	if profile.has("modular_rig_meta"):
-		var rig_meta: Variant = profile["modular_rig_meta"]
-		if not (rig_meta is String) or str(rig_meta).strip_edges().is_empty():
-			return "modular_rig_meta 必须是非空 String"
+	if profile.has("modular_rig_meta") and profile.has("sprite_meta"):
+		return "sprite_meta 与 modular_rig_meta 互斥"
+	for field in ["sprite_meta", "modular_rig_meta"]:
+		if profile.has(field):
+			var path: Variant = profile[field]
+			var label := "%s.%s [%s]" % [profile.get("id", "EnemyProfile"), field, path]
+			if not path is String or not path.begins_with("res://"):
+				return label + " 路径必须以 res:// 开头"
+			var meta := ArtMetadata.read(path.trim_prefix("res://"))
+			if meta.is_empty():
+				return label + " 缺失或非法元数据"
+			var error := ArtMetadata.validate_sprite(meta) if field == "sprite_meta" else ArtMetadata.validate_rig(meta)
+			if not error.is_empty():
+				return label + " " + error
 	if profile.has("attack"):
 		return _validate_attack(profile["attack"])
 	return "" 

@@ -879,7 +879,7 @@ class ChargeDodgeTests(unittest.TestCase):
 
 
 class BattleControlsTests(unittest.TestCase):
-    def controls(self, states, *, floor=0, node=1, weapon="longsword"):
+    def controls(self, states, *, floor=0, node=1, weapon="longsword", timestamps=range(100, 150)):
         messages = queue.Queue()
         for state in states:
             messages.put("RUN_BATTLE_STATE " + json.dumps({
@@ -888,7 +888,7 @@ class BattleControlsTests(unittest.TestCase):
             }))
         messages.put(f"RUN_BATTLE_FRAMES floor={floor} node={node} fps=[]")
         keyboard = Mock()
-        with patch.object(subject.time, "monotonic", side_effect=range(100, 150)):
+        with patch.object(subject.time, "monotonic", side_effect=timestamps):
             subject.fight(Mock(), None, 45, keyboard, messages, floor, node, weapon)
         self.assertEqual(keyboard.update.call_args_list[-1], call(0, False, False))
         return keyboard.update.call_args_list[:-1]
@@ -929,6 +929,24 @@ class BattleControlsTests(unittest.TestCase):
             {"x": 280, "y": 229.925, "vx": 0, "foes": [[376.12, -366, True]]},
         ], floor=2, node=7, weapon="staff")
         self.assertEqual([entry.args[1] for entry in controls], [False, False, True])
+
+    def test_staff_dodge_releases_attack_and_holds_jump_through_delayed_input(self):
+        platform = {"x": 271, "y": 230, "vx": 0}
+        airborne = {**platform, "y": 215, "grounded": False}
+        controls = self.controls([
+            {**platform, "foes": [[377, -366, True]]},
+            airborne,
+            airborne,
+            airborne,
+            airborne,
+        ], floor=2, node=7, weapon="staff", timestamps=[
+            100, 100, 100, 100.1, 100.1, 100.2, 100.2,
+            100.29, 100.29, 100.46, 100.46, 100.60,
+        ])
+        self.assertEqual(controls, [
+            call(0, True, False), call(0, True, False), call(0, True, False),
+            call(0, True, False), call(0, False, False),
+        ])
 
     def test_staff_uses_platform_to_fight_humanoid_within_orb_range(self):
         self.assertEqual(self.controls([

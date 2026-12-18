@@ -1638,7 +1638,8 @@ def fight(
     # 远程命中会击退冲锋目标。按剩余距离再起跳，避免在目标重新逼近时落地。
     charge_near = RANGED_CHARGE_JUMP_NEAR_PIXELS if ranged else CHARGE_JUMP_NEAR_PIXELS
     charge_reaction = RANGED_CHARGE_JUMP_REACTION_SECONDS if ranged else CHARGE_JUMP_REACTION_SECONDS
-    jump_hold = 0.24 if ranged else 0.18
+    # 给模拟器留出按键送达延迟与玩家的可变跳高裁剪窗口。
+    jump_hold = 0.36
     opening = ChimeraOpening() if (floor, node) == (0, 7) else None
     try:
         while time.monotonic() < deadline:
@@ -1674,6 +1675,7 @@ def fight(
                 if not perched:
                     opening_move = climb_platform(player_x, grounded, can_jump)
             direction = 0
+            attack_requested = False
             if opening_move is not None:
                 direction, jump = opening_move
                 if jump:
@@ -1690,8 +1692,7 @@ def fight(
                     elif facing != toward:
                         direction = toward
                     elif now - attack_at >= attack_interval:
-                        attack_at = now
-                        attacks += 1
+                        attack_requested = True
                 if grounded and can_jump and (
                     should_jump_for_charge(
                         player_x, foes, near_pixels=charge_near, reaction_seconds=charge_reaction,
@@ -1700,8 +1701,13 @@ def fight(
                     jump_at = now
             if direction:
                 facing = direction
+            jumping = now - jump_at < jump_hold
+            staff_dodge = weapon_id == "staff" and jumping
+            if attack_requested and not staff_dodge:
+                attack_at = now
+                attacks += 1
             if keyboard:
-                keyboard.update(direction, now - jump_at < jump_hold, now - attack_at < hold_time)
+                keyboard.update(direction, jumping, not staff_dodge and now - attack_at < hold_time)
             else:
                 if now == jump_at:
                     tap_viewport(adb, mapping, 488, 294)

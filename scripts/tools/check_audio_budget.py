@@ -31,6 +31,33 @@ def read_json(path):
         raise ValueError(f"{path}: {exc}") from exc
 
 
+def _playback_key(entry_id, note):
+    return entry_id if note is None else f"{entry_id}:{note}"
+
+
+def _validate_sfx_row(name, entry, expected_note, row):
+    entry_id = entry["id"]
+    if row.get("id") != entry_id:
+        raise ValueError(f"assets/audio/audio_manifest.json {name} id={row.get('id')!r} "
+                         f"与登记 id={entry_id!r} 不匹配")
+    if expected_note is None:
+        if "note" in row:
+            raise ValueError(f"assets/audio/audio_manifest.json {name} id={entry_id!r} "
+                             f"不应包含 note={row.get('note')!r}")
+    elif "note" not in row or row.get("note") != expected_note:
+        raise ValueError(f"assets/audio/audio_manifest.json {name} id={entry_id!r} "
+                         f"note={row.get('note')!r} 与登记 note={expected_note!r} 不匹配")
+    expected_priority = entry.get("priority")
+    actual_priority = row.get("priority")
+    if expected_priority is None:
+        if "priority" in row:
+            raise ValueError(f"assets/audio/audio_manifest.json {name} id={entry_id!r} "
+                             f"不应包含 priority={actual_priority!r}")
+    elif "priority" not in row or type(actual_priority) is not int or actual_priority != expected_priority:
+        raise ValueError(f"assets/audio/audio_manifest.json {name} id={entry_id!r} "
+                         f"priority={actual_priority!r} 与登记 priority={expected_priority!r} 不匹配")
+
+
 def inventory(spec, manifest):
     registered, rows = {}, {}
     for kind, key in (("sfx", "sfx"), ("bgm", "bgm_registry")):
@@ -38,31 +65,58 @@ def inventory(spec, manifest):
         records = manifest.get(kind, [])
         if not isinstance(entries, list) or not isinstance(records, list):
             raise ValueError(f"{kind} 登记与实测清单须为数组")
-        ids = set()
+        ids, playback_keys, expected_notes = set(), set(), {}
         extension = "ogg" if kind == "bgm" else "wav"
         for entry in entries:
-            if kind == "bgm":
-                if not entry.get("id") or entry["id"] in ids:
-                    raise ValueError("重复或缺失 BGM ID")
-                ids.add(entry["id"])
-                if entry.get("status") == "pending":
-                    continue
-            names = ([name for name, _, _ in outputs(entry)] if kind == "sfx"
-                     else [entry.get("path", entry.get("output"))])
-            if not names:
-                raise ValueError(f"空输出 {entry}")
-            for name in names:
-                if not re.fullmatch(rf"assets/audio/{kind}/(?:[a-z0-9_-]+/)*[a-z0-9_-]+\.{extension}", name):
+            if not isinstance(entry, dict):
+                raise ValueError(f"data/audio_spec.json {key} 条目须为对象")
+            entry_id = entry.get("id")
+            if not isinstance(entry_id, str) or not entry_id or entry_id.strip() != entry_id or ":" in entry_id:
+                raise ValueError(f"data/audio_spec.json {key} 非法 id={entry_id!r}")
+            if entry_id in ids:
+                raise ValueError(f"data/audio_spec.json {key} 重复 id={entry_id!r}")
+            ids.add(entry_id)
+            if kind == "bgm" and entry.get("status") == "pending":
+                continue
+            if kind == "sfx" and "priority" in entry and type(entry["priority"]) is not int:
+                raise ValueError(f"data/audio_spec.json {key} id={entry_id!r} 非法 priority={entry['priority']!r}")
+            items = ([(name, note) for name, note, _ in outputs(entry)] if kind == "sfx"
+                     else [(entry.get("path", entry.get("output")), None)])
+            if not items:
+                raise ValueError(f"data/audio_spec.json {key} id={entry_id!r} 空输出")
+            for name, note in items:
+                if not isinstance(name, str) or not re.fullmatch(
+                        rf"assets/audio/{kind}/(?:[a-z0-9_-]+/)*[a-z0-9_-]+\.{extension}", name):
                     raise ValueError(f"非法音频路径 {name}")
                 if name in registered:
                     raise ValueError(f"重复登记 {name}")
+                if kind == "sfx":
+                    if note is not None and (not isinstance(note, str) or not note or note.strip() != note or ":" in note):
+                        raise ValueError(f"data/audio_spec.json {key} id={entry_id!r} 非法 note={note!r}")
+                    pkey = _playback_key(entry_id, note)
+                    if pkey in playback_keys:
+                        raise ValueError(f"data/audio_spec.json {key} {name} id={entry_id!r} 重复播放键 {pkey!r}")
+                    playback_keys.add(pkey)
                 registered[name] = entry
+                expected_notes[name] = note
+        seen_keys = set()
         for row in records:
-            name = row["path"]
-            if name in rows or name not in registered or not name.startswith(f"assets/audio/{kind}/"):
+            if not isinstance(row, dict):
+                raise ValueError(f"assets/audio/audio_manifest.json {kind} 清单条目须为对象")
+            name = row.get("path")
+            if not isinstance(name, str) or name in rows or name not in registered or not name.startswith(f"assets/audio/{kind}/"):
                 raise ValueError(f"清单重复或未登记 {name}")
-            if kind == "bgm" and row.get("id") != registered[name]["id"]:
-                raise ValueError(f"BGM ID 不匹配 {name}")
+            entry = registered[name]
+            if kind == "bgm":
+                if row.get("id") != entry["id"]:
+                    raise ValueError(f"assets/audio/audio_manifest.json {name} id={row.get('id')!r} "
+                                     f"与登记 id={entry['id']!r} 不匹配")
+            else:
+                _validate_sfx_row(name, entry, expected_notes[name], row)
+                pkey = _playback_key(row["id"], row.get("note"))
+                if pkey in seen_keys:
+                    raise ValueError(f"assets/audio/audio_manifest.json {name} id={row['id']!r} 重复播放键 {pkey!r}")
+                seen_keys.add(pkey)
             rows[name] = row
     return registered, rows
 

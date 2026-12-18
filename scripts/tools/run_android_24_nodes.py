@@ -164,8 +164,22 @@ SHOP_SERVICE_FILL_RGB = (31, 28, 41)
 REST_BACKGROUND_PROBE = (14.0, 340.0)
 EVENT_SCREEN_PROBE = (10.0, 350.0)
 EVENT_RESULT_PROBE = (24.0, 114.0)
-# EventView.Result 为 Color(0.13, 0.18, 0.23)。
+# EventView.Result 为 Color(0.13, 0.18, 0.23)，保留旧基线判态。
 EVENT_RESULT_RGB = (33, 46, 59)
+# EventView.apply_ui_theme 把 Screen、Modal、Result 都改成
+# UiThemeCatalog.COLORS[theme][0] 并置 alpha=1；Result/Continue 用 [1] 卡片色。
+EVENT_THEME_BACKGROUND_RGB = {
+    "theme_a": (24, 41, 68),      # #182944
+    "theme_b": (255, 243, 216),   # #fff3d8
+    "theme_c": (20, 29, 48),      # #141d30f5 背景 alpha 置 1
+}
+EVENT_THEME_CARD_RGB = {
+    "theme_a": (241, 223, 185),   # #f1dfb9
+    "theme_b": (245, 214, 164),   # #f5d6a4
+    "theme_c": (36, 50, 73),      # #243249
+}
+# Result/Continue 按钮绝对 (34,270)-(606,320)；取右侧空白填充，避开左对齐文字。
+EVENT_RESULT_CONTINUE_PROBE = (580.0, 290.0)
 
 # 采样源分列：应用渲染完成帧与显示合成器帧时间不得互相回填。
 RENDERED_FPS_SOURCE = "Godot RenderingServer.frame_post_draw"
@@ -549,13 +563,34 @@ def is_rest_screen(raw: bytes, mapping: ViewportMapping) -> bool:
 
 
 def is_event_screen(raw: bytes, mapping: ViewportMapping) -> bool:
-    """EventView 整屏背景色探针。"""
-    return at_color(raw, mapping, *EVENT_SCREEN_PROBE, EVENT_SCREEN_RGB)
+    """EventView 整屏背景色探针：兼容旧基线与 A/B/C 三主题背景色。"""
+    if at_color(raw, mapping, *EVENT_SCREEN_PROBE, EVENT_SCREEN_RGB):
+        return True
+    return any(
+        at_color(raw, mapping, *EVENT_SCREEN_PROBE, background)
+        for background in EVENT_THEME_BACKGROUND_RGB.values()
+    )
 
 
 def is_event_result_screen(raw: bytes, mapping: ViewportMapping) -> bool:
-    """EventView.Result 面板的填充色探针。"""
-    return at_color(raw, mapping, *EVENT_RESULT_PROBE, EVENT_RESULT_RGB)
+    """EventView.Result 面板探针：保留旧基线并区分同主题选择页与致死弹窗。
+
+    A/B/C 主题下 Result 与 Screen/Modal 共用背景色，因此必须同时命中
+    同主题背景下的 Result 面板与 Continue 卡片填充才判定为结果页。
+    """
+    if at_color(raw, mapping, *EVENT_RESULT_PROBE, EVENT_RESULT_RGB):
+        return True
+    for theme_id, background in EVENT_THEME_BACKGROUND_RGB.items():
+        if (
+            at_color(raw, mapping, *EVENT_SCREEN_PROBE, background)
+            and at_color(raw, mapping, *EVENT_RESULT_PROBE, background)
+            and at_color(
+                raw, mapping, *EVENT_RESULT_CONTINUE_PROBE,
+                EVENT_THEME_CARD_RGB[theme_id],
+            )
+        ):
+            return True
+    return False
 
 
 def parse_pss_kb(meminfo: str) -> int | None:

@@ -917,7 +917,7 @@ def render_contact_sheet(poses: Sequence[Image.Image], weapon_sheet: Image.Image
 
 
 def bake(repo_root: Path, contact_sheet_path: Optional[Path] = None) -> dict:
-    anchor_path = repo_root / "assets/sprites/player/catgirl_anchor_96.png"
+    anchor_path = repo_root / "docs/images/anchors/catgirl_anchor_96.png"
     body_out = repo_root / "assets/sprites/player/catgirl_body_96_sheet.png"
     weapon_out = repo_root / "assets/sprites/player/catgirl_weapons_96_sheet.png"
     meta_out = repo_root / "assets/sprites/player/catgirl_96_meta.json"

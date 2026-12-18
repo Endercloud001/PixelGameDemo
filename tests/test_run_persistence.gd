@@ -794,7 +794,7 @@ func test_v1_terminal_receipt_credits_meta_v1_once_and_cleans_slot() -> void:
 	_spawn()
 	assert_int(RunSaveCodec.store(_root, SLOT).read().status).is_equal(SaveStore.Status.EMPTY)
 	var paid := meta.read().envelope
-	assert_int(paid["schema_version"]).is_equal(2)
+	assert_int(paid["schema_version"]).is_equal(3)
 	assert_int(paid["payload"]["meta_currency"]).is_equal(9)
 	assert_str(paid["payload"]["settled_run_ids_by_slot"][SLOT]).is_equal("legacy-run")
 	_run.free()

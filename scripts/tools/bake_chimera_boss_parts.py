@@ -321,7 +321,7 @@ def render_qa_sheet(repo_root: Path, atlas: Image.Image, out_path: Path) -> None
     d.rectangle((0, floor_y, 640, 360), fill=(52, 58, 72, 255))
     d.line((0, floor_y, 640, floor_y), fill=(116, 128, 152, 255))
     # Place Catgirl 96x96 (bottom-center pivot at (150, 328))
-    cat_path = repo_root / "assets/sprites/player/catgirl_anchor_96.png"
+    cat_path = repo_root / "docs/images/anchors/catgirl_anchor_96.png"
     if cat_path.exists():
         cat = Image.open(cat_path).convert("RGBA")
         vp.alpha_composite(cat, (150 - 48, floor_y - 86))

@@ -1,0 +1,17 @@
+{
+  "l1_ancient": {
+    "prototype_theme": "default"
+  },
+  "l2a_baroque": {
+    "prototype_theme": "fantasy_beast"
+  },
+  "l2b_lab": {
+    "prototype_theme": "robot"
+  },
+  "l2b_boss_industrial": {
+    "prototype_theme": "robot"
+  },
+  "l3_ancient_city": {
+    "prototype_theme": "default"
+  }
+}

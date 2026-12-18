@@ -179,7 +179,7 @@ def save_indexed_png(img: Image.Image, out_path: Path) -> int:
 
 def render_qa_sheet(repo_root: Path, theme_images: Dict[str, Image.Image], out_path: Path) -> None:
     """Render 3-theme structural alignment preview at 640x360 scale with Catgirl 96x96."""
-    cat_path = repo_root / "assets/sprites/player/catgirl_anchor_96.png"
+    cat_path = repo_root / "docs/images/anchors/catgirl_anchor_96.png"
     cat = Image.open(cat_path).convert("RGBA") if cat_path.exists() else None
     pw, ph = 384, 200
     pad = 12

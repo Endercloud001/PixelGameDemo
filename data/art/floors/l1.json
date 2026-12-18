@@ -1,0 +1,33 @@
+{
+  "enemy_sprites": {
+    "fern_beetle": {
+      "tier": "regular_enemy",
+      "pngs": [
+        "assets/sprites/enemies/regular_enemy/fern_beetle/fern_beetle_sheet.png"
+      ],
+      "meta_json": "assets/sprites/enemies/regular_enemy/fern_beetle/fern_beetle_meta.json"
+    }
+  },
+  "boss_prototypes": {
+    "chimera_boss": {
+      "atlas_png": "assets/sprites/enemies/chimera_boss_parts.png",
+      "meta_json": "assets/sprites/enemies/chimera_boss_parts_meta.json",
+      "prototype_dir": "prototypes/boss_chimera_rig",
+      "target_visual_size_px": [
+        208,
+        206
+      ],
+      "parts": [
+        "rear_leg",
+        "tail",
+        "torso",
+        "botanical_patch",
+        "head_idle",
+        "head_roar",
+        "front_arm_idle",
+        "front_arm_slam",
+        "claw_smear"
+      ]
+    }
+  }
+}

@@ -68,15 +68,14 @@ func test_theme_id_binds_to_the_floor_two_route_variant() -> void:
 	for seed_value in [fantasy_seed, robot_seed]:
 		var route := RouteGenerator.generate(seed_value)
 		var variant: String = RouteGenerator.node_at(route, 1, 0)["variant"]
-		assert_str(RunController.battle_theme_id(route, 1, 0)).is_equal(variant)
-		# 二层全部节点统一同一个主题。
 		for node_index in RouteGenerator.NODES_PER_FLOOR:
-			assert_str(RunController.battle_theme_id(route, 1, node_index)).is_equal(variant)
-		# 首层与三层变体为空，保持默认主题。
-		for floor_index in [0, 2]:
-			for node_index in [0, 3, 7]:
-				assert_str(RunController.battle_theme_id(route, floor_index, node_index)) \
-					.is_equal(RoomTheme.DEFAULT)
+			var expected := "l2a_baroque"
+			if variant == RoomTheme.ROBOT:
+				expected = "l2b_boss_industrial" if node_index == 7 else "l2b_lab"
+			assert_str(RunController.battle_theme_id(route, 1, node_index)).is_equal(expected)
+		for node_index in [0, 3, 7]:
+			assert_str(RunController.battle_theme_id(route, 0, node_index)).is_equal("l1_ancient")
+			assert_str(RunController.battle_theme_id(route, 2, node_index)).is_equal("l3_ancient_city")
 
 	assert_str(RunController.battle_theme_id([], 1, 0)).is_equal(RoomTheme.DEFAULT)
 	var crafted := [{"floor_index": 1, "node_index": 0, "type": "combat", "variant": "bogus"}]
@@ -155,14 +154,14 @@ func test_floor_two_entry_uses_the_variant_theme_and_replays_with_the_same_seed(
 	var run := scene_runner(auto_free(RunSceneFixture.instantiate())).scene() as RunController
 
 	var fantasy_room := await _enter_floor_two(run, fantasy_seed)
-	assert_str(fantasy_room.get_theme_id()).is_equal(RoomTheme.FANTASY_BEAST)
+	assert_str(fantasy_room.get_theme_id()).is_equal("l2a_baroque")
 	var fantasy_snapshot := fantasy_room.get_theme_snapshot()
 	var fantasy_layout := _collision_layout(fantasy_room)
 	assert_int(fantasy_room.get_theme_decor_count()).is_greater(0)
 
 	# 同种子复现：主题、颜色与装饰逐项一致，碰撞布局也一致。
 	var replay_room := await _enter_floor_two(run, fantasy_seed)
-	assert_str(replay_room.get_theme_id()).is_equal(RoomTheme.FANTASY_BEAST)
+	assert_str(replay_room.get_theme_id()).is_equal("l2a_baroque")
 	var replay_snapshot := replay_room.get_theme_snapshot()
 	assert_that(replay_snapshot["background"]).is_equal(fantasy_snapshot["background"])
 	assert_that(replay_snapshot["floor"]).is_equal(fantasy_snapshot["floor"])
@@ -173,7 +172,7 @@ func test_floor_two_entry_uses_the_variant_theme_and_replays_with_the_same_seed(
 
 	# 机器人变体：同一碰撞布局、不同视觉主题。
 	var robot_room := await _enter_floor_two(run, robot_seed)
-	assert_str(robot_room.get_theme_id()).is_equal(RoomTheme.ROBOT)
+	assert_str(robot_room.get_theme_id()).is_equal("l2b_lab")
 	var robot_snapshot := robot_room.get_theme_snapshot()
 	assert_that(robot_snapshot["background"]).is_not_equal(fantasy_snapshot["background"])
 	assert_that(robot_snapshot["floor"]).is_not_equal(fantasy_snapshot["floor"])

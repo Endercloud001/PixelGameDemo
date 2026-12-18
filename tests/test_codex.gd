@@ -25,7 +25,7 @@ func test_complete_book() -> void:
 	var all := {"unlocked_nodes": [22]}
 	assert_int(catalog.ids("contracts").size()).is_equal(96)
 	assert_int(catalog.ids("events").size()).is_equal(31)
-	assert_int(catalog.ids("enemies").size()).is_equal(16)
+	assert_int(catalog.ids("enemies").size()).is_equal(43)
 	var raw: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(CodexCatalog.PATH))
 	var variants := []
 	for entry: Dictionary in raw.contracts.values():
@@ -35,20 +35,90 @@ func test_complete_book() -> void:
 		assert_bool(c.id in variants).is_true()
 	for event: Dictionary in EventCatalog.events():
 		assert_str(catalog.card("events", event.id, all).title).is_equal(event.title)
-	for family: Dictionary in EnemyWaveCatalog.PROFILES.values():
-		for profile: Dictionary in family.values():
-			assert_str(catalog.card("enemies", profile.id, all).mechanism).contains(str(profile.max_health))
+	var mainframe := catalog.card("enemies", "central_mainframe", all)
+	assert_str(mainframe.mechanism).contains("三批召唤").contains("每清一批扣一段")
+	var wardens := catalog.card("enemies", "wardens", all)
+	assert_str(wardens.mechanism).contains("低扫").contains("落点").contains("横射").contains("36、44、52帧")
 	for chapter in CodexCatalog.CHAPTERS:
 		for id in catalog.ids(chapter):
 			var card := catalog.card(chapter, id, all)
 			assert_str(card.mechanism).is_not_empty()
 			assert_int(card.archive.count("。")).is_equal(2)
 			assert_str(card.note).is_not_empty()
+	assert_str(CodexCatalog.validate(raw)).is_empty()
 	raw.contracts.move_speed.variants.pop_back()
-	assert_str(CodexCatalog.validate(raw)).is_not_empty()
+	assert_str(CodexCatalog.validate(raw)).contains("契约档位不符").contains("codex_entries.json").contains("move_speed/variants")
 	raw = JSON.parse_string(FileAccess.get_file_as_string(CodexCatalog.PATH))
 	raw.events.blood_scale.note = " "
-	assert_str(CodexCatalog.validate(raw)).is_not_empty()
+	assert_str(CodexCatalog.validate(raw)).contains("条目字段无效").contains("codex_entries.json").contains("blood_scale/note")
+
+
+func _copy_codex_files() -> String:
+	assert_int(DirAccess.make_dir_recursive_absolute(_root)).is_equal(OK)
+	var base := CodexCatalog.PATH.get_base_dir()
+	var index_name := CodexCatalog.PATH.get_file()
+	for name in ["codex_l1.json", "codex_l2a.json", "codex_l2b.json", "codex_l3.json", index_name]:
+		var source := ProjectSettings.globalize_path(base.path_join(name))
+		assert_int(DirAccess.copy_absolute(source, _root.path_join(name))).is_equal(OK)
+	return _root.path_join(index_name)
+
+
+func _replace_once(text: String, needle: String, replacement: String) -> String:
+	var pos := text.find(needle)
+	assert_int(pos).is_greater_equal(0)
+	return text.substr(0, pos) + replacement + text.substr(pos + needle.length())
+
+
+func test_index_and_entry_failures_report_source_id_and_field() -> void:
+	var path := _copy_codex_files()
+	var catalog := CodexCatalog.new()
+	var original := FileAccess.get_file_as_string(path)
+
+	var file := FileAccess.open(path, FileAccess.WRITE)
+	file.store_string(_replace_once(original, '"contracts": {', '"": 1, "": 2, "contracts": {'))
+	file.close()
+	assert_str(catalog.load_book(path)).contains("codex_entries.json").contains("重复键").contains('""')
+
+	file = FileAccess.open(path, FileAccess.WRITE)
+	file.store_string(_replace_once(original, '"move_speed": {', '"move_speed": {"title": "x"}, "move_speed": {'))
+	file.close()
+	assert_str(catalog.load_book(path)).contains("codex_entries.json").contains("重复键").contains("contracts/move_speed")
+
+	file = FileAccess.open(path, FileAccess.WRITE)
+	file.store_string("{bad json")
+	file.close()
+	assert_str(catalog.load_book(path)).contains("codex_entries.json")
+
+	var raw: Dictionary = JSON.parse_string(original)
+	raw.erase("events")
+	assert_str(CodexCatalog.validate(raw)).contains("图鉴章节无效").contains("codex_entries.json").contains("events")
+
+	raw = JSON.parse_string(original)
+	raw.contracts.move_speed.mechanism = "只有一行"
+	assert_str(CodexCatalog.validate(raw)).contains("契约档位不符").contains("codex_entries.json").contains("move_speed/mechanism")
+
+	raw = JSON.parse_string(original)
+	raw.contracts.move_speed.author = "未知"
+	assert_str(CodexCatalog.validate(raw)).contains("手记格式无效").contains("codex_entries.json").contains("move_speed/author")
+
+	raw = JSON.parse_string(original)
+	raw.events.blood_scale.archive = "只有一句。"
+	assert_str(CodexCatalog.validate(raw)).contains("手记格式无效").contains("codex_entries.json").contains("blood_scale/archive")
+
+	raw = JSON.parse_string(original)
+	raw.events.blood_scale.title = "错名"
+	assert_str(CodexCatalog.validate(raw)).contains("条目名称不符").contains("codex_entries.json").contains("blood_scale/title")
+
+	raw = JSON.parse_string(original)
+	raw.contracts.erase("move_speed")
+	raw.contracts["bogus_contract"] = {}
+	assert_str(CodexCatalog.validate(raw)).contains("缺少条目").contains("codex_entries.json").contains("move_speed")
+
+	assert_str(CodexCatalog._catalog_completeness_error(175, 31))\
+		.contains("实战目录不完整").contains(ContractDraft.CATALOG_PATH).contains("contracts")
+	assert_str(CodexCatalog._catalog_completeness_error(176, 30))\
+		.contains("实战目录不完整").contains(EventCatalog.PATH).contains("events")
+	assert_str(CodexCatalog._catalog_completeness_error(176, 31)).is_empty()
 
 
 func test_unlock_does_not_forge_progress() -> void:
@@ -81,7 +151,7 @@ func test_battle_and_draft_registered_before_choice_across_slots() -> void:
 		assert_int(meta.status).is_equal(SaveStore.Status.OK)
 		if meta.status != SaveStore.Status.OK:
 			return
-		assert_int(meta.envelope.payload.encountered.enemies.count("chaser")).is_equal(1)
+		assert_int(meta.envelope.payload.encountered.enemies.count("fern_beetle")).is_equal(1)
 		room.parameters.edit("enemy.death_fade_ticks", 2)
 		await get_tree().physics_frame
 		Battle.defeat_all(room)
@@ -169,7 +239,7 @@ func test_book_from_title_settings() -> void:
 	book.get_node("events").pressed.emit()
 	assert_str(book.get_node("Progress").text).contains("0 / 31")
 	book.get_node("enemies").pressed.emit()
-	assert_str(book.get_node("Progress").text).contains("0 / 16")
+	assert_str(book.get_node("Progress").text).contains("0 / 43")
 	book.get_node("Back").pressed.emit()
 	assert_bool(settings.is_menu_open()).is_true()
 	assert_bool(book.visible).is_false()
@@ -217,7 +287,7 @@ func test_pause_book_touch_and_escape_stay_in_settings() -> void:
 		touch.position = book.get_node("enemies").get_global_rect().get_center()
 		run.get_viewport().push_input(touch, true)
 	assert_str(book.get_node("Progress").text).contains("怪物")
-	assert_str(book.get_node("Mechanism").text).contains("生命30")
+	assert_str(book.get_node("Mechanism").text).contains("压低前足").contains("短扑咬")
 	var escape := InputEventKey.new()
 	escape.keycode = KEY_ESCAPE
 	escape.pressed = true

@@ -3,6 +3,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -125,7 +126,13 @@ class DispatchSubprocessTests(unittest.TestCase):
 
     def setUp(self) -> None:
         self._tmp = tempfile.TemporaryDirectory()
-        self.tmp = Path(self._tmp.name)
+        self.tmp = Path(self._tmp.name).resolve()
+        self.parent = self.tmp
+        # pre-commit 会传入真实仓库的 GIT_INDEX_FILE，临时仓库必须隔离。
+        self.env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+        self.env["GIT_CONFIG_GLOBAL"] = os.devnull
+        self.env["GIT_CONFIG_NOSYSTEM"] = "1"
+        self.env["GIT_CEILING_DIRECTORIES"] = str(self.tmp.parent)
         self.stub = self.tmp / "orchestration"
         self.stub.write_text(STUB_SOURCE, encoding="utf-8", newline="\n")
         self.out = self.tmp / "args.json"
@@ -135,7 +142,7 @@ class DispatchSubprocessTests(unittest.TestCase):
 
     def dispatch(self, *argv: str, exit_code: int = 0, orca: str | None = None):
         env = {
-            **os.environ,
+            **self.env,
             "ORCA_CLI_COMMAND": sys.executable if orca is None else orca,
             "ORCA_STUB_OUT": str(self.out),
             "ORCA_STUB_EXIT": str(exit_code),
@@ -144,7 +151,7 @@ class DispatchSubprocessTests(unittest.TestCase):
         }
         return subprocess.run(
             [sys.executable, "-B", str(DISPATCH), *argv],
-            cwd=self.tmp,
+            cwd=self.parent,
             capture_output=True,
             text=True,
             encoding="utf-8",
@@ -154,6 +161,78 @@ class DispatchSubprocessTests(unittest.TestCase):
 
     def payload(self) -> dict:
         return json.loads(self.out.read_text(encoding="utf-8"))
+
+    def git(self, *args):
+        return subprocess.check_output(
+            ["git", *args], cwd=self.parent,
+            env=self.env,
+        ).decode("utf-8").strip()
+
+    def init_parent(self):
+        self.git("init", "-q")
+        self.stub.write_text(
+            'import subprocess, sys\n'
+            'if "--worktree=new-child" in sys.argv:\n'
+            '    subprocess.run(["git", "worktree", "add", "-q", "--detach", "child"], check=True)\n'
+            + STUB_SOURCE, encoding="utf-8",
+        )
+        self.git("add", "orchestration")
+        self.git("-c", "user.name=test", "-c", "user.email=test@example.org",
+                 "commit", "-qm", "baseline")
+
+    def test_unknown_parent_index_fails_closed(self):
+        result = self.dispatch(*AGENT_ARGS, "--", "--worktree=new-child")
+        self.assertEqual(2, result.returncode, result.stderr)
+        self.assertIn("无法确认父工作树索引", result.stderr)
+        self.assertFalse(self.out.exists())
+
+    def test_locked_parent_stops_before_orca(self):
+        self.init_parent()
+        lock = self.parent / ".git" / "index.lock"
+        lock.write_bytes(b"busy")
+        result = self.dispatch(*AGENT_ARGS, "--", "--worktree", "new-child")
+        self.assertEqual(2, result.returncode, result.stderr)
+        self.assertIn(str(lock), result.stderr)
+        self.assertFalse(self.out.exists())
+        self.assertEqual(b"busy", lock.read_bytes())
+
+    def test_linked_parent_recovers_then_retry_reuses_child(self):
+        self.init_parent()
+        self.git("worktree", "add", "-q", "--detach", "linked parent")
+        self.parent /= "linked parent"
+        index = Path(self.git("rev-parse", "--absolute-git-dir")) / "index"
+        lock = index.with_name("index.lock")
+        head = self.git("rev-parse", "HEAD")
+        original = index.read_bytes()
+        trees = self.git("worktree", "list", "--porcelain")
+        with subprocess.Popen(
+            ["git", "update-index", "--stdin"], cwd=self.parent, stdin=subprocess.PIPE,
+            env=self.env,
+        ) as sync:
+            deadline = time.monotonic() + 5
+            while not lock.exists() and time.monotonic() < deadline and sync.poll() is None:
+                time.sleep(0.01)
+            self.assertTrue(lock.exists())
+            result = self.dispatch(*AGENT_ARGS, "--", "--worktree=new-child")
+            self.assertEqual(2, result.returncode, result.stderr)
+            self.assertIn(str(lock), result.stderr)
+            self.assertTrue(lock.exists())
+            self.assertFalse(self.out.exists())
+            self.assertEqual(trees, self.git("worktree", "list", "--porcelain"))
+            self.assertEqual(original, index.read_bytes())
+            sync.communicate(timeout=5)
+            self.assertEqual(0, sync.returncode)
+        result = self.dispatch(*AGENT_ARGS, "--", "--worktree=new-child")
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertEqual("--worktree=new-child", self.payload()["argv"][-1])
+        after = self.git("worktree", "list", "--porcelain")
+        self.assertEqual(3, len(after.split("\n\n")))
+        retry = self.dispatch(*AGENT_ARGS, "--", "--task", "task_example", "--retry-of=ctx_original")
+        self.assertEqual(0, retry.returncode, retry.stderr)
+        self.assertEqual("--retry-of=ctx_original", self.payload()["argv"][-1])
+        self.assertEqual(head, self.git("rev-parse", "HEAD"))
+        self.assertEqual(original, index.read_bytes())
+        self.assertEqual(after, self.git("worktree", "list", "--porcelain"))
 
     def test_argv_round_trip_keeps_chinese_spaces_json_and_quotes(self) -> None:
         spec_text = '包含 "双引号" 与 {"k": "值"} 的正文\n第二行'

@@ -12,6 +12,8 @@ import sys
 import tempfile
 from pathlib import Path
 
+from art_catalog import load_catalog
+
 ROOT = Path(__file__).resolve().parents[2]
 ASF = ROOT / "third_party/agent-sprite-forge/skills"
 PIXEL = ASF / "codeart2d/scripts/pixel_qa.py"
@@ -24,15 +26,17 @@ def read_json(path: Path) -> dict:
 
 
 def registered_assets(root: Path) -> dict[Path, Grid]:
-    spec = read_json(root / "data/art_spec.json")
-    player = spec["player_catgirl"]
-    meta = read_json(root / player["meta_json"])
-    assets = {root / player["anchor_png"]: None}
-    for key in ("body_sheet", "weapon_sheet"):
-        sheet = meta[key]
-        if sheet["path"] != player[key + "_png"]:
-            raise ValueError(f"{key}: art_spec and metadata paths disagree")
-        assets[root / sheet["path"]] = (sheet["rows"], sheet["columns"])
+    spec = load_catalog(root)
+    assets = {}
+    for row in spec["playable_characters"].values():
+        # anchor_png 只供离线风格比对，不作运行时图集。
+        if "anchor_png" in row:
+            assets[root / row["anchor_png"]] = None
+        for player in row.get("outfits", {}).values():
+            meta = read_json(root / player["meta_json"])
+            for key in ("body_sheet", "weapon_sheet"):
+                sheet = meta[key]
+                assets[root / sheet["path"]] = (sheet["rows"], sheet["columns"])
     for enemy in spec["enemy_sprites"].values():
         for path in enemy["pngs"]:
             assets[root / path] = None

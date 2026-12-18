@@ -113,128 +113,22 @@
     "total_art_budget_bytes": 2000000,
     "png_compression_policy": "indexed_palette_or_rgba_optimized"
   },
-  "player_catgirl": {
-    "id": "catgirl",
-    "anchor_png": "assets/sprites/player/catgirl_anchor_96.png",
-    "body_sheet_png": "assets/sprites/player/catgirl_body_96_sheet.png",
-    "weapon_sheet_png": "assets/sprites/player/catgirl_weapons_96_sheet.png",
-    "meta_json": "assets/sprites/player/catgirl_96_meta.json",
-    "pose_count": 27,
-    "weapon_slots": [
-      "longsword",
-      "dual_blades",
-      "bow",
-      "staff"
-    ],
-    "actions": {
-      "idle": {
-        "frames": [
-          0,
-          1,
-          2,
-          1
-        ],
-        "loop": true
-      },
-      "run": {
-        "frames": [
-          3,
-          4,
-          5,
-          6,
-          7,
-          8
-        ],
-        "loop": true
-      },
-      "stop": {
-        "frames": [
-          9,
-          10,
-          11
-        ],
-        "loop": false
-      },
-      "attack": {
-        "frames": [
-          12,
-          13,
-          14,
-          15
-        ],
-        "loop": false
-      },
-      "jump": {
-        "frames": [
-          16,
-          17,
-          18,
-          19,
-          20,
-          21
-        ],
-        "loop": false
-      },
-      "land": {
-        "frames": [
-          19,
-          20,
-          21
-        ],
-        "loop": false
-      },
-      "hurt": {
-        "frames": [
-          22,
-          23,
-          24
-        ],
-        "loop": false
-      },
-      "knockback": {
-        "frames": [
-          22,
-          25,
-          26,
-          24
-        ],
-        "loop": false
-      }
-    }
-  },
-  "enemy_sprites": {
-    "fern_beetle": {
-      "tier": "regular_enemy",
-      "pngs": [
-        "assets/sprites/enemies/regular_enemy/fern_beetle/fern_beetle_sheet.png"
-      ]
-    }
-  },
-  "boss_prototypes": {
-    "chimera_boss": {
-      "atlas_png": "assets/sprites/enemies/chimera_boss_parts.png",
-      "meta_json": "assets/sprites/enemies/chimera_boss_parts_meta.json",
-      "prototype_dir": "prototypes/boss_chimera_rig",
-      "target_visual_size_px": [
-        208,
-        206
-      ],
-      "parts": [
-        "rear_leg",
-        "tail",
-        "torso",
-        "botanical_patch",
-        "head_idle",
-        "head_roar",
-        "front_arm_idle",
-        "front_arm_slam",
-        "claw_smear"
-      ]
-    }
-  },
   "art_direction_gate": {
     "current_assets_status": "prototype_structural_only",
     "require_user_art_grilling_before_final": true,
     "note": "当前仓库中的精灵与 Boss 部件仅用于验证 1:1 比例、锚点、部件驱动、多判定框与 APK 字节预算；全部敌人、场景与 UI 的最终视觉形象须待独立美术定案访谈后再投入正式绘制。"
+  },
+  "playable_characters": {
+    "hermo": "data/art/characters/hermo.json",
+    "lina": "data/art/characters/lina.json",
+    "gnosis": "data/art/characters/gnosis.json",
+    "lumi": "data/art/characters/lumi.json"
+  },
+  "room_themes": "data/art/rooms.json",
+  "floors": {
+    "l1": "data/art/floors/l1.json",
+    "l2a": "data/art/floors/l2a.json",
+    "l2b": "data/art/floors/l2b.json",
+    "l3": "data/art/floors/l3.json"
   }
 }

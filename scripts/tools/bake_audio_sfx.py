@@ -119,6 +119,8 @@ def bake_one(root, entry, defaults, rules, path, note, index):
                harsh_band_3k_6k_ratio=round(harsh, 6),
                audit={k: audit[k] for k in ("ok", "warnings", "notes")},
                sha256=hashlib.sha256(path.read_bytes()).hexdigest())
+    if "priority" in entry:
+        row["priority"] = entry["priority"]
     if take:
         row["render_audit"] = take["checks"]
         row["render_lufs_max"] = take["lufs_max"]

@@ -59,8 +59,8 @@
         "assets/sprites/enemies/regular_enemy/fern_beetle/fern_beetle_sheet.png",
         "assets/sprites/enemies/regular_enemy/fern_beetle/fern_beetle_meta.json"
       ],
-      "pipeline": "agent-sprite-forge v0.7.0 (pixel_look ask-redraw/redraw + palette_tool build/apply + pixel_motion breath + import_asf_clip.py)",
-      "notes": "阶段 5.5 端到端样片验证：AI 辅助生成平涂母版与标尺重绘，经离线确定性像素反读、23 色受控色板锁定与 2 帧呼吸待机打包产出。"
+      "pipeline": "scripts/tools/bake_fern_beetle_sheet.py，离线确定性绘制，经 Agent Sprite Forge 像素检查",
+      "notes": "阶段 5.5 曾用 AI 与 Agent Sprite Forge 试作平涂母版及呼吸待机。当前阶段 7 运行图集由项目脚本重画为 17 色、11 帧，含待机、移动、压低前足和扑咬。"
     }
   ],
   "bgm_adaptations": [

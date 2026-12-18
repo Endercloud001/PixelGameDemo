@@ -4,6 +4,8 @@ extends RefCounted
 const CHARACTERS := ["hermo", "lina", "gnosis", "lumi"]
 const FLOORS := ["l1", "l2a", "l2b", "l3"]
 const THEMES := ["l1_ancient", "l2a_baroque", "l2b_lab", "l2b_boss_industrial", "l3_ancient_city"]
+const REQUIRED_FORMAL_THEMES := ["l1_ancient"]
+const THEME_TEXTURE_FIELDS := ["tileset_path", "far_parallax_path", "near_parallax_path"]
 
 
 const TILESET_META_PATH := "assets/sprites/tiles/room_tileset_32_meta.json"
@@ -133,6 +135,9 @@ static func diagnose_catalog(path: String = "data/art_spec.json", overrides: Dic
 		var tile_png: Variant = tile.get("path") if tile is Dictionary else null
 		if not tile is Dictionary or not ArtMetadata.runtime_path(tile_png, "png"):
 			return _fail(TILESET_META_PATH, id, "themes.%s.path [%s]" % [source, tile_png])
+		var theme_error := _validate_theme_art(id, themes[id])
+		if not theme_error.is_empty():
+			return _fail(themes_path, id, theme_error)
 	var parts := {}
 	var enemies := {}
 	var bosses := {}
@@ -169,6 +174,29 @@ static func diagnose_catalog(path: String = "data/art_spec.json", overrides: Dic
 		"catalog": {"characters": characters, "themes": themes, "enemies": enemies, "bosses": bosses},
 		"error": "",
 	}
+
+
+static func _validate_theme_art(id: String, theme: Dictionary) -> String:
+	var formal := id in REQUIRED_FORMAL_THEMES or theme.has("background_rgb")
+	for field: String in THEME_TEXTURE_FIELDS:
+		formal = formal or theme.has(field)
+	if not formal:
+		return ""
+	var seen := {}
+	for field: String in THEME_TEXTURE_FIELDS:
+		var path: Variant = theme.get(field)
+		if not ArtMetadata.runtime_path(path, "png") or not ResourceLoader.exists("res://" + path, "Texture2D"):
+			return "%s [%s]" % [field, path]
+		if seen.has(path):
+			return "%s 重复登记 [%s]" % [field, path]
+		seen[path] = true
+	var rgb: Variant = theme.get("background_rgb")
+	if not rgb is Array or rgb.size() != 3:
+		return "background_rgb"
+	for channel: Variant in rgb:
+		if not (channel is int or channel is float) or not (channel >= 0 and channel <= 255) or channel != int(channel):
+			return "background_rgb"
+	return ""
 
 
 static func read_catalog(path: String = "data/art_spec.json") -> Dictionary:

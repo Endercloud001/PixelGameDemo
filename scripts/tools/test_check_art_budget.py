@@ -36,6 +36,12 @@ class TestEnemyArtBudget(unittest.TestCase):
         shutil.copyfile(REPO_ROOT / tiles, self.root / tiles)
         for tile in json.loads((self.root / tiles).read_text())["themes"].values():
             self.write_png(tile["path"], 1)
+        rooms = json.loads((self.root / "data/art/rooms.json").read_text(encoding="utf-8"))
+        self.formal_room_bytes = 0
+        for field in ("tileset_path", "far_parallax_path", "near_parallax_path"):
+            path = rooms["l1_ancient"][field]
+            shutil.copyfile(REPO_ROOT / path, self.root / path)
+            self.formal_room_bytes += (self.root / path).stat().st_size
         self.part = self.root / "data/art/floors/l1.json"
         row = json.loads((self.root / "data/art/characters/hermo.json").read_text(encoding="utf-8"))
         player = row["outfits"]["default"]
@@ -81,7 +87,7 @@ class TestEnemyArtBudget(unittest.TestCase):
         self.write_png(path, 2_000_000)
         ok, errors, summary = self.evaluate()
         self.assertFalse(ok, errors)
-        self.assertEqual(summary["total_bytes"], 2_031_005)
+        self.assertEqual(summary["total_bytes"], 2_031_005 + self.formal_room_bytes)
 
     def test_runtime_dependency_on_offline_anchor_is_rejected(self) -> None:
         scene = self.root / "scenes/borrowed.tscn"
@@ -107,7 +113,7 @@ class TestEnemyArtBudget(unittest.TestCase):
             (self.root / "runtime.tres").write_text(f'[ext_resource path="res://{path}"]')
             ok, errors, summary = self.evaluate()
             self.assertTrue(ok, errors)
-            self.assertEqual(summary["total_bytes"], 51_126, name)
+            self.assertEqual(summary["total_bytes"], 51_126 + self.formal_room_bytes, name)
             (self.root / path).unlink()
 
     def test_root_resource_and_unknown_fields_cannot_hide_offline_dependencies(self) -> None:
@@ -173,6 +179,23 @@ class TestEnemyArtBudget(unittest.TestCase):
         for token in ("l2b_lab", "room_tileset_32_meta.json", path):
             self.assertIn(token, str(errors))
 
+    def test_formal_room_textures_are_scanned_and_corrupt_png_fails(self) -> None:
+        import check_art_quality as quality
+
+        rooms = json.loads((self.root / "data/art/rooms.json").read_text(encoding="utf-8"))
+        theme = rooms["l1_ancient"]
+        ok, errors, _ = self.evaluate()
+        self.assertTrue(ok, errors)
+        scanned = quality.registered_assets(self.root)
+        for field in ("tileset_path", "far_parallax_path", "near_parallax_path"):
+            self.assertIn(self.root / theme[field], scanned)
+        (self.root / theme["near_parallax_path"]).write_bytes(b"broken PNG")
+        ok, errors, _ = self.evaluate()
+        self.assertFalse(ok)
+        self.assertIn("near_parallax_path", str(errors))
+        with self.assertRaisesRegex(ValueError, "rooms.json.*l1_ancient.*near_parallax_path"):
+            quality.registered_assets(self.root)
+
     def test_stage7_total_accepts_exact_limit_and_rejects_one_extra_byte(self) -> None:
         limit = 2_000_000
         ok, errors, summary = self.evaluate()
@@ -204,7 +227,7 @@ class TestEnemyArtBudget(unittest.TestCase):
                 self.write_png(paths[1], 1)
 
     def test_same_tier_budgets_each_enemy_and_total_counts_each_file_once(self) -> None:
-        total = 31_005
+        total = 31_005 + self.formal_room_bytes
         for tier, limit in (("regular_enemy", 18_432), ("elite_enemy", 28_672)):
             with self.subTest(tier=tier):
                 sheet = {"body": limit}
@@ -287,6 +310,11 @@ class TestEnemyArtBudget(unittest.TestCase):
             ("data/art/characters/hermo.json", lambda d: d.pop("outfits", None), ("hermo.json", "hermo", "outfits")),
             ("data/art/floors/l1.json", lambda d: d.pop("boss_prototypes", None), ("l1.json", "l1", "boss_prototypes")),
             ("data/art/rooms.json", lambda d: d["l2a_baroque"].update({"prototype_theme": "unknown"}), ("rooms.json", "l2a_baroque", "prototype_theme")),
+            ("data/art/rooms.json", lambda d: d["l1_ancient"].update({"far_parallax_path": "assets/sprites/tiles/missing.png"}), ("rooms.json", "l1_ancient", "far_parallax_path", "missing.png")),
+            ("data/art/rooms.json", lambda d: d["l1_ancient"].pop("near_parallax_path"), ("rooms.json", "l1_ancient", "near_parallax_path")),
+            ("data/art/rooms.json", lambda d: d["l1_ancient"].update({"tileset_path": 4}), ("rooms.json", "l1_ancient", "tileset_path")),
+            ("data/art/rooms.json", lambda d: d["l1_ancient"].update({"near_parallax_path": d["l1_ancient"]["far_parallax_path"]}), ("rooms.json", "l1_ancient", "near_parallax_path", "重复")),
+            ("data/art/rooms.json", lambda d: d["l1_ancient"].update({"background_rgb": [10, 35, 256]}), ("rooms.json", "l1_ancient", "background_rgb")),
             ("assets/sprites/tiles/room_tileset_32_meta.json", lambda d: d["themes"]["default"].update({"path": "assets/sprites/tiles/missing_default.png"}), ("room_tileset_32_meta.json", "l1_ancient", "themes.default.path")),
             ("assets/sprites/tiles/room_tileset_32_meta.json", lambda d: d.pop("themes", None), ("room_tileset_32_meta.json", "tiles", "themes")),
         ]

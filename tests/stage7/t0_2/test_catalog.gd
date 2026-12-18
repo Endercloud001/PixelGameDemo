@@ -168,6 +168,12 @@ func test_enemy_plays_available_move_and_hurt_actions_then_falls_back_for_idle_o
 
 func test_bad_frame_geometry_and_dangling_action_references_are_rejected() -> void:
 	var meta := ArtMetadata.read("assets/sprites/player/catgirl_96_meta.json")
+	var player_empty := meta.duplicate(true)
+	player_empty.frames = []
+	assert_str(ArtMetadata.validate_sprite(player_empty, true)).is_equal("frames")
+	var enemy_empty := ArtMetadata.read("assets/sprites/enemies/regular_enemy/fern_beetle/fern_beetle_meta.json")
+	enemy_empty.frames = []
+	assert_str(ArtMetadata.validate_sprite(enemy_empty, false)).is_equal("frames")
 	meta.actions.attack.cues = [[999, 1]]
 	assert_str(ArtMetadata.validate_sprite(meta, true)).contains("actions.attack")
 	meta.actions.attack.cues = [[12, 1]]

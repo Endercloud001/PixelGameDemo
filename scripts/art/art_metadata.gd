@@ -192,7 +192,7 @@ static func validate_sprite(meta: Dictionary, player := false) -> String:
 	if not _numbers(grid, 2) or grid.min() <= 0 or meta.cell_size.min() <= 0:
 		return "body_sheet.columns / rows / cell_size"
 	var size := [grid[0] * meta.cell_size[0], grid[1] * meta.cell_size[1]]
-	if not meta.get("frames") is Array:
+	if not meta.get("frames") is Array or meta.frames.is_empty():
 		return "frames"
 	var frames := {}
 	for frame: Variant in meta.frames:

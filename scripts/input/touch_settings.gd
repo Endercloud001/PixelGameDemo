@@ -79,8 +79,8 @@ func load_preferences(path: String = PREFERENCES_PATH) -> void:
 	if ui_theme not in Themes.IDS:
 		ui_theme = Themes.DEFAULT
 	Themes.apply_theme(self, ui_theme)
-	_apply_volume("Music", music_volume)
-	_apply_volume("SFX", sfx_volume)
+	get_node("/root/AudioManager").apply_volume("Music", music_volume)
+	get_node("/root/AudioManager").apply_volume("SFX", sfx_volume)
 	_refresh_labels()
 	preferences_changed.emit()
 
@@ -103,18 +103,8 @@ func _toggle(key: String) -> void:
 func _adjust(value: float, key: String) -> void:
 	set(key, value)
 	if key != "button_opacity":
-		_apply_volume("Music" if key == "music_volume" else "SFX", value)
+		get_node("/root/AudioManager").apply_volume("Music" if key == "music_volume" else "SFX", value)
 	_save_preferences()
-
-
-func _apply_volume(bus_name: String, value: float) -> void:
-	var index := AudioServer.get_bus_index(bus_name)
-	if index < 0:
-		index = AudioServer.bus_count
-		AudioServer.add_bus()
-		AudioServer.set_bus_name(index, bus_name)
-	AudioServer.set_bus_mute(index, value == 0.0)
-	AudioServer.set_bus_volume_db(index, linear_to_db(maxf(value, 0.0001)))
 
 
 func trigger_haptic(duration_ms: int) -> void:

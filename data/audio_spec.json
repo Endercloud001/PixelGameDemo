@@ -22,18 +22,20 @@
       "max_harsh_band_3k_6k_ratio": 0.22
     },
     "bgm": {
-      "container": "wav",
-      "allowed_sample_rates_hz": [
-        22050,
-        32000
-      ],
+      "container": "ogg",
       "channels": 1,
-      "godot_import_compress_mode": "ima_adpcm",
       "target_lufs_range": [
         -17.5,
         -14.5
       ],
-      "max_true_peak_dbfs": -1.0
+      "max_true_peak_dbfs": -1.0,
+      "codec": "vorbis",
+      "sample_rate_hz": 32000,
+      "loop": true,
+      "loop_offset": 0,
+      "beat_count": 0,
+      "bpm": 0,
+      "max_harsh_band_3k_6k_ratio": 0.22
     }
   },
   "global_sfx_defaults": {
@@ -77,6 +79,7 @@
     },
     {
       "id": "combat_last_stand_shatter",
+      "priority": 1,
       "category": "combat",
       "output": "assets/audio/sfx/combat/last_stand_shatter.wav",
       "mode": "recipe",
@@ -86,5 +89,58 @@
       "hit_align_role": "impact_trigger"
     }
   ],
-  "bgm_registry": []
+  "bgm_registry": [
+    {
+      "id": "default",
+      "status": "pending"
+    },
+    {
+      "id": "forest",
+      "status": "pending"
+    },
+    {
+      "id": "palace",
+      "status": "pending"
+    },
+    {
+      "id": "lab",
+      "status": "pending"
+    },
+    {
+      "id": "city",
+      "status": "pending"
+    },
+    {
+      "id": "shop",
+      "status": "pending"
+    },
+    {
+      "id": "rest",
+      "status": "pending"
+    },
+    {
+      "id": "boss",
+      "status": "pending"
+    },
+    {
+      "id": "machine",
+      "status": "pending"
+    },
+    {
+      "id": "wardens",
+      "status": "pending"
+    },
+    {
+      "id": "variation_1",
+      "status": "pending"
+    },
+    {
+      "id": "variation_2",
+      "status": "pending"
+    },
+    {
+      "id": "variation_3",
+      "status": "pending"
+    }
+  ]
 }

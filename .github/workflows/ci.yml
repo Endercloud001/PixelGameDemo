@@ -46,7 +46,7 @@ jobs:
         run: python -B scripts/hooks/check_godot43_api.py
 
       - name: Install offline tooling dependencies
-        run: python -m pip install Pillow==12.2.0 numpy==2.2.6 fonttools==4.62.1
+        run: python -m pip install Pillow==12.2.0 numpy==2.2.6 fonttools==4.62.1 SoundFile==0.14.0
 
       - name: Check art budget
         run: python -B scripts/tools/check_art_budget.py
@@ -57,14 +57,21 @@ jobs:
       - name: Check UI font subset coverage
         run: python -B scripts/tools/subset_ui_font.py --check
 
+      - name: Install Godot 4.3-stable (verified)
+        run: ./scripts/ci/install_godot.ps1 -Destination "$env:RUNNER_TEMP/Godot 4.3-stable"
+
+      - name: Import project before checking Vorbis resources
+        run: |
+          & $env:GODOT_BIN --headless --path . --import | Out-Host
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
       - name: Check audio budget
         run: python -B scripts/tools/check_audio_budget.py
 
       - name: Check offline tooling
+        env:
+          REQUIRE_VORBIS_TESTS: "1"
         run: python -B -m unittest discover -s scripts/tools -v
-
-      - name: Install Godot 4.3-stable (verified)
-        run: ./scripts/ci/install_godot.ps1 -Destination "$env:RUNNER_TEMP/Godot 4.3-stable"
 
       - name: Run tests (scripts/run_tests.ps1)
         run: |

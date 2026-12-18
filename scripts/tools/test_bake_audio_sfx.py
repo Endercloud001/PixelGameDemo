@@ -31,7 +31,7 @@ class TestAudioContract(unittest.TestCase):
 
     def test_smoke_contract(self):
         spec = baker.read_json(ROOT / "data/audio_spec.json")
-        self.assertEqual(spec["bgm_registry"], [])
+        self.assertEqual(len({slot["id"] for slot in spec["bgm_registry"]}), 13)
         self.assertEqual([item["mode"] for item in spec["sfx"]], ["design", "pitch_scale", "recipe"])
         self.assertEqual(spec["sfx"][1]["notes"], ["C5"])
         self.assertEqual(spec["budgets"]["sfx_max_bytes"], 2_000_000)
@@ -55,7 +55,7 @@ class TestManifest(unittest.TestCase):
         baker.write_json(self.credits, {"music": [42]})
 
     def test_rebuild_changes_only_sfx(self):
-        metadata = {"schema_version": "1.1.0", "bgm": [{"path": "assets/audio/bgm/title.wav"}],
+        metadata = {"schema_version": "1.1.0", "bgm": [{"path": "assets/audio/bgm/title.ogg"}],
                     "extra": {"中文": [2, None]}}
 
         def render(root, entry, defaults, rules, path, note, index):
@@ -101,6 +101,9 @@ class TestRender(unittest.TestCase):
     def test_deterministic_pcm_manifest_and_credits(self):
         baker.bake(self.root)
         manifest = self.root / "assets/audio/audio_manifest.json"
+        first_rows = baker.read_json(manifest)["sfx"]
+        protected = next(row for row in first_rows if row["id"] == "combat_last_stand_shatter")
+        self.assertEqual(protected["priority"], 1)
         before = {p: p.read_bytes() for p in self.root.rglob("*.wav")}
         self.assertEqual(len(before), 3)
         first = manifest.read_bytes()

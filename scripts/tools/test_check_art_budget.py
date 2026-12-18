@@ -457,6 +457,84 @@ class TestEnemyArtBudget(unittest.TestCase):
         finally:
             hermo_path.write_bytes(original)
 
+    def test_suffix_and_element_type_guards_match_godot_case_and_report_diagnostics(self) -> None:
+        import shutil
+        import check_art_quality as quality
+
+        self.register("fern_beetle", "regular_enemy", {"fern_beetle_sheet": 1})
+        ok_base, err_base, _ = self.evaluate()
+        self.assertTrue(ok_base, err_base)
+
+        index_path = self.root / "data/art_spec.json"
+        orig_index = index_path.read_bytes()
+        for rel_src, field_key, tokens in (
+            ("data/art/rooms.json", ("room_themes",), ("art_spec.json", "index", "room_themes")),
+            ("data/art/characters/hermo.json", ("playable_characters", "hermo"), ("art_spec.json", "hermo", "playable_characters.hermo")),
+            ("data/art/floors/l1.json", ("floors", "l1"), ("art_spec.json", "l1", "floors.l1")),
+        ):
+            for bad_ext in (".txt", ".JSON"):
+                with self.subTest(rel_src=rel_src, bad_ext=bad_ext):
+                    src = self.root / rel_src
+                    dest = src.with_suffix(bad_ext)
+                    created_copy = bad_ext == ".txt"
+                    if created_copy:
+                        shutil.copyfile(src, dest)
+                    try:
+                        data = json.loads(orig_index)
+                        if len(field_key) == 1:
+                            data[field_key[0]] = dest.relative_to(self.root).as_posix()
+                        else:
+                            data[field_key[0]][field_key[1]] = dest.relative_to(self.root).as_posix()
+                        index_path.write_text(json.dumps(data), encoding="utf-8")
+                        ok, errors, _ = gate.evaluate_art_budget(self.root)
+                        self.assertFalse(ok, (rel_src, bad_ext))
+                        for token in tokens:
+                            self.assertIn(token, str(errors))
+                        with self.assertRaises(ValueError) as ctx:
+                            quality.registered_assets(self.root)
+                        for token in tokens:
+                            self.assertIn(token, str(ctx.exception))
+                    finally:
+                        if created_copy:
+                            dest.unlink(missing_ok=True)
+                        index_path.write_bytes(orig_index)
+
+        l1_path = self.root / "data/art/floors/l1.json"
+        orig_l1 = l1_path.read_bytes()
+        for extra in ("data/art/rooms.json", "assets/sprites/enemies/fern_beetle/fern_beetle_sheet.PNG", {}, []):
+            with self.subTest(extra=repr(extra)):
+                try:
+                    l1_data = json.loads(orig_l1)
+                    l1_data["enemy_sprites"]["fern_beetle"]["pngs"].append(extra)
+                    l1_path.write_text(json.dumps(l1_data), encoding="utf-8")
+                    ok, errors, _ = gate.evaluate_art_budget(self.root)
+                    self.assertFalse(ok, repr(extra))
+                    for token in ("l1.json", "fern_beetle", "pngs"):
+                        self.assertIn(token, str(errors))
+                    with self.assertRaises(ValueError) as ctx:
+                        quality.registered_assets(self.root)
+                    for token in ("l1.json", "fern_beetle", "pngs"):
+                        self.assertIn(token, str(ctx.exception))
+                finally:
+                    l1_path.write_bytes(orig_l1)
+
+        lina_path = self.root / "data/art/characters/lina.json"
+        orig_lina = lina_path.read_bytes()
+        for bad_fb in ([], {}, 123):
+            with self.subTest(bad_fb=repr(bad_fb)):
+                try:
+                    lina_path.write_text(json.dumps({"id": "lina", "prototype_fallback": bad_fb}), encoding="utf-8")
+                    ok, errors, _ = self.evaluate()
+                    self.assertFalse(ok, repr(bad_fb))
+                    for token in ("lina.json", "lina", "prototype_fallback"):
+                        self.assertIn(token, str(errors))
+                    with self.assertRaises(ValueError) as ctx:
+                        quality.registered_assets(self.root)
+                    for token in ("lina.json", "lina", "prototype_fallback"):
+                        self.assertIn(token, str(ctx.exception))
+                finally:
+                    lina_path.write_bytes(orig_lina)
+
 
 if __name__ == "__main__":
     unittest.main()

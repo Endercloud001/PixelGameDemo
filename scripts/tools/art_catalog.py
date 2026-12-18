@@ -47,15 +47,18 @@ def runtime_path(root: Path, value: str) -> Path:
     return target
 
 
-def table_path(root: Path, value: str, field: str = "") -> Path:
-    """分表与元数据字段只允许规范项目相对路径，禁止 res:// 前缀。"""
+def table_path(root: Path, value: str, extension: str, field: str = "") -> Path:
+    """分表与元数据字段只允许规范项目相对路径并匹配扩展名（区分大小写），禁止 res:// 前缀。"""
     prefix = f"{field} " if field else ""
     if not isinstance(value, str) or value.startswith("res://"):
         raise ValueError(f"{prefix}分表字段必须使用规范相对路径（禁止 res://）: {value}")
     try:
-        return runtime_path(root, value)
+        target = runtime_path(root, value)
     except ValueError as exc:
         raise ValueError(f"{prefix}{exc}") from exc
+    if Path(value).suffix != f".{extension}":
+        raise ValueError(f"{prefix}路径后缀必须为 .{extension}: {value}")
+    return target
 
 
 def offline_anchor_path(root: Path, value: str) -> Path:
@@ -193,12 +196,10 @@ def validate_entry(root, table, name, row, kind):
         raise ValueError(f"{table}: {name}.meta_json 条目必须为对象")
     path = row.get("meta_json", "")
     try:
-        if not isinstance(path, str) or not path.endswith(".json"):
-            raise ValueError("需要相对 JSON 路径")
-        meta = _read_dict(table_path(root, path), name, "meta_json")
+        meta = _read_dict(table_path(root, path, "json"), name, "meta_json")
         if kind == "boss_prototypes":
             atlas_png = row.get("atlas_png")
-            table_path(root, atlas_png, "atlas_png")
+            table_path(root, atlas_png, "png", "atlas_png")
             if meta.get("atlas_path") != atlas_png:
                 raise ValueError(f"atlas_png / atlas_path 不符，Boss 图集不能放在未登记位置 {atlas_png}")
             validate_rig(meta)
@@ -209,15 +210,15 @@ def validate_entry(root, table, name, row, kind):
             if kind == "player":
                 body_png = row.get("body_sheet_png")
                 weapon_png = row.get("weapon_sheet_png")
-                table_path(root, body_png, "body_sheet_png")
-                table_path(root, weapon_png, "weapon_sheet_png")
+                table_path(root, body_png, "png", "body_sheet_png")
+                table_path(root, weapon_png, "png", "weapon_sheet_png")
                 images.append(meta["weapon_sheet"]["path"])
                 if images != [body_png, weapon_png]:
                     raise ValueError("body_sheet_png / weapon_sheet_png 与元数据不符")
-            elif images[0] not in row.get("pngs", []):
+            elif not isinstance(row.get("pngs"), list) or images[0] not in row.get("pngs"):
                 raise ValueError("body_sheet.path 未登记")
         for image in images:
-            if not image.endswith(".png") or not table_path(root, image).is_file():
+            if not table_path(root, image, "png").is_file():
                 raise ValueError(f"图集路径无效 {image}")
     except (KeyError, TypeError, ValueError, OSError, AttributeError) as exc:
         raise ValueError(f"{table}: {name}.meta_json [{path}] {exc}") from exc
@@ -234,21 +235,21 @@ def load_catalog(root: Path) -> dict:
         raise ValueError(f"{spec_path}: [index] floors 必须登记四层")
     room_themes_rel = spec.get("room_themes")
     try:
-        themes_path = table_path(root, room_themes_rel)
+        themes_path = table_path(root, room_themes_rel, "json")
     except ValueError as exc:
         raise ValueError(f"{spec_path}: [index] room_themes {exc}") from exc
     char_paths = {}
     for name in ("hermo", "lina", "gnosis", "lumi"):
         char_rel = char_tables[name]
         try:
-            char_paths[name] = table_path(root, char_rel)
+            char_paths[name] = table_path(root, char_rel, "json")
         except ValueError as exc:
             raise ValueError(f"{spec_path}: [{name}] playable_characters.{name} {exc}") from exc
     floor_paths = {}
     for floor in ("l1", "l2a", "l2b", "l3"):
         floor_rel = floor_tables[floor]
         try:
-            floor_paths[floor] = table_path(root, floor_rel).resolve()
+            floor_paths[floor] = table_path(root, floor_rel, "json").resolve()
         except ValueError as exc:
             raise ValueError(f"{spec_path}: [{floor}] floors.{floor} {exc}") from exc
     reject_anchor_dependencies(root, {v: k for k, v in char_tables.items() if isinstance(v, str)})
@@ -264,7 +265,8 @@ def load_catalog(root: Path) -> dict:
             except ValueError as exc:
                 raise ValueError(f"{char_rel}: [{name}] anchor_png 无效 ({exc})") from exc
         if "prototype_fallback" in row:
-            if row["prototype_fallback"] not in characters:
+            fallback = row["prototype_fallback"]
+            if not isinstance(fallback, str) or fallback not in characters:
                 raise ValueError(f"{char_rel}: [{name}] prototype_fallback 引用无效")
         else:
             outfits = _require_dict_field(row, char_rel, name, "outfits")
@@ -286,11 +288,10 @@ def load_catalog(root: Path) -> dict:
         tile = tiles.get(source)
         image = tile.get("path") if isinstance(tile, dict) else None
         try:
-            tile_file = table_path(root, image) if isinstance(image, str) else None
+            tile_file = table_path(root, image, "png") if isinstance(image, str) else None
         except ValueError as exc:
             raise ValueError(f"{tile_path}: [{name}] themes.{source}.path 无效 ({exc})") from exc
-        if (not isinstance(image, str) or not image.endswith(".png")
-                or tile_file is None or not tile_file.is_file()):
+        if not isinstance(image, str) or tile_file is None or not tile_file.is_file():
             raise ValueError(f"{tile_path}: [{name}] themes.{source}.path 无效 {image}")
     parts = set()
     seen = set()
@@ -315,14 +316,20 @@ def load_catalog(root: Path) -> dict:
                     if not isinstance(images, list) or not images:
                         errors.append(f"{path}: {name}.pngs 至少须登记一张 PNG")
                         continue
-                    if len(set(images)) != len(images):
-                        errors.append(f"{path}: {name}.pngs 重复登记 PNG {images}")
+                    seen_images: set[str] = set()
                     for image in images:
-                        try:
-                            img_path = table_path(root, image)
-                        except ValueError as exc:
-                            errors.append(f"{path}: {name}.pngs ({image}) {exc}")
+                        if not isinstance(image, str):
+                            errors.append(f"{path}: [{name}] pngs 元素必须是字符串: {image!r}")
                             continue
+                        try:
+                            img_path = table_path(root, image, "png", "pngs")
+                        except ValueError as exc:
+                            errors.append(f"{path}: [{name}] {exc}")
+                            continue
+                        if image in seen_images:
+                            errors.append(f"{path}: [{name}] pngs 重复登记 PNG: {image}")
+                            continue
+                        seen_images.add(image)
                         if not img_path.is_file():
                             errors.append(f"{path}: 缺少敌人 PNG ({name}): {image}")
                 try:

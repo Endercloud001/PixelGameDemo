@@ -284,8 +284,39 @@ func test_diagnose_catalog_reports_bad_table_file_id_and_theme_dependencies() ->
 	res = ArtCatalog.diagnose_catalog("data/art_spec.json", {"data/art/characters/lina.json": valid_lina})
 	assert_bool(res.ok).is_true()
 
+	var l1_bad_ext := ArtMetadata.read("data/art/floors/l1.json")
+	l1_bad_ext.enemy_sprites.fern_beetle.pngs.append([])
+	res = ArtCatalog.diagnose_catalog("data/art_spec.json", {"data/art/floors/l1.json": l1_bad_ext})
+	assert_bool(res.ok).is_false()
+	assert_str(res.error).contains("l1.json").contains("fern_beetle").contains("pngs")
+
+	res = ArtCatalog.diagnose_catalog("data/art_spec.json", {"data/art/characters/lina.json": {"id": "lina", "prototype_fallback": []}})
+	assert_bool(res.ok).is_false()
+	assert_str(res.error).contains("lina.json").contains("lina").contains("prototype_fallback")
+
 
 func test_json_duplicate_keys_rejected_while_nested_escapes_and_string_contents_allowed() -> void:
+	var single_empty := ArtMetadata.find_duplicate_json_key('{"": 1}')
+	assert_bool(single_empty is Dictionary).is_true()
+	assert_bool(single_empty.duplicate).is_false()
+	assert_bool(ArtMetadata.parse_json_strict('{"": 1}').ok).is_true()
+	assert_bool(ArtMetadata.parse_json_strict('{"": {"": 1}, "b": {"": 2}}').ok).is_true()
+
+	var dup_empty := ArtMetadata.find_duplicate_json_key('{"": 1, "": 2}')
+	assert_bool(dup_empty is Dictionary).is_true()
+	assert_bool(dup_empty.duplicate).is_true()
+	assert_str(str(dup_empty.key)).is_empty()
+	var dup_empty_parsed := ArtMetadata.parse_json_strict('{"": 1, "": 2}')
+	assert_bool(dup_empty_parsed.ok).is_false()
+
+	var dup_after_empty := ArtMetadata.parse_json_strict('{"": 1, "": 2, "id": "hermo", "id": "lina"}')
+	assert_bool(dup_after_empty.ok).is_false()
+	var empty_table_res := ArtCatalog.diagnose_catalog("data/art_spec.json", {
+		"data/art/characters/hermo.json": '{"": 1, "": 2, "id": "hermo", "id": "lina"}',
+	})
+	assert_bool(empty_table_res.ok).is_false()
+	assert_str(empty_table_res.error).contains("hermo.json").contains("hermo")
+
 	var dup_plain := ArtMetadata.parse_json_strict('{"id": "hermo", "id": "lina"}')
 	assert_bool(dup_plain.ok).is_false()
 	assert_str(dup_plain.error).contains("id")

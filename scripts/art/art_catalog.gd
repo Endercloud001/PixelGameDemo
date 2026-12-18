@@ -31,13 +31,13 @@ static func validate_entry(row: Variant, kind: String) -> String:
 		return kind
 	var path: Variant = row.get("meta_json")
 	var meta_res := ArtMetadata.read_strict(path)
-	var label := "meta_json [%s] " % path
+	var label := "meta_json [%s] " % str(path)
 	if not meta_res.ok:
 		return label + (meta_res.error if not str(meta_res.error).is_empty() else "缺失或格式错误")
 	var meta: Dictionary = meta_res.data
 	if kind == "boss_prototypes":
 		if not ArtMetadata.runtime_path(row.get("atlas_png"), "png"):
-			return "atlas_png [%s]" % row.get("atlas_png")
+			return "atlas_png [%s]" % str(row.get("atlas_png"))
 		var error := ArtMetadata.validate_rig(meta)
 		if not error.is_empty():
 			return label + error
@@ -49,9 +49,9 @@ static func validate_entry(row: Variant, kind: String) -> String:
 		return label + error
 	if kind == "player":
 		if not ArtMetadata.runtime_path(row.get("body_sheet_png"), "png"):
-			return "body_sheet_png [%s]" % row.get("body_sheet_png")
+			return "body_sheet_png [%s]" % str(row.get("body_sheet_png"))
 		if not ArtMetadata.runtime_path(row.get("weapon_sheet_png"), "png"):
-			return "weapon_sheet_png [%s]" % row.get("weapon_sheet_png")
+			return "weapon_sheet_png [%s]" % str(row.get("weapon_sheet_png"))
 		if meta.body_sheet.path != row.get("body_sheet_png") or meta.weapon_sheet.path != row.get("weapon_sheet_png"):
 			return label + "body_sheet.path / weapon_sheet.path"
 	else:
@@ -60,9 +60,9 @@ static func validate_entry(row: Variant, kind: String) -> String:
 		var seen_pngs := {}
 		for png: Variant in row.pngs:
 			if not ArtMetadata.runtime_path(png, "png"):
-				return "pngs [%s]" % png
+				return "pngs [%s]" % str(png)
 			if seen_pngs.has(png):
-				return "pngs 重复登记 [%s]" % png
+				return "pngs 重复登记 [%s]" % str(png)
 			seen_pngs[png] = true
 		if meta.body_sheet.path not in row.pngs:
 			return label + "body_sheet.path 未登记"
@@ -100,7 +100,7 @@ static func diagnose_catalog(path: String = "data/art_spec.json", overrides: Dic
 		if row.has("anchor_png") and not ArtMetadata.offline_anchor_path(row.get("anchor_png")):
 			return _fail(table, id, "anchor_png")
 		if row.has("prototype_fallback"):
-			if not characters.has(row.prototype_fallback):
+			if not row.prototype_fallback is String or not characters.has(row.prototype_fallback):
 				return _fail(table, id, "prototype_fallback")
 			characters[id] = characters[row.prototype_fallback]
 			continue

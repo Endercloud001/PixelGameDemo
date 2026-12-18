@@ -20,6 +20,7 @@ const EMPTY_COLOR := Color(0.25, 0.22, 0.28, 1.0)
 const SLOT_COUNT := 3
 ## 锁血保护触发后的短暂高亮帧数；由物理 tick 推进，便于无头回归断言。
 const LAST_STAND_FLASH_TICKS := 12
+const LAST_STAND_BADGE_TICKS := 75
 const LAST_STAND_FLASH_COLOR := Color(1.0, 0.88, 0.35, 1.0)
 const TEXT_NORMAL_COLOR := Color(1.0, 1.0, 1.0, 1.0)
 const LAST_STAND_STATUS_PREFIX := "锁血"
@@ -37,6 +38,8 @@ var _max_health: int = SLOT_COUNT
 var _health_text := Label.new()
 var _last_stand_charges: int = 0
 var _flash_remaining_ticks: int = 0
+var _badge_ticks: int = 0
+var _lock_badge := Panel.new()
 var _mechanism_rows: Dictionary = {}
 var _mechanism_state: Dictionary = {}
 var _barrier_text := Label.new()
@@ -69,7 +72,9 @@ func _ready() -> void:
 	UiFont.apply_emphasis(_health_text, TEXT_NORMAL_COLOR)
 	_health_text.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	$Lives.add_child(_health_text)
+	_setup_lock_badge()
 	_setup_mechanism_rows()
+	set_ui_theme(UiThemeCatalog.get_theme(UiThemeCatalog.read_preference(TouchSettings.PREFERENCES_PATH)))
 	_player = get_node_or_null(player_path) as Player
 	if _player != null:
 		set_weapon(_player.get_weapon_id())
@@ -87,11 +92,51 @@ func _ready() -> void:
 ## 锁血高亮按物理 tick 衰减，不受渲染暂停影响，也便于测试逐帧断言。
 func _physics_process(_delta: float) -> void:
 	_render_mechanisms()
+	if _badge_ticks > 0:
+		_badge_ticks -= 1
+		_lock_badge.visible = _badge_ticks > 0
 	if _flash_remaining_ticks <= 0:
 		return
 	_flash_remaining_ticks -= 1
 	if _flash_remaining_ticks == 0:
 		_health_text.modulate = TEXT_NORMAL_COLOR
+
+
+func set_ui_theme(value: Theme) -> void:
+	$Bar.theme = value
+	_health_text.add_theme_color_override("font_color", value.get_color("font_color", "Label"))
+	for icon: Control in $Bar/Route.get_children():
+		icon.queue_redraw()
+
+
+func _setup_lock_badge() -> void:
+	_lock_badge.name = "LastStandBadge"
+	_lock_badge.position = Vector2(8, 76)
+	_lock_badge.size = Vector2(100, 26)
+	_lock_badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var panel := StyleBoxFlat.new()
+	panel.bg_color = Color("#240d2c")
+	panel.border_color = LAST_STAND_FLASH_COLOR
+	panel.set_border_width_all(1)
+	_lock_badge.add_theme_stylebox_override("panel", panel)
+	_lock_badge.hide()
+	add_child(_lock_badge)
+	var text := Label.new()
+	text.name = "Label"
+	text.text = "锁血 0"
+	text.position = Vector2(26, 2)
+	text.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	UiFont.apply_emphasis(text, LAST_STAND_FLASH_COLOR)
+	_lock_badge.add_child(text)
+	_lock_badge.draw.connect(func():
+		_lock_badge.draw_polyline(PackedVector2Array([
+			Vector2(11, 5), Vector2(19, 8), Vector2(19, 13),
+			Vector2(15, 19), Vector2(11, 17), Vector2(7, 13), Vector2(7, 8), Vector2(11, 5),
+		]), LAST_STAND_FLASH_COLOR, 2)
+		_lock_badge.draw_polyline(PackedVector2Array([
+			Vector2(14, 7), Vector2(10, 12), Vector2(14, 12), Vector2(11, 17),
+		]), LAST_STAND_FLASH_COLOR, 1)
+	)
 
 
 func _setup_mechanism_rows() -> void:
@@ -182,6 +227,14 @@ func is_last_stand_flashing() -> bool:
 	return _flash_remaining_ticks > 0
 
 
+func is_last_stand_badge_visible() -> bool:
+	return _lock_badge.visible
+
+
+func get_last_stand_badge_text() -> String:
+	return (_lock_badge.get_node("Label") as Label).text
+
+
 func is_slot_filled(index: int) -> bool:
 	return index >= 0 and index < _filled_count
 
@@ -205,6 +258,9 @@ func _on_last_stand_charges_changed(remaining: int) -> void:
 func _on_last_stand_triggered() -> void:
 	_flash_remaining_ticks = LAST_STAND_FLASH_TICKS
 	_health_text.modulate = LAST_STAND_FLASH_COLOR
+	_badge_ticks = LAST_STAND_BADGE_TICKS
+	_lock_badge.get_node("Label").text = "锁血 %d" % _last_stand_charges
+	_lock_badge.show()
 
 
 func _render(current_health: int, max_health: int) -> void:

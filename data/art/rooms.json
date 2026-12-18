@@ -1,6 +1,10 @@
 {
   "l1_ancient": {
-    "prototype_theme": "default"
+    "prototype_theme": "default",
+    "tileset_path": "assets/sprites/tiles/room_theme_l1_ancient_32.png",
+    "far_parallax_path": "assets/sprites/tiles/l1_ancient_far.png",
+    "near_parallax_path": "assets/sprites/tiles/l1_ancient_near.png",
+    "background_rgb": [38, 54, 65]
   },
   "l2a_baroque": {
     "prototype_theme": "fantasy_beast"

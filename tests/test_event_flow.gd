@@ -115,8 +115,10 @@ func test_lethal_touch_confirmation_cancels_then_defeats_without_consuming_lock_
 	var seed_value := state.seed_value
 	var before_currency := state.currency
 	var button := view.get_choice_button(0)
+	var leave := view.get_choice_button(view.get_choice_count() - 1)
 	assert_str(button.get_node("Label").text).contains("致死")
-	assert_bool(button.color == EventView.LETHAL_COLOR).is_true()
+	assert_bool(view.get_choice_text_color(0) == view.get_cost_tone_color()).is_true()
+	assert_bool(leave.color == view.get_card_color()).is_true()
 	_touch(button)
 	assert_bool(view.is_confirming_lethal()).is_true()
 	assert_int(state.health).is_equal(12)

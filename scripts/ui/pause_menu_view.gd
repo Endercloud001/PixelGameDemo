@@ -51,6 +51,7 @@ func _ready() -> void:
 	details.size_flags_horizontal = SIZE_EXPAND_FILL
 	details.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	scroll.add_child(details)
+	UiFont.apply_tree(self)
 	set_marks([], [])
 
 

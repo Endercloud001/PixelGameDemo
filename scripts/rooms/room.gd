@@ -544,6 +544,7 @@ func _apply_room_theme() -> void:
 		decor.size = rect.size * world_scale
 		decor.color = entry["color"]
 		_theme_decor.add_child(decor)
+	RoomTheme.apply_art(self, _theme_id)
 
 
 ## 训练房与未配置波次的节点模式保持旧单怪出生。

@@ -67,13 +67,12 @@ func test_eight_effects_during_crossfade_protect_warning_and_limit_peak() -> voi
 	var effects := []
 	for i in 9:
 		effects.append({"id": str(i), "path": CLIP})
-	effects.append({"id": "alarm", "path": "assets/audio/sfx/ui/ui_page_next.wav", "priority": 1})
+	effects.append({"id": "alarm", "path": "assets/audio/sfx/pickup/pickup_coin_c5.wav", "priority": 1})
 	manager.configure({"bgm": [{"id": "a", "path": CLIP}, {"id": "b", "path": CLIP}], "sfx": effects})
 	manager.apply_volume("Music", 1.0)
 	manager.apply_volume("SFX", 1.0)
 	var capture := AudioEffectCapture.new()
 	capture.buffer_length = 1.0
-	AudioServer.add_bus_effect(0, capture)
 	manager.play_music("a")
 	await get_tree().create_timer(0.1).timeout
 	manager.play_music("b")
@@ -83,16 +82,63 @@ func test_eight_effects_during_crossfade_protect_warning_and_limit_peak() -> voi
 	assert_bool(manager.play_sfx("alarm")).is_true()
 	assert_bool(manager.play_sfx("8")).is_false()
 	assert_int(_players(manager, "SFX").size()).is_equal(8)
-	assert_bool(_players(manager, "SFX").any(func(p): return p.stream.resource_path.ends_with("ui_page_next.wav"))).is_true()
-	await get_tree().create_timer(0.32).timeout
-	var frames := capture.get_buffer(capture.get_frames_available())
+	assert_int(_players(manager, "Music").size()).is_equal(2)
+	# 切歌前的 100 ms 不接入采集。只取双曲仍重叠的前 80 ms，按音频帧计时。
+	AudioServer.add_bus_effect(0, capture)
+	var rate := AudioServer.get_mix_rate()
+	var count := roundi(rate * 0.08)
+	var deadline := Time.get_ticks_msec() + 5000
+	while not capture.can_get_buffer(count) and Time.get_ticks_msec() < deadline:
+		await get_tree().process_frame
+	var frames := capture.get_buffer(mini(count, capture.get_frames_available()))
 	AudioServer.remove_bus_effect(0, 1)
+	var dropped := capture.get_discarded_frames()
+	assert_int(frames.size()).is_equal(count)
+	assert_int(dropped).is_zero()
+	if frames.size() != count:
+		manager.configure()
+		manager.load_volumes()
+		return
 	var peak := 0.0
-	for frame in frames:
-		peak = maxf(peak, maxf(absf(frame.x), absf(frame.y)))
-	print("audio stress: frames=", frames.size(), " peak_dbfs=", linear_to_db(peak))
-	assert_float(peak).is_greater(0.01).is_less(1.0)
+	var silent_run := 0
+	var longest_gap := 0
+	var min_rms := 1.0
+	# 每个连续 10 ms 块均须有输出，避免仅靠瞬时峰值掩盖中途静音。
+	for block in 8:
+		var energy := 0.0
+		var start := count * block / 8
+		var end := count * (block + 1) / 8
+		for i in range(start, end):
+			var frame := frames[i]
+			peak = maxf(peak, maxf(absf(frame.x), absf(frame.y)))
+			energy += frame.length_squared() * 0.5
+			silent_run = silent_run + 1 if frame.length_squared() < 1e-10 else 0
+			longest_gap = maxi(longest_gap, silent_run)
+		min_rms = minf(min_rms, sqrt(energy / (end - start)))
+	# 预警夹具为 C5。比较 Master 中 523.25 Hz 基频和两侧频带，排除普通音效泄漏。
+	var alarm := _tone_amplitude(frames, rate, 523.25)
+	var side := maxf(_tone_amplitude(frames, rate, 450.0), _tone_amplitude(frames, rate, 600.0))
+	print("stress frames=", frames.size(), " discarded=", dropped, " min_rms=", min_rms,
+			" longest_gap_frames=", longest_gap,
+			" peak_dbfs=", linear_to_db(peak), " alarm=", alarm, " side=", side)
+	assert_float(min_rms).is_greater(0.005)
+	assert_int(longest_gap).is_less(roundi(rate * 0.002))
+	# 线性幅度留 1e-5 的浮点舍入余量，约 0.0001 dB。
+	var limiter := AudioServer.get_bus_effect(0, 0) as AudioEffectLimiter
+	assert_float(limiter.ceiling_db).is_equal(-1.0)
+	assert_float(peak).is_less_equal(db_to_linear(limiter.ceiling_db) + 0.00001)
+	assert_float(alarm).is_greater(maxf(0.025, 3.0 * side))
 	manager.configure()
 	manager.load_volumes()
+	# 让音频线程处理 stop 请求，再退出套件。
+	await get_tree().create_timer(0.15).timeout
 	assert_int(_players(manager, "SFX").size()).is_zero()
 	assert_int(_players(manager, "Music").size()).is_zero()
+
+
+func _tone_amplitude(frames: PackedVector2Array, rate: float, hz: float) -> float:
+	var sum := Vector2.ZERO
+	for i in frames.size():
+		var window := 0.5 - 0.5 * cos(TAU * i / frames.size())
+		sum += Vector2.from_angle(TAU * hz * i / rate) * frames[i].x * window
+	return 4.0 * sum.length() / frames.size()

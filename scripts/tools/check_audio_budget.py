@@ -86,9 +86,18 @@ def check_import(root, name):
             or json.loads(config["deps"]["source_file"]) != "res://" + name):
         raise ValueError(f"{name}.import 与源文件不匹配")
     # Godot 4.3 的导入缓存用 MD5 标记来源。交付物仍按清单 SHA-256 校验。
-    source = hashlib.md5((root / name).read_bytes()).hexdigest()
-    if f'source_md5="{source}"' not in imported.with_suffix(".md5").read_text("utf-8").splitlines():
-        raise ValueError(f"{name} 导入缓存过期")
+    stamp = imported.with_suffix(".md5").read_text("utf-8")
+    fields = {}
+    for line in stamp.splitlines():
+        if not line.strip():
+            continue
+        match = re.fullmatch(r'(source_md5|dest_md5)="([0-9a-f]{32})"', line)
+        if not match or match[1] in fields:
+            raise ValueError(f"{name} 导入缓存过期或哈希记录歧义")
+        fields[match[1]] = match[2]
+    for key, path in (("source_md5", root / name), ("dest_md5", imported)):
+        if fields.get(key) != hashlib.md5(path.read_bytes()).hexdigest():
+            raise ValueError(f"{name} 导入缓存过期或缺少 {key}")
     probe = Path(__file__).with_name("check_audio_import.gd")
     run = subprocess.run([os.environ.get("GODOT_BIN", "godot"), "--headless", "--path",
                           str(root), "--script", str(probe), "--", "res://" + name],

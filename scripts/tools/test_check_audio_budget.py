@@ -19,9 +19,11 @@ import check_audio_budget as gate
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
 
-requires_audio = unittest.skipUnless(
-    importlib.util.find_spec("soundfile") and shutil.which(os.environ.get("GODOT_BIN", "godot")),
-    "需要音频环境和 Godot")
+audio_available = (importlib.util.find_spec("soundfile") is not None
+                   and shutil.which(os.environ.get("GODOT_BIN", "godot")) is not None)
+if os.environ.get("REQUIRE_VORBIS_TESTS") == "1" and not audio_available:
+    raise RuntimeError("CI 必须执行 Vorbis 夹具，请检查 SoundFile 和 GODOT_BIN")
+requires_audio = unittest.skipUnless(audio_available, "需要音频环境和 Godot")
 
 
 class TestAudioBudget(unittest.TestCase):
@@ -134,10 +136,39 @@ class TestAudioFixtures(unittest.TestCase):
         checksum = cached.read_bytes()
         cached.write_text('source_md5="invalid"')
         self.reject("过期")
+        lines = checksum.decode().strip().splitlines()
+        for line in lines:
+            conflicting = line.split("=")[0] + '="' + "0" * 32 + '"'
+            wrong = checksum.decode().replace(line, conflicting)
+            for invalid in (line, wrong, "\n".join(lines + [line]), "\n".join(lines + [conflicting])):
+                with self.subTest(invalid=invalid):
+                    cached.write_text(invalid, encoding="utf-8")
+                    self.reject("过期")
         cached.write_bytes(checksum)
         if importlib.util.find_spec("earshot"):
             ok, errors, summary = gate.evaluate_audio_budget(self.root, strict_measure=True)
             self.assertTrue(ok, errors)
+
+    @requires_audio
+    def test_bgm_swapped_import_keeps_original_source_and_stamp(self):
+        import numpy as np
+        import soundfile as sf
+
+        path = self.music_fixture()
+        self.assertTrue(self.evaluate()[0])
+        imported = next((self.root / ".godot/imported").glob("*.oggvorbisstr"))
+        stamp = imported.with_suffix(".md5")
+        original = {p: p.read_bytes() for p in (path, stamp, path.with_suffix(".ogg.import"))}
+        before = imported.read_bytes()
+        sf.write(path, 0.23 * np.sin(2 * np.pi * 660 * np.arange(96000) / 32000),
+                 32000, subtype="VORBIS")
+        imported.unlink()
+        subprocess.run([os.environ.get("GODOT_BIN", "godot"), "--headless", "--path",
+                        str(self.root), "--import"], check=True, timeout=45)
+        for file, content in original.items():
+            file.write_bytes(content)
+        self.assertNotEqual(before, imported.read_bytes())
+        self.reject("dest_md5")
 
     @requires_audio
     def test_bgm_loop_and_engine_readback(self):
@@ -151,7 +182,9 @@ class TestAudioFixtures(unittest.TestCase):
                 sidecar.write_text(original.replace(key, bad), encoding="utf-8")
                 self.reject(key.split("=")[0])
         sidecar.write_text(original, encoding="utf-8")
-        next((self.root / ".godot/imported").glob("*.oggvorbisstr")).write_bytes(b"broken")
+        imported = next((self.root / ".godot/imported").glob("*.oggvorbisstr"))
+        imported.write_bytes(b"broken")
+        self.sign_fixture(path, imported)
         self.reject("回读")
         sidecar.unlink()
         self.reject(".ogg.import")
@@ -194,15 +227,23 @@ class TestAudioFixtures(unittest.TestCase):
                 self.assertEqual([issue.split()[0] for issue in errors], failures)
                 self.assertEqual(summary["package"]["total_bytes"], sfx + bgm)
 
+    @staticmethod
+    def sign_fixture(path, imported):
+        imported.with_suffix(".md5").write_text(
+            f'source_md5="{hashlib.md5(path.read_bytes()).hexdigest()}"\n'
+            f'dest_md5="{hashlib.md5(imported.read_bytes()).hexdigest()}"\n', encoding="utf-8")
+
     @requires_audio
     def test_import_warning_only_over_threshold(self):
-        self.music_fixture()
+        path = self.music_fixture()
         imported = next((self.root / ".godot/imported").glob("*.oggvorbisstr"))
         for size, count in [(7600000, 0), (7600001, 1)]:
             with imported.open("r+b") as stream:
                 stream.truncate(size)
+            self.sign_fixture(path, imported)
             ok, errors, summary = self.evaluate()
             self.assertTrue(ok, errors)
+            self.assertEqual(summary["bgm_import_bytes"], size)
             self.assertEqual(len(summary["warnings"]), count)
 
     def test_licenses(self):

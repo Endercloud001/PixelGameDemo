@@ -675,7 +675,8 @@ func get_visual_alpha() -> float:
 
 ## 接触冷却是否已结束；死亡后彻底失去接触能力。
 func can_contact_attack() -> bool:
-	return not _dying and _health > 0 and _contact_cooldown <= 0
+	return not _dying and _health > 0 and _contact_cooldown <= 0 \
+		and (not _uses_pounce() or is_charging())
 
 
 func get_contact_cooldown_ticks() -> int:
@@ -818,12 +819,21 @@ func _update_behavior() -> void:
 			_update_elite_behavior()
 		KIND_CHIMERA_BOSS:
 			_update_boss_behavior()
+		KIND_CHASER:
+			if _uses_pounce():
+				_update_pounce_behavior()
+			else:
+				_update_chase()
 		_:
 			_update_chase()
 
 
 func _has_target() -> bool:
 	return _target != null and is_instance_valid(_target)
+
+
+func _uses_pounce() -> bool:
+	return _kind == KIND_CHASER and _profile.has("attack")
 
 
 func _face_target() -> void:
@@ -859,6 +869,8 @@ func _charge_stun_ticks() -> int:
 		return _attack_int("stun_ticks", ELITE_STUN_TICKS)
 	if _kind == KIND_CHIMERA_BOSS:
 		return _attack_int("stun_ticks", BOSS_STUN_TICKS)
+	if _uses_pounce():
+		return _attack_int("stun_ticks", 14)
 	return 0
 
 
@@ -874,6 +886,9 @@ func _apply_kind_cooldowns() -> void:
 			_volley_cooldown = _attack_int(
 				"opening_volley_cooldown_ticks", BOSS_OPENING_VOLLEY_COOLDOWN_TICKS
 			)
+		KIND_CHASER:
+			if _uses_pounce():
+				_action_cooldown = _attack_int("opening_cooldown_ticks", 24)
 
 
 ## 植物保持中距离驻扎：太近后退，太远缓慢靠近，否则原地。
@@ -949,6 +964,31 @@ func _update_elite_behavior() -> void:
 				_action_cooldown -= 1
 			elif _has_target():
 				_enter_charge_windup(_attack_int("windup_ticks", ELITE_WINDUP_TICKS))
+
+
+## 带 `attack` 配置的追击虫（L1 蕨芽甲虫）：近身压低前足 → 短扑咬 → 收招。
+## 无 `attack` 配置的追击虫继续走 `_update_chase()`，既有行为完全不变。
+func _update_pounce_behavior() -> void:
+	match _behavior_state:
+		BEHAVIOR_WINDUP:
+			_advance_charge_windup(
+				_attack_int("charge_max_ticks", 8),
+				_attack_float("charge_speed", 190.0)
+			)
+		BEHAVIOR_CHARGE:
+			_advance_charge(
+				_attack_float("charge_speed", 190.0),
+				_charge_stun_ticks()
+			)
+		BEHAVIOR_STUN:
+			_advance_stun(_attack_int("charge_cooldown_ticks", 40))
+		_:
+			_behavior_state = BEHAVIOR_CHASE
+			_update_chase()
+			if _action_cooldown > 0:
+				_action_cooldown -= 1
+			elif _has_target() and not _moving_toward_target:
+				_enter_charge_windup(_attack_int("windup_ticks", 18))
 
 
 func _update_boss_behavior() -> void:

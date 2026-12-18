@@ -32,7 +32,8 @@ Orca 返回 `ready` 后，由 worker 开工时报告任务 ID、实际模型及�
 
 ## 基线与恢复契约
 
-- 合入 PR 后，等父工作树的 `git pull` 或 `git reset` 以退出码 `0` 结束，再调用 `dispatch_worker.py --worktree new-child` 创建子工作树，避免争用 `.git` 锁。
+- 合入 PR 后，在父工作树串行执行同步与派发。等 `git pull` 或 `git reset` 以退出码 `0` 结束，再从该树运行 `dispatch_worker.py … -- --worktree new-child …`。PowerShell 可用 `&&` 串联两条命令，不能用锁暂时不存在来推断同步成功。
+- 创建前入口用 `git rev-parse --path-format=absolute --git-path index` 定位当前父树的索引（含 linked worktree）。若对应的 `.lock` 存在，入口以退出码 `2` 报出路径，不启动 Orca。等持锁进程正常结束，确认同步成功后重跑，不手动删除锁。无法定位索引时同样拒绝创建。
 - 派发前把目标 ref 解析为完整 40 位 SHA（`git rev-parse '<ref>^{commit}'`），不把 `main`、`origin/main` 或已删除工作树路径当基线。
 - 回执后校验新树 `HEAD` 等于记录的基线 SHA，并记录 local/remote ref 差异：本地 `main` 领先 `origin/main` 时，派发记录必须写明起点是哪一个 SHA。
 - 派发记录至少保留 task/dispatch、精确 workspace 标识、实际模型及 effort、基线 SHA、当前 HEAD、未提交文件与最近证据路径。

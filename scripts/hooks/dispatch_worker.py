@@ -2,7 +2,7 @@
 """校验后调用 Orca worker-start，保留原始输出与退出码。
 
 退出码契约：
-* 2：参数缺失或格式错误，包括在 ``--`` 后夹带受管参数；
+* 2：参数错误，或创建子树前无法确认父树索引未被锁定；
 * 127：Orca 不可用（可执行文件无法启动）；
 * 其他：透传 Orca 的退出码，例如余额不足、选择器失效。
 
@@ -14,6 +14,7 @@ import argparse
 import os
 import subprocess
 import sys
+from pathlib import Path
 
 from require_agent_params import missing_agent_params
 
@@ -50,6 +51,22 @@ def main() -> int:
             )
     if "--retry-of" in worker_options and worker_options & WORKTREE_CREATION_OPTIONS:
         parser.error("--retry-of 由 Orca 复用原派发工作树，不能指定工作树或创建参数")
+
+    if "--worktree=new-child" in worker_args or any(
+        option == "--worktree" and value == "new-child"
+        for option, value in zip(worker_args, worker_args[1:])
+    ):
+        try:
+            index = subprocess.check_output(
+                ["git", "rev-parse", "--path-format=absolute", "--git-path", "index"],
+                encoding="utf-8",
+            ).rstrip("\r\n")
+            lock = Path(index + ".lock")
+            locked = lock.exists()
+        except (OSError, subprocess.CalledProcessError, UnicodeError) as error:
+            parser.error(f"无法确认父工作树索引：{error}")
+        if locked:
+            parser.error(f"父工作树索引被占用：{lock}，请等待同步成功退出后再创建子树")
 
     command = [
         os.environ.get("ORCA_CLI_COMMAND") or ("orca.exe" if os.name == "nt" else "orca"),

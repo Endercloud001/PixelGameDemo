@@ -17,6 +17,11 @@
 把白色文字误判成非重开界面。所有截屏都经 Python `subprocess.check_output`
 读取二进制，不使用 shell 重定向。
 
+进战判定优先使用日志里同一 `(floor, node)` 的 `RUN_BATTLE_STATE` 作为稳定的
+可观察状态，不再要求林海等正式瓦片主题的房间地板匹配纯色探针；未提供日志队列
+的旧入口仍回退到全部旧主题的纯色地板判定。两种路径都保留地图边界与超时失败
+门槛，战斗完成仍须等待匹配的 `RUN_BATTLE_FRAMES`。
+
 脚本同时提供 `validate_evidence_report` / `summarize_evidence` 等纯函数，供离线
 单测校验设备、采样源、包哈希、完整秒数量、警告列表与门禁结论。空
 `surfaceflinger_fps` 或只有 `refresh_ns` 的记录不会回填成实测 FPS。
@@ -135,7 +140,9 @@ FORCE_STOP_ROUTE_INDEX = 1
 
 # 场景原生色块。生命数值 HUD 会随剩余生命与锁血状态改变。
 # 第 2 层按 `route.variant` 切换 `scripts/rooms/room_theme.gd` 的共享地形主题，
-# 地板主题色不止默认一种；战斗判定必须接受全部合法主题（见 is_battle_screen）。
+# 地板主题色不止默认一种；旧主题的无日志回退判定必须接受全部合法主题
+# （见 is_battle_screen）。正式瓦片主题（如林海 l1_ancient）的地面已被 TileMapLayer
+# 覆盖，进战改由 `RUN_BATTLE_STATE` 的 (floor, node) 可观察状态确认。
 # 颜色按 Godot `Color` 的 0..1 分量四舍五入到 0..255 得到。
 ROOM_FLOOR_RGB = (85, 93, 111)
 ROOM_FLOOR_RGB_BY_THEME = {
@@ -414,14 +421,52 @@ def force_stop_cold_resume(
         raise RuntimeError("Read Save did not return to the map with the expected next node")
 
 
-def enter_battle(adb: AdbClient, mapping: ViewportMapping, entry: dict) -> None:
+BATTLE_START_TIMEOUT = 5.0
+
+
+def drain_battle_messages(messages: queue.Queue) -> None:
+    """丢弃点击节点前遗留的战斗日志，避免旧状态被当成本次进战证据。"""
+    while True:
+        try:
+            messages.get_nowait()
+        except queue.Empty:
+            return
+
+
+def enter_battle(
+    adb: AdbClient,
+    mapping: ViewportMapping,
+    entry: dict,
+    messages: queue.Queue | None = None,
+    timeout: float = BATTLE_START_TIMEOUT,
+) -> None:
+    """点击节点后确认进入目标战斗。
+
+    提供日志队列时优先等待同一 `(floor, node)` 的 `RUN_BATTLE_STATE`，适配
+    林海等正式瓦片主题；未提供队列的旧入口才回退到全部旧主题的纯色地板探针。
+    两条路径都只在限时内看到目标战斗证据才通过，地图或其它节点状态不算进战。
+    """
     floor, node = entry["floor_index"], entry["node_index"]
+    if messages is not None:
+        drain_battle_messages(messages)
     tap_viewport(adb, mapping, *node_tap_viewport(floor, node))
-    deadline = time.monotonic() + 5
-    while not is_battle_screen(capture_raw(adb), mapping):
-        if time.monotonic() >= deadline:
-            raise RuntimeError(f"Battle did not start at ({floor}, {node})")
-        time.sleep(0.25)
+    deadline = time.monotonic() + timeout
+    if messages is None:
+        while not is_battle_screen(capture_raw(adb), mapping):
+            if time.monotonic() >= deadline:
+                raise RuntimeError(f"Battle did not start at ({floor}, {node})")
+            time.sleep(0.25)
+        return
+    while True:
+        remaining = deadline - time.monotonic()
+        try:
+            message = messages.get(timeout=max(0.0, remaining))
+        except queue.Empty:
+            if time.monotonic() >= deadline:
+                raise RuntimeError(f"Battle did not start at ({floor}, {node})") from None
+            continue
+        if battle_state_matches_entry(message, entry):
+            return
 
 
 def verify_force_stop_resume(
@@ -438,7 +483,7 @@ def verify_force_stop_resume(
                 messages.get_nowait()
             except queue.Empty:
                 break
-        enter_battle(adb, mapping, entry)
+        enter_battle(adb, mapping, entry, messages)
         record["completed_steps"].append(step)
     record["active_step"] = "complete_reentered_battle"
 
@@ -455,11 +500,13 @@ def force_stop_record(enabled: bool) -> dict:
 
 
 def is_battle_screen(raw: bytes, mapping: ViewportMapping) -> bool:
-    """战斗画面判定：三个采样点必须同时命中同一种合法地板主题色。
+    """旧主题无日志回退判定：三个采样点须同时命中同一种合法纯色地板。
 
     第 2 层在共享碰撞布局上按 `route.variant` 切换 `RoomTheme` 主题（默认 /
     fantasy_beast / robot），因此地板色不再是单一常量；要求三点命中同一种
-    合法色板，避免把只有个别像素撞色的菜单画面误判为战斗。
+    合法色板，避免把只有个别像素撞色的菜单画面误判为战斗。林海等正式瓦片
+    主题会覆盖纯色地面，进战应走 `enter_battle(..., messages)` 的
+    `RUN_BATTLE_STATE` 判定。
     """
     for floor_rgb in ROOM_FLOOR_RGB_BY_THEME.values():
         if all(at_color(raw, mapping, x, 346, floor_rgb) for x in (230, 320, 410)):
@@ -622,6 +669,17 @@ def parse_battle_state(line: str) -> dict | None:
     except json.JSONDecodeError:
         return None
     return state if isinstance(state, dict) else None
+
+
+def battle_state_matches_entry(line: str, entry: dict) -> bool:
+    """日志行是否为指定节点的 `RUN_BATTLE_STATE`；仅匹配同一楼层与节点。"""
+    state = parse_battle_state(line)
+    if state is None:
+        return False
+    return (
+        state.get("floor") == entry["floor_index"]
+        and state.get("node") == entry["node_index"]
+    )
 
 
 def is_battle_log_line(line: str) -> bool:
@@ -1552,8 +1610,9 @@ def fight(
             try:
                 message = messages.get(timeout=0.7)
             except queue.Empty:
-                if not is_battle_screen(capture_raw(adb), mapping):
-                    return attacks
+                # `RUN_BATTLE_STATE` 约 60ms 一条；短暂静默时不能再用旧纯色地板
+                # 探针否定林海瓦片战斗房，继续等待匹配的 `RUN_BATTLE_FRAMES`，
+                # 否则由外层 45/70 秒超时报错，保留原完成门槛。
                 continue
             if message.startswith("RUN_BATTLE_FRAMES"):
                 if message.startswith(f"RUN_BATTLE_FRAMES floor={floor} node={node} "):
@@ -1839,7 +1898,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                         log(resume_diagnostic)
                     collector.rebind_layer(resumed_layer)
                 else:
-                    enter_battle(adb, mapping, entry)
+                    enter_battle(adb, mapping, entry, messages)
                 battle_wall_start = time.monotonic()
                 sf_start = collector.snapshot_latest_ns()
                 try:

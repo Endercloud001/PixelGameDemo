@@ -877,6 +877,37 @@ class ChargeDodgeTests(unittest.TestCase):
                 foes = [[150.0 + attack_range, -218.0, True]]
                 self.assertFalse(subject.should_jump_for_charge(150.0, foes))
 
+    def test_ranged_charge_jump_covers_one_low_fps_state_step(self):
+        # 172 F1N3 低帧率下状态间隔约 0.1s；旧 0.28s 窗口到 gap=46 才起跳已受击。
+        # 起点 gap=67.8px / 218px/s = 0.311s，必须提前进入窗口。
+        params = {
+            "near_pixels": subject.RANGED_CHARGE_JUMP_NEAR_PIXELS,
+            "reaction_seconds": subject.RANGED_CHARGE_JUMP_REACTION_SECONDS,
+        }
+        self.assertTrue(
+            subject.should_jump_for_charge(119.09, [[186.9, -218.0, True]], **params)
+        )
+        self.assertFalse(
+            subject.should_jump_for_charge(119.09, [[259.09, -218.0, True]], **params)
+        )
+
+    def test_projectile_jump_leads_low_fps_state_interval(self):
+        # 170 attempt1 F0N0 低帧率：该状态距命中约 0.34s，旧 0.26s 窗口来不及起跳。
+        state = {
+            "x": 2 * 228.67,
+            "y": 2 * 157.0,
+            "vx": 160,
+            "shots": [[2 * 286.5, 2 * 150.0, -200]],
+        }
+        self.assertTrue(subject.should_jump_for_projectile(state, 1))
+        far = {
+            "x": 2 * 228.67,
+            "y": 2 * 157.0,
+            "vx": 160,
+            "shots": [[2 * 330.67, 2 * 150.0, -200]],
+        }
+        self.assertFalse(subject.should_jump_for_projectile(far, 1))
+
 
 class BattleControlsTests(unittest.TestCase):
     def controls(self, states, *, floor=0, node=1, weapon="longsword"):
@@ -915,10 +946,11 @@ class BattleControlsTests(unittest.TestCase):
         ], floor=1, node=3, weapon="bow"), [call(0, False, True)])
 
     def test_bow_rechecks_a_charging_elite_before_committing_to_jump(self):
+        # 0.42s 反应窗口：gap 140/110 仍等待，gap 85（0.390s）才起跳。
         controls = self.controls([
-            {"x": 561.57, "vx": 0, "foes": [[759.58, -436, True]]},
+            {"x": 561.57, "vx": 0, "foes": [[841.57, -436, True]]},
             {"x": 561.57, "vx": 0, "foes": [[686, 320, True]]},
-            {"x": 561.57, "vx": 0, "foes": [[676, -436, True]]},
+            {"x": 561.57, "vx": 0, "foes": [[731.57, -436, True]]},
         ], floor=1, node=3, weapon="bow")
         self.assertEqual([entry.args[1] for entry in controls], [False, False, True])
 
@@ -950,6 +982,88 @@ class BattleControlsTests(unittest.TestCase):
             call(1, False, False), call(1, True, False), call(0, False, False),
             call(1, True, False), call(-1, False, False),
         ])
+
+
+class InputTimingRegressionTests(unittest.TestCase):
+    """低帧率与输入延迟下的键盘按住时序回归。"""
+
+    def run_fight(self, states, times, *, floor, node, weapon="longsword"):
+        messages: queue.Queue = queue.Queue()
+        for state in states:
+            messages.put("RUN_BATTLE_STATE " + json.dumps({
+                "floor": floor, "node": node, "x": 200, "y": 313.925,
+                "vx": 0, "grounded": True, "foes": [], "shots": [], **state,
+            }))
+        messages.put(f"RUN_BATTLE_FRAMES floor={floor} node={node} fps=[]")
+        keyboard = Mock()
+        # fight() 先取一次 deadline，再为每条状态调用两次 monotonic（while 与 now），
+        # 收到 RUN_BATTLE_FRAMES 时只调用 while 一次。
+        ticks = [100.0]
+        for timestamp in times:
+            ticks.extend((timestamp, timestamp))
+        ticks.append(times[-1] + 0.01)
+        with patch.object(subject.time, "monotonic", side_effect=ticks):
+            subject.fight(Mock(), None, 45, keyboard, messages, floor, node, weapon)
+        self.assertEqual(keyboard.update.call_args_list[-1], call(0, False, False))
+        return keyboard.update.call_args_list[:-1]
+
+    def test_jump_key_stays_held_past_variable_jump_cut_window(self):
+        # 起跳后 10 物理帧（约 0.167s）内松开会被截断成矮跳；离地回传后仍须保持。
+        controls = self.run_fight([
+            {"grounded": True, "foes": [[320, -400, True]]},
+            {"grounded": False, "y": 250.0},
+            {"grounded": False, "y": 230.0},
+            {"grounded": False, "y": 260.0},
+        ], [1.0, 1.10, 1.28, 1.36], floor=0, node=4)
+        self.assertEqual([entry.args[1] for entry in controls],
+                         [True, True, True, False])
+
+    def test_melee_attack_press_spans_low_fps_frame_interval(self):
+        controls = self.run_fight([
+            {"foes": [[260, 0, False]]},
+            {"foes": [[260, 0, False]]},
+            {"foes": [[260, 0, False]]},
+            {"foes": [[260, 0, False]]},
+        ], [2.0, 2.08, 2.16, 2.24], floor=0, node=0)
+        self.assertEqual([entry.args[2] for entry in controls],
+                         [True, True, True, False])
+
+    def test_staff_tap_release_stays_below_hold_threshold(self):
+        controls = self.run_fight([
+            {"foes": [[260, 0, False]]},
+            {"foes": [[260, 0, False]]},
+            {"foes": [[260, 0, False]]},
+            {"foes": [[260, 0, False]]},
+        ], [2.0, 2.08, 2.16, 2.24], floor=2, node=0, weapon="staff")
+        self.assertEqual([entry.args[2] for entry in controls],
+                         [True, True, False, False])
+
+    def test_longsword_chimera_boss_stops_outside_contact_reach(self):
+        # 首层 Boss 受击框宽，60px 仍可用长剑命中；停在此处避免低帧率减速过冲吃接触伤害。
+        controls = self.run_fight([
+            {"x": 200, "y": 229.925, "grounded": True, "foes": [[400, -380, True]]},
+            {"x": 170, "y": 313.925, "grounded": True, "foes": [[50, 0, False]]},
+            {"x": 170, "y": 313.925, "grounded": True, "foes": [[50, 0, False]]},
+        ], [3.0, 4.0, 5.0], floor=0, node=7)
+        self.assertEqual(controls, [
+            call(1, True, False), call(-1, False, False), call(0, False, True),
+        ])
+
+
+class DefeatSummaryTests(unittest.TestCase):
+    def test_defeat_summary_line_is_detected_and_drained_from_queue(self):
+        self.assertTrue(subject.is_defeat_summary("RUN_SUMMARY seed=1 completed=false"))
+        self.assertFalse(subject.is_defeat_summary("RUN_SUMMARY seed=1 completed=true"))
+        self.assertFalse(subject.is_defeat_summary("RUN_BATTLE_STATE {}"))
+        messages: queue.Queue = queue.Queue()
+        messages.put('RUN_BATTLE_STATE {"floor": 0, "node": 7}')
+        messages.put("RUN_SUMMARY seed=1 completed=false")
+        self.assertTrue(subject.drain_defeat_summary(messages))
+        self.assertTrue(messages.empty())
+        victory: queue.Queue = queue.Queue()
+        victory.put("RUN_SUMMARY seed=1 completed=true")
+        self.assertFalse(subject.drain_defeat_summary(victory))
+        self.assertTrue(victory.empty())
 
 
 class FpsBucketBoundaryTests(unittest.TestCase):

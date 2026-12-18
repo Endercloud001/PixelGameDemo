@@ -129,12 +129,24 @@ BATTLE_WORLD_SCALE = 2.0
 WEAPON_ATTACK_RANGES = {"longsword": 48, "bow": 320, "staff": 150}
 # 终局迎击时留在平台，待目标进入法杖的 260 px 基准射程再出手。
 HUMANOID_STAFF_RANGE = 220
+# 首层 Chimera Boss 受击框很宽，停在接触框外仍可用长剑命中；避免低帧率减速
+# 过冲进入接触伤害。
+CHIMERA_BOSS_ATTACK_RANGE = 60
 # 跳躲冲锋精英：水平距离进入该像素带，或按当前速度预计撞击时间进入该秒数
 # 窗口时起跳；与跳躲敌弹共用 fight() 的同一个跳跃入口。
 CHARGE_JUMP_NEAR_PIXELS = 80.0
 CHARGE_JUMP_REACTION_SECONDS = 0.48
 RANGED_CHARGE_JUMP_NEAR_PIXELS = 55.0
-RANGED_CHARGE_JUMP_REACTION_SECONDS = 0.28
+# 远程站桩武器受低帧率状态间隔（约 0.1s）影响更大，反应窗口需覆盖采样延迟。
+RANGED_CHARGE_JUMP_REACTION_SECONDS = 0.42
+# 低帧率下状态日志与 ADB/uinput 输入可延迟约 0.2s；敌弹需更早起跳覆盖延迟。
+PROJECTILE_JUMP_LEAD_SECONDS = 0.46
+# 玩家起跳后 10 个物理帧（约 0.167s）内松开跳跃键会触发可变跳高截断。
+# 收到离地状态后仍保持一小段，且总按住不超过最长上限以免影响落地后的下一次起跳。
+JUMP_AIRBORNE_HOLD_SECONDS = 0.22
+JUMP_MAX_HOLD_SECONDS = 0.70
+# 低帧率下单帧可超过 0.1s；近战按键保持到 0.20s，避免按下与松开落入同一帧。
+MELEE_ATTACK_HOLD_SECONDS = 0.20
 FORCE_STOP_STEPS = ("non_combat_checkpoint", "battle_rollback")
 FORCE_STOP_ROUTE_INDEX = 1
 
@@ -719,6 +731,23 @@ def battle_state_matches_entry(line: str, entry: dict) -> bool:
 
 def is_battle_log_line(line: str) -> bool:
     return (line or "").startswith(("RUN_BATTLE_STATE ", "RUN_BATTLE_FRAMES "))
+
+
+def is_defeat_summary(line: str) -> bool:
+    """`RUN_SUMMARY completed=false` 代表本局真阵亡，而非战斗过关。"""
+    return (line or "").startswith("RUN_SUMMARY ") and "completed=false" in line
+
+
+def drain_defeat_summary(messages: queue.Queue) -> bool:
+    """排空战斗日志队列并返回是否收到阵亡总结，避免把死亡当成换武器失败。"""
+    defeated = False
+    while True:
+        try:
+            line = messages.get_nowait()
+        except queue.Empty:
+            return defeated
+        if is_defeat_summary(line):
+            defeated = True
 
 
 def parse_rendered_fps(logcat: str) -> dict[tuple[int, int], list[int]]:
@@ -1571,15 +1600,30 @@ def should_jump_for_charge(
     return False
 
 
-def should_jump_for_projectile(state: dict, direction: int) -> bool:
+def should_jump_for_projectile(
+    state: dict, direction: int, lead_seconds: float = PROJECTILE_JUMP_LEAD_SECONDS
+) -> bool:
     player_vx = direction * 80 if direction else state["vx"] / BATTLE_WORLD_SCALE
     for x, y, vx in state["shots"]:
         closing = vx / BATTLE_WORLD_SCALE - player_vx
         if closing and abs(y - state["y"]) / BATTLE_WORLD_SCALE < 22:
             gap = (state["x"] - x) / BATTLE_WORLD_SCALE
-            if 0 < gap / closing < 0.26:
+            if 0 < gap / closing < lead_seconds:
                 return True
     return False
+
+
+def jump_key_held(now: float, jump_at: float, airborne_at: float | None) -> bool:
+    """判断跳跃键是否仍需按住。
+
+    玩家有 `player.jump_cut_window_ticks = 10`（约 0.167s）的可变跳高截断窗口；
+    在回传状态确认离地后还需继续按住，覆盖状态日志与 ADB/uinput 延迟。
+    """
+    if jump_at <= 0.0 or now - jump_at >= JUMP_MAX_HOLD_SECONDS:
+        return False
+    if airborne_at is None:
+        return True
+    return now - airborne_at < JUMP_AIRBORNE_HOLD_SECONDS
 
 
 def climb_platform(player_x: float, grounded: bool, can_jump: bool) -> tuple[int, bool]:
@@ -1629,16 +1673,27 @@ def fight(
     facing = 1
     attacks = 0
     attack_at = jump_at = 0.0
+    jump_air_seen_at: float | None = None
     humanoid_boss = (floor, node) == (2, 7) and weapon_id == "staff"
     perched = False
-    attack_range = HUMANOID_STAFF_RANGE if humanoid_boss else WEAPON_ATTACK_RANGES[weapon_id]
+    if humanoid_boss:
+        attack_range = HUMANOID_STAFF_RANGE
+    elif (floor, node) == (0, 7):
+        attack_range = CHIMERA_BOSS_ATTACK_RANGE
+    else:
+        attack_range = WEAPON_ATTACK_RANGES[weapon_id]
     ranged = weapon_id in BOSS_SWAP_WEAPONS
     charge_bow = keyboard is not None and weapon_id == "bow"
-    attack_interval, hold_time = (0.92, 0.76) if charge_bow else (0.31, 0.10)
+    if charge_bow:
+        attack_interval, hold_time = 0.92, 0.76
+    elif weapon_id in ("longsword", "dual_blades"):
+        attack_interval, hold_time = 0.31, MELEE_ATTACK_HOLD_SECONDS
+    else:
+        # 法杖长按 12 物理帧会转入蓄力招式；点按保持时长必须低于该阈值。
+        attack_interval, hold_time = 0.31, 0.10
     # 远程命中会击退冲锋目标。按剩余距离再起跳，避免在目标重新逼近时落地。
     charge_near = RANGED_CHARGE_JUMP_NEAR_PIXELS if ranged else CHARGE_JUMP_NEAR_PIXELS
     charge_reaction = RANGED_CHARGE_JUMP_REACTION_SECONDS if ranged else CHARGE_JUMP_REACTION_SECONDS
-    jump_hold = 0.24 if ranged else 0.18
     opening = ChimeraOpening() if (floor, node) == (0, 7) else None
     try:
         while time.monotonic() < deadline:
@@ -1663,6 +1718,8 @@ def fight(
                 for x, vx, charging in state["foes"]
             ]
             grounded = state["grounded"]
+            if not grounded and jump_at > 0.0 and jump_air_seen_at is None:
+                jump_air_seen_at = now
             can_jump = now - jump_at > 0.45
             opening_move = opening.advance(
                 player_x, state["y"] / BATTLE_WORLD_SCALE, grounded, can_jump, foes[0],
@@ -1678,6 +1735,7 @@ def fight(
                 direction, jump = opening_move
                 if jump:
                     jump_at = now
+                    jump_air_seen_at = None
             else:
                 if foes:
                     target, velocity, charging = min(foes, key=lambda foe: abs(foe[0] - player_x))
@@ -1698,10 +1756,15 @@ def fight(
                     ) or should_jump_for_projectile(state, direction)
                 ):
                     jump_at = now
+                    jump_air_seen_at = None
             if direction:
                 facing = direction
             if keyboard:
-                keyboard.update(direction, now - jump_at < jump_hold, now - attack_at < hold_time)
+                keyboard.update(
+                    direction,
+                    jump_key_held(now, jump_at, jump_air_seen_at),
+                    now - attack_at < hold_time,
+                )
             else:
                 if now == jump_at:
                     tap_viewport(adb, mapping, 488, 294)
@@ -1962,6 +2025,9 @@ def main(argv: Sequence[str] | None = None) -> int:
 
                 time.sleep(0.25)
                 raw = capture_raw(adb)
+                if drain_defeat_summary(messages):
+                    capture_png(adb, out_dir / f"unexpected_defeat_{floor_index}_{node_index}.png")
+                    raise RuntimeError(f"Defeated at ({floor_index}, {node_index})")
                 if index != len(ROUTE) - 1 and is_restart_screen(raw, mapping):
                     capture_png(adb, out_dir / f"unexpected_defeat_{floor_index}_{node_index}.png")
                     raise RuntimeError(f"Defeated at ({floor_index}, {node_index})")

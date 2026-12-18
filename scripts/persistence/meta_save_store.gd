@@ -1,8 +1,26 @@
 class_name MetaSaveStore
 extends RefCounted
-## Owns the v2 meta payload. SettlementCoordinator serializes calls that mutate it.
+## Owns the v3 meta payload. SettlementCoordinator serializes calls that mutate it.
 
-const META_SAVE_SCHEMA_VERSION := 2
+const META_SAVE_SCHEMA_VERSION := 3
+const LEGACY_ENEMIES := {
+	"chaser": "fern_beetle",
+	"plant": "sea_lily",
+	"elite": "lepiceros",
+	"fantasy_beast_moss_stalker": "cockatrice",
+	"fantasy_beast_spore_spitter": "fresno_nightcrawler",
+	"fantasy_beast_thorn_charger": "griffon",
+	"robot_scrap_crawler": "greenhouse_bot",
+	"robot_turret_drone": "scanner_drone",
+	"robot_siege_ram": "shield_rammer",
+	"humanoid_blade_raider": "goblin_scout",
+	"humanoid_hex_caster": "tiefling_lanternist",
+	"humanoid_templar_charger": "orc_vanguard",
+	"chimera_boss": "permian_therapsid",
+	"fantasy_beast_boss": "quetzalcoatl",
+	"robot_boss": "central_mainframe",
+	"humanoid_boss": "wardens"
+}
 const ENCOUNTER_CATEGORIES := ["contracts", "enemies", "events"]
 const DEFAULT_PREFS := {"selected_background": "camp", "selected_bgm": "default", "character_skins": {}}
 const BACKGROUNDS := ["camp", "ancient_forest", "baroque_hall", "forest_lab", "twilight_city"]
@@ -20,7 +38,7 @@ func _init(save_root: String = "user://", io_hooks: Dictionary = {}) -> void:
 
 
 static func schema() -> SaveSchema:
-	return SaveSchema.new(META_SAVE_SCHEMA_VERSION, {1: _migrate_v1}, _validate_payload)
+	return SaveSchema.new(META_SAVE_SCHEMA_VERSION, {1: _migrate_v1, 2: _migrate_v2}, _validate_payload)
 
 
 ## CORRUPT remains visible after the damaged files have been quarantined.
@@ -108,8 +126,9 @@ func record_encounters(batch: Dictionary) -> Error:
 		for id in batch[category]:
 			if not _valid_entry_id(id):
 				return ERR_INVALID_PARAMETER
-			if id not in entries:
-				entries.append(id)
+			var key: String = LEGACY_ENEMIES.get(id, id) if category == "enemies" else id
+			if key not in entries:
+				entries.append(key)
 				changed = true
 		entries.sort()
 	if not changed:
@@ -201,8 +220,22 @@ static func _migrate_v1(payload: Dictionary) -> Dictionary:
 	return payload
 
 
+static func _migrate_v2(payload: Dictionary) -> Dictionary:
+	var inherited := []
+	var unknown := []
+	for id in payload.encountered.enemies:
+		if LEGACY_ENEMIES.has(id):
+			inherited.append(LEGACY_ENEMIES[id])
+		else:
+			unknown.append(id)
+	inherited.sort()
+	payload.encountered.enemies = inherited
+	payload.unknown_legacy_enemies = unknown
+	return payload
+
+
 static func _validate_payload(payload: Dictionary, version: int) -> bool:
-	if version not in [1, 2] or not is_currency_integer(payload.get("meta_currency")):
+	if version not in [1, 2, 3] or not is_currency_integer(payload.get("meta_currency")):
 		return false
 	var settled: Variant = payload.get("settled_run_ids_by_slot")
 	if not settled is Array or settled.size() != SLOT_COUNT:
@@ -212,7 +245,9 @@ static func _validate_payload(payload: Dictionary, version: int) -> bool:
 			return false
 	if version == 1:
 		return payload.size() == 2
-	return payload.size() == 5 and _valid_nodes(payload.get("unlocked_nodes")) \
+	if version == 3 and not _valid_ids(payload.get("unknown_legacy_enemies")):
+		return false
+	return payload.size() == (6 if version == 3 else 5) and _valid_nodes(payload.get("unlocked_nodes")) \
 		and _valid_encounters(payload.get("encountered")) \
 		and _valid_prefs(payload.get("collection_prefs"), _node_ids(payload.unlocked_nodes))
 
@@ -247,13 +282,19 @@ static func _valid_encounters(chapters: Variant) -> bool:
 	if not chapters is Dictionary or chapters.size() != ENCOUNTER_CATEGORIES.size():
 		return false
 	for category in ENCOUNTER_CATEGORIES:
-		if not chapters.get(category) is Array:
+		if not _valid_ids(chapters.get(category)):
 			return false
-		var previous := ""
-		for id in chapters[category]:
-			if not _valid_entry_id(id) or id <= previous:
-				return false
-			previous = id
+	return true
+
+
+static func _valid_ids(ids: Variant) -> bool:
+	if not ids is Array:
+		return false
+	var previous := ""
+	for id in ids:
+		if not _valid_entry_id(id) or id <= previous:
+			return false
+		previous = id
 	return true
 
 
@@ -281,5 +322,5 @@ static func _initial_envelope() -> Dictionary:
 		"archive_kind": SaveSchema.META_SAVE,
 		"revision": 0,
 		"saved_at_unix": int(Time.get_unix_time_from_system()),
-		"payload": _migrate_v1({"meta_currency": 0, "settled_run_ids_by_slot": ["", "", ""]}),
+		"payload": _migrate_v2(_migrate_v1({"meta_currency": 0, "settled_run_ids_by_slot": ["", "", ""]})),
 	}

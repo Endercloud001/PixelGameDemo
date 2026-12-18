@@ -28,24 +28,25 @@ func _run() -> void:
 	var cues := controls.get_node("DangerCues") as TouchDangerCues
 
 	hud.set_currency(57)
-	hud.set_weapon("bow")
+	player.set_weapon_id("bow")
+	hud.set_weapon(player.get_weapon_id())
 	hud.set_route_progress(["combat", "event", "shop", "elite", "rest", "combat", "event", "boss"], 3)
 	settings.get_node("Open").hide()
 
 	# 1a. 镜头左端与右端
 	camera.global_position.x = 320.0
-	(room.get_node("ThemeArt") as RoomParallax).sync()
+	_sync_theme_art(room)
 	await _capture(out_abs, "l1_forest_left.png")
 
 	player.position = Vector2(1140.0, 314.0)
 	camera.global_position.x = 960.0
-	(room.get_node("ThemeArt") as RoomParallax).sync()
+	_sync_theme_art(room)
 	await _capture(out_abs, "l1_forest_right.png")
 
 	# 1b. 激活触屏可视化，等待真实精英进入冲锋前摇，叠加 (417,258) 弹心与静默锁血徽章
 	player.position = Vector2(180.0, 314.0)
 	camera.global_position.x = 320.0
-	(room.get_node("ThemeArt") as RoomParallax).sync()
+	_sync_theme_art(room)
 
 	var wake := InputEventScreenTouch.new()
 	wake.index = 9
@@ -75,9 +76,13 @@ func _run() -> void:
 	player.set_last_stand_charges(1)
 	player.take_damage(player.get_health() + 2, Vector2(560, 314))
 
-	# 冻结战斗推进，确保三套主题截图拍到同一帧的危险线描边、箭头、(417,258) 弹心与锁血徽章。
+	# 冻结战斗推进与继承 PROCESS_MODE_ALWAYS 的提示节点，确保三套主题拍到同一帧的左右箭头、(417,258) 弹心与锁血徽章。
 	room.set_process_mode(Node.PROCESS_MODE_DISABLED)
+	cues.set_process(false)
+	cues.process_mode = Node.PROCESS_MODE_DISABLED
 	cues.show_directions(true, true, [Rect2(412, 255, 10, 6)])
+	var expected_both: Array[int] = [-1, 1]
+	assert(cues.get_active_directions() == expected_both, "Expected left/right danger cues [-1, 1]")
 
 	for theme_id: String in UiThemeCatalog.IDS:
 		settings.ui_theme = theme_id
@@ -86,12 +91,16 @@ func _run() -> void:
 		pause.theme = settings.theme
 		await _capture(out_abs, "hud_%s.png" % theme_id)
 
-	# 1c. 动态摇杆遮挡左锚点（右锚点保持原位不跳位）
+	# 1c. 动态摇杆遮挡左锚点（右锚点保持原位并维持向右箭头）
 	cues.stick_occlusion = Rect2(TouchDangerCues.CUE_ANCHORS[0] - Vector2(20, 20), Vector2(40, 40))
 	cues.show_directions(true, true, [Rect2(412, 255, 10, 6)])
+	var expected_right: Array[int] = [0, 1]
+	assert(cues.get_active_directions() == expected_right, "Expected occluded left and right arrow [0, 1]")
 	await _capture(out_abs, "cues_dynamic_occlusion.png")
 	cues.stick_occlusion = Rect2()
 	cues.show_directions(false, false, [])
+	cues.process_mode = Node.PROCESS_MODE_INHERIT
+	cues.set_process(true)
 	proj.deactivate()
 	room.set_process_mode(Node.PROCESS_MODE_INHERIT)
 
@@ -149,6 +158,12 @@ func _run() -> void:
 
 	print("T1_2_SHOTS_DONE dir=%s" % out_abs)
 	quit(0)
+
+
+func _sync_theme_art(room: BattleRoom) -> void:
+	var art := room.get_node_or_null("ThemeArt") as RoomParallax
+	if art != null:
+		art.sync()
 
 
 func _wait_frames(count: int) -> void:

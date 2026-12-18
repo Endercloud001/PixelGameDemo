@@ -1,28 +1,22 @@
-extends GdUnitTestSuite
+extends "res://tests/stage7/t0_3/legacy_fixture.gd"
 
-const Fixture = preload("res://tests/support/run_scene_fixture.gd")
-const DIR := "res://tests/stage7/t0_3/fixtures/"
+
 const SLOT := 1
-var _root: String
+# 规格 §3 的普通敌人按路线分组，允许新装配调整同层波次。
+const L1 := ["fern_beetle", "sea_lily", "hallucigenia", "anomalocaris", "trilobite",
+	"calamite_stick", "cycad_newt"]
+const L2A := ["cockatrice", "jackalope", "tsuchinoko", "fresno_nightcrawler", "kelpie", "mandrake", "bifang"]
+const L2B := ["greenhouse_bot", "scanner_drone", "sample_carrier", "pruner_spider",
+	"mist_sweeper", "prism_relay", "grow_light_orb"]
+const L3 := ["goblin_scout", "half_elf_archer", "tiefling_lanternist", "gnome_crossbowman",
+	"halfling_troubadour", "dwarf_hammerer"]
 var _run: RunController
-
-
-func before_test() -> void:
-	_root = Fixture.scratch_root()
-	assert_int(DirAccess.make_dir_recursive_absolute(_root)).is_equal(OK)
 
 
 func after_test() -> void:
 	if is_instance_valid(_run):
 		_run.free()
-	for file in DirAccess.get_files_at(_root):
-		DirAccess.remove_absolute(_root.path_join(file))
-	DirAccess.remove_absolute(_root)
-
-
-func _install(name: String, target: String) -> void:
-	var source := ProjectSettings.globalize_path(DIR + name + ".json")
-	assert_int(DirAccess.copy_absolute(source, _root.path_join(target))).is_equal(OK)
+	super.after_test()
 
 
 # 冻结的阶段 6 信封即逐字段期望值。统一整数和 JSON 数字后比较，保留数组顺序。
@@ -53,12 +47,27 @@ func _resume_twice(name: String, phase: String) -> void:
 		assert_str(FileAccess.get_file_as_string(_root.path_join("run_slot_1.json"))).is_equal(original)
 
 
+func _assert_spawn(allowed: Array, previous: Array = []) -> void:
+	var enemies := _run.get_current_room().get_enemies()
+	assert_bool(enemies.is_empty()).is_false()
+	var expected := previous.duplicate()
+	for enemy in enemies:
+		var id: String = enemy.get_profile().get("id", enemy.get_kind())
+		var canonical: String = MetaSaveStore.LEGACY_ENEMIES.get(id, id)
+		assert_bool(canonical in allowed).override_failure_message("路线出敌不符 " + id).is_true()
+		if canonical not in expected:
+			expected.append(canonical)
+	expected.sort()
+	var actual: Array = MetaSaveStore.new(_root).read().envelope.payload.encountered.enemies
+	assert_array(actual).is_equal(expected)
+
+
 func test_opening() -> void:
 	_resume_twice("opening", "map")
 	assert_str(_run.get_run_state().character_id).is_equal("lina")
 	assert_str(_run.get_run_state().initial_weapon_id).is_equal("bow")
 	assert_bool(_run.select_node(0, 0)).is_true()
-	assert_object(_run.get_current_room()).is_not_null()
+	_assert_spawn(L1)
 
 
 func test_later_purchase() -> void:
@@ -104,21 +113,21 @@ func test_reselect0() -> void:
 	assert_bool(_run.continue_weapon_reselect()).is_true()
 	assert_str(_run.get_route()[8].variant).is_equal("robot")
 	assert_bool(_run.select_node(1, 0)).is_true()
-	assert_object(_run.get_current_room()).is_not_null()
+	_assert_spawn(L2B)
 
 
 func test_reselect1() -> void:
 	_resume_twice("reselect1", "weapon_reselect")
 	assert_bool(_run.continue_weapon_reselect()).is_true()
 	assert_bool(_run.select_node(2, 0)).is_true()
-	assert_object(_run.get_current_room()).is_not_null()
+	_assert_spawn(L3)
 
 
 func test_fantasy() -> void:
 	_resume_twice("fantasy", "map")
 	assert_str(_run.get_route()[8].variant).is_equal("fantasy_beast")
 	assert_bool(_run.select_node(1, 0)).is_true()
-	assert_object(_run.get_current_room()).is_not_null()
+	_assert_spawn(L2A)
 
 
 func test_door() -> void:
@@ -134,7 +143,7 @@ func test_interrupted() -> void:
 	assert_int(_run.get_run_state().node_index).is_equal(6)
 	assert_object(_run.get_current_room()).is_null()
 	assert_bool(_run.select_node(2, 7)).is_true()
-	assert_object(_run.get_current_room()).is_not_null()
+	_assert_spawn(["wardens"])
 	assert_array(MetaSaveStore.new(_root).read().envelope.payload.encountered.enemies).is_equal(["wardens"])
 	assert_str(FileAccess.get_file_as_string(_root.path_join("run_slot_1.json"))).is_equal(FileAccess.get_file_as_string(DIR + "door.json"))
 
@@ -146,6 +155,7 @@ func test_after_spawn() -> void:
 	var before := store.read().envelope
 	assert_int(before.payload.encountered.enemies.count("wardens")).is_equal(1)
 	assert_bool(_run.select_node(2, 7)).is_true()
+	_assert_spawn(["wardens"], before.payload.encountered.enemies)
 	assert_int(store.read().envelope.revision).is_equal(before.revision)
 
 

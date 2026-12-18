@@ -1,30 +1,8 @@
-extends GdUnitTestSuite
-
-const Fixture = preload("res://tests/support/run_scene_fixture.gd")
-const DIR := "res://tests/stage7/t0_3/fixtures/"
-const MAIN := "meta_save.json"
-var _root: String
-
-
-func before_test() -> void:
-	_root = Fixture.scratch_root()
-	assert_int(DirAccess.make_dir_recursive_absolute(_root)).is_equal(OK)
-
-
-func after_test() -> void:
-	for file in DirAccess.get_files_at(_root):
-		DirAccess.remove_absolute(_root.path_join(file))
-	DirAccess.remove_absolute(_root)
-
-
-func _install(name: String, target: String = MAIN) -> Dictionary:
-	var source := ProjectSettings.globalize_path(DIR + name + ".json")
-	assert_int(DirAccess.copy_absolute(source, _root.path_join(target))).is_equal(OK)
-	return JSON.parse_string(FileAccess.get_file_as_string(source))
+extends "res://tests/stage7/t0_3/legacy_fixture.gd"
 
 
 func _single(old_id: String, expected: String) -> void:
-	var old := _install("empty")
+	var old: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(DIR + "empty.json"))
 	old.payload.encountered.enemies = [old_id]
 	var current := MetaSaveStore.schema().migrate(old, SaveSchema.META_SAVE)
 	assert_int(current.schema_version).is_equal(3)
@@ -226,3 +204,29 @@ func test_pending_receipt_after_upgrade_never_credits_twice() -> void:
 		assert_int(paid.meta_currency).is_equal(15)
 		assert_array(paid.settled_run_ids_by_slot).is_equal(["synthetic-0", "pending", "synthetic-2"])
 		assert_int(paid.encountered.enemies.size()).is_equal(16)
+
+
+# 来源取自冻结的阶段 6 全收集档。逐对期望由上面的规格 §3 单键用例给出。
+func test_legacy_roster_maps_bijectively_into_live_book() -> void:
+	var frozen := _install("full22")
+	var old_ids: Array = frozen.payload.encountered.enemies
+	var sources := MetaSaveStore.LEGACY_ENEMIES.keys()
+	sources.sort()
+	assert_array(sources).is_equal(old_ids)
+	assert_int(sources.size()).is_equal(16)
+	var book := CodexCatalog.new()
+	assert_str(book.load_book()).is_empty()
+	var ids := book.ids("enemies")
+	assert_int(ids.size()).is_equal(43)
+	var store := MetaSaveStore.new(_root)
+	var migrated: Dictionary = store.read().envelope.payload
+	assert_array(migrated.unknown_legacy_enemies).is_empty()
+	var targets: Array = migrated.encountered.enemies
+	assert_int(targets.size()).is_equal(16)
+	for target in targets:
+		assert_int(targets.count(target)).is_equal(1)
+		assert_bool(target in ids).is_true()
+		assert_bool(book.card("enemies", target, migrated).seen).is_true()
+	var revision: int = store.read().envelope.revision
+	assert_int(store.record_encounters({"enemies": old_ids + targets})).is_equal(OK)
+	assert_int(store.read().envelope.revision).is_equal(revision)

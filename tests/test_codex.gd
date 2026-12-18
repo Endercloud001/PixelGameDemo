@@ -35,19 +35,22 @@ func test_complete_book() -> void:
 		assert_bool(c.id in variants).is_true()
 	for event: Dictionary in EventCatalog.events():
 		assert_str(catalog.card("events", event.id, all).title).is_equal(event.title)
+	var mainframe := catalog.card("enemies", "central_mainframe", all)
+	assert_str(mainframe.mechanism).contains("三批召唤").contains("每清一批扣一段")
 	var wardens := catalog.card("enemies", "wardens", all)
-	assert_str(wardens.mechanism).contains("低扫").contains("落点").contains("横射")
+	assert_str(wardens.mechanism).contains("低扫").contains("落点").contains("横射").contains("36、44、52帧")
 	for chapter in CodexCatalog.CHAPTERS:
 		for id in catalog.ids(chapter):
 			var card := catalog.card(chapter, id, all)
 			assert_str(card.mechanism).is_not_empty()
 			assert_int(card.archive.count("。")).is_equal(2)
 			assert_str(card.note).is_not_empty()
+	assert_str(CodexCatalog.validate(raw)).is_empty()
 	raw.contracts.move_speed.variants.pop_back()
-	assert_str(CodexCatalog.validate(raw)).is_not_empty()
+	assert_str(CodexCatalog.validate(raw)).is_equal("契约档位不符 move_speed")
 	raw = JSON.parse_string(FileAccess.get_file_as_string(CodexCatalog.PATH))
 	raw.events.blood_scale.note = " "
-	assert_str(CodexCatalog.validate(raw)).is_not_empty()
+	assert_str(CodexCatalog.validate(raw)).is_equal("条目字段无效 blood_scale/note")
 
 
 func test_unlock_does_not_forge_progress() -> void:

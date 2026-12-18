@@ -2,9 +2,259 @@
   "schema_version": "1.0.0",
   "sfx": [
     {
+      "path": "assets/audio/sfx/combat/bow_full_charge.wav",
+      "id": "bow_full_charge",
+      "mode": "design",
+      "design_id": "note/wind_chime",
+      "seed": 0,
+      "bytes": 46360,
+      "duration_s": 1.0502494,
+      "sample_rate_hz": 22050,
+      "bit_depth": 16,
+      "channels": 1,
+      "peak_s": 0.002,
+      "onset_s": 0.0,
+      "lufs": -11.6,
+      "true_peak_dbfs": -2.8513,
+      "harsh_band_3k_6k_ratio": 0.024512,
+      "audit": {
+        "ok": true,
+        "warnings": [],
+        "notes": []
+      },
+      "sha256": "64a13d456d12ab39fa826d87f0e3dc08a0b33e6ea164f4ae729237ab9a5bb233",
+      "render_audit": {
+        "ok": true,
+        "warnings": [],
+        "notes": []
+      },
+      "render_lufs_max": -11.6
+    },
+    {
+      "path": "assets/audio/sfx/combat/bow_impact.wav",
+      "id": "bow_impact",
+      "mode": "design",
+      "design_id": "hit/wood",
+      "seed": 204,
+      "bytes": 12270,
+      "duration_s": 0.2772336,
+      "sample_rate_hz": 22050,
+      "bit_depth": 16,
+      "channels": 1,
+      "peak_s": 0.002,
+      "onset_s": 0.0,
+      "lufs": -12.8016,
+      "true_peak_dbfs": -1.1495,
+      "harsh_band_3k_6k_ratio": 0.002038,
+      "audit": {
+        "ok": true,
+        "warnings": [],
+        "notes": []
+      },
+      "sha256": "9390af0eea8e7a7c84c157b9c44f37f1ecb455a2bf635688670edf368fa1a5cb",
+      "render_audit": {
+        "ok": true,
+        "warnings": [],
+        "notes": []
+      },
+      "render_lufs_max": -11.6
+    },
+    {
+      "path": "assets/audio/sfx/combat/bow_release.wav",
+      "id": "bow_release",
+      "mode": "design",
+      "design_id": "bow/shot",
+      "seed": 1,
+      "bytes": 12456,
+      "duration_s": 0.2814512,
+      "sample_rate_hz": 22050,
+      "bit_depth": 16,
+      "channels": 1,
+      "peak_s": 0.031,
+      "onset_s": 0.0,
+      "lufs": -12.6157,
+      "true_peak_dbfs": -1.1426,
+      "harsh_band_3k_6k_ratio": 0.143783,
+      "audit": {
+        "ok": true,
+        "warnings": [],
+        "notes": []
+      },
+      "sha256": "306863d568522f505d724dc706072cfb0c6d5b23b2c403d23e7bb923bb60808c",
+      "render_audit": {
+        "ok": true,
+        "warnings": [],
+        "notes": []
+      },
+      "render_lufs_max": -11.5
+    },
+    {
+      "path": "assets/audio/sfx/combat/dual_blades_first.wav",
+      "id": "dual_blades_first",
+      "mode": "design",
+      "design_id": "swish/flick",
+      "seed": 3,
+      "bytes": 14426,
+      "duration_s": 0.3261224,
+      "sample_rate_hz": 22050,
+      "bit_depth": 16,
+      "channels": 1,
+      "peak_s": 0.119,
+      "onset_s": 0.0,
+      "lufs": -12.3466,
+      "true_peak_dbfs": -1.1382,
+      "harsh_band_3k_6k_ratio": 0.048275,
+      "audit": {
+        "ok": true,
+        "warnings": [],
+        "notes": []
+      },
+      "sha256": "df5bdc189ae530b0f976cefa4c7375c846fb79873ff0a79a7196b9d32bc80797",
+      "render_audit": {
+        "ok": true,
+        "warnings": [],
+        "notes": []
+      },
+      "render_lufs_max": -12.2
+    },
+    {
+      "path": "assets/audio/sfx/combat/dual_blades_impact.wav",
+      "id": "dual_blades_impact",
+      "mode": "design",
+      "design_id": "rim/shot",
+      "seed": 0,
+      "bytes": 29178,
+      "duration_s": 0.6606349,
+      "sample_rate_hz": 22050,
+      "bit_depth": 16,
+      "channels": 1,
+      "peak_s": 0.024,
+      "onset_s": 0.0,
+      "lufs": -12.016,
+      "true_peak_dbfs": -1.1476,
+      "harsh_band_3k_6k_ratio": 0.01535,
+      "audit": {
+        "ok": true,
+        "warnings": [],
+        "notes": []
+      },
+      "sha256": "06657da0fcec15abd96eb261ae376dc5e72546a026e22f09620c240e24167824",
+      "render_audit": {
+        "ok": true,
+        "warnings": [],
+        "notes": []
+      },
+      "render_lufs_max": -11.5
+    },
+    {
+      "path": "assets/audio/sfx/combat/dual_blades_second.wav",
+      "id": "dual_blades_second",
+      "mode": "design",
+      "design_id": "swipe/flick",
+      "seed": 0,
+      "bytes": 26730,
+      "duration_s": 0.6051247,
+      "sample_rate_hz": 22050,
+      "bit_depth": 16,
+      "channels": 1,
+      "peak_s": 0.138,
+      "onset_s": 0.0,
+      "lufs": -11.973,
+      "true_peak_dbfs": -1.147,
+      "harsh_band_3k_6k_ratio": 0.010287,
+      "audit": {
+        "ok": true,
+        "warnings": [],
+        "notes": []
+      },
+      "sha256": "20a92b907f70d6b73e0ca14f252b082cc3a7e3713b711049c39783e80da5dd99",
+      "render_audit": {
+        "ok": true,
+        "warnings": [],
+        "notes": []
+      },
+      "render_lufs_max": -11.5
+    },
+    {
+      "path": "assets/audio/sfx/combat/enemy_fade.wav",
+      "id": "enemy_fade",
+      "mode": "design",
+      "design_id": "whoosh/soft",
+      "seed": 0,
+      "bytes": 17260,
+      "duration_s": 0.3903855,
+      "sample_rate_hz": 22050,
+      "bit_depth": 16,
+      "channels": 1,
+      "peak_s": 0.242,
+      "onset_s": 0.004,
+      "lufs": -11.729,
+      "true_peak_dbfs": -1.1439,
+      "harsh_band_3k_6k_ratio": 0.005443,
+      "audit": {
+        "ok": true,
+        "warnings": [],
+        "notes": []
+      },
+      "sha256": "39e24b758f3c14a7971197ac15d6b1f76fccf9adf420fa004ce4e239ef7811ce",
+      "render_audit": {
+        "ok": true,
+        "warnings": [],
+        "notes": []
+      },
+      "render_lufs_max": -11.7
+    },
+    {
+      "path": "assets/audio/sfx/combat/enemy_warning.wav",
+      "id": "enemy_warning",
+      "mode": "design",
+      "design_id": "warning/knock",
+      "seed": 0,
+      "bytes": 21124,
+      "duration_s": 0.4780045,
+      "sample_rate_hz": 22050,
+      "bit_depth": 16,
+      "channels": 1,
+      "peak_s": 0.046,
+      "onset_s": 0.0,
+      "lufs": -11.814,
+      "true_peak_dbfs": -1.1464,
+      "harsh_band_3k_6k_ratio": 0.000133,
+      "audit": {
+        "ok": true,
+        "warnings": [],
+        "notes": [
+          {
+            "code": "tail",
+            "msg": "the tail rises again by 21 dB (a second event, a roll or a double member)"
+          },
+          {
+            "code": "stacked",
+            "msg": "2 separate attacks (0.05, 0.20 s): layers stacked where one clean hit reads better"
+          }
+        ]
+      },
+      "sha256": "f4f536e4ffe650bf20be01a8a1d345881f337c7eb9d1c71819bca48f48733cc8",
+      "priority": 2,
+      "render_audit": {
+        "ok": true,
+        "warnings": [],
+        "notes": [
+          {
+            "code": "tail",
+            "msg": "the tail rises again by 28 dB (a second event, a roll or a double member)"
+          },
+          {
+            "code": "stacked",
+            "msg": "2 separate attacks (0.02, 0.19 s): layers stacked where one clean hit reads better"
+          }
+        ]
+      },
+      "render_lufs_max": -11.5
+    },
+    {
       "path": "assets/audio/sfx/combat/last_stand_shatter.wav",
       "id": "combat_last_stand_shatter",
-      "priority": 1,
       "mode": "recipe",
       "design_id": "recipe/last_stand_shatter",
       "seed": 2,
@@ -24,12 +274,203 @@
         "notes": []
       },
       "sha256": "c7273c22c79247693e555faa20a7c1c8b680dc420d81c880e24ad8059f2df8b0",
+      "priority": 1,
       "render_audit": {
         "ok": true,
         "warnings": [],
         "notes": []
       },
       "render_lufs_max": -11.5
+    },
+    {
+      "path": "assets/audio/sfx/combat/longsword_impact.wav",
+      "id": "longsword_impact",
+      "mode": "design",
+      "design_id": "hit/punch",
+      "seed": 0,
+      "bytes": 15000,
+      "duration_s": 0.3391383,
+      "sample_rate_hz": 22050,
+      "bit_depth": 16,
+      "channels": 1,
+      "peak_s": 0.02,
+      "onset_s": 0.0,
+      "lufs": -12.3168,
+      "true_peak_dbfs": -1.1469,
+      "harsh_band_3k_6k_ratio": 0.000805,
+      "audit": {
+        "ok": true,
+        "warnings": [],
+        "notes": []
+      },
+      "sha256": "a0bf86e9c6d63d9063fe6c7694d79e6726e1e5cba181065ccfecfaeb4c5fe3a7",
+      "render_audit": {
+        "ok": true,
+        "warnings": [],
+        "notes": []
+      },
+      "render_lufs_max": -11.5
+    },
+    {
+      "path": "assets/audio/sfx/combat/longsword_swing.wav",
+      "id": "longsword_swing",
+      "mode": "design",
+      "design_id": "sword/swing",
+      "seed": 1,
+      "bytes": 21342,
+      "duration_s": 0.4829478,
+      "sample_rate_hz": 22050,
+      "bit_depth": 16,
+      "channels": 1,
+      "peak_s": 0.071,
+      "onset_s": 0.0,
+      "lufs": -12.986,
+      "true_peak_dbfs": -1.1449,
+      "harsh_band_3k_6k_ratio": 0.00703,
+      "audit": {
+        "ok": true,
+        "warnings": [],
+        "notes": []
+      },
+      "sha256": "f81ca8031681869c6a5538bba6976cceebddfc50230bb2b4b188efc2186b754d",
+      "render_audit": {
+        "ok": true,
+        "warnings": [],
+        "notes": []
+      },
+      "render_lufs_max": -11.5
+    },
+    {
+      "path": "assets/audio/sfx/combat/player_hurt.wav",
+      "id": "player_hurt",
+      "mode": "design",
+      "design_id": "hurt/thud",
+      "seed": 102,
+      "bytes": 18130,
+      "duration_s": 0.4101134,
+      "sample_rate_hz": 22050,
+      "bit_depth": 16,
+      "channels": 1,
+      "peak_s": 0.017,
+      "onset_s": 0.0,
+      "lufs": -11.9093,
+      "true_peak_dbfs": -1.1461,
+      "harsh_band_3k_6k_ratio": 0.000428,
+      "audit": {
+        "ok": true,
+        "warnings": [],
+        "notes": []
+      },
+      "sha256": "69905bd50bb54953335c3dcec756f5bb5451f4160dd2317471b7c537846b0328",
+      "render_audit": {
+        "ok": true,
+        "warnings": [],
+        "notes": []
+      },
+      "render_lufs_max": -11.5
+    },
+    {
+      "path": "assets/audio/sfx/combat/staff_burst.wav",
+      "id": "staff_burst",
+      "mode": "design",
+      "design_id": "sparkle/burst",
+      "seed": 1,
+      "bytes": 30316,
+      "duration_s": 0.6864399,
+      "sample_rate_hz": 22050,
+      "bit_depth": 16,
+      "channels": 1,
+      "peak_s": 0.009,
+      "onset_s": 0.0,
+      "lufs": -11.8991,
+      "true_peak_dbfs": -1.1582,
+      "harsh_band_3k_6k_ratio": 0.203014,
+      "audit": {
+        "ok": true,
+        "warnings": [],
+        "notes": []
+      },
+      "sha256": "d8894cf1a00ff90a84999bef0da78f8fd963deb1f5d67a64b51926261f9e85f1",
+      "render_audit": {
+        "ok": true,
+        "warnings": [],
+        "notes": [
+          {
+            "code": "tail",
+            "msg": "the tail rises again by 10 dB (a second event, a roll or a double member)"
+          }
+        ]
+      },
+      "render_lufs_max": -11.6
+    },
+    {
+      "path": "assets/audio/sfx/combat/staff_cast.wav",
+      "id": "staff_cast",
+      "mode": "design",
+      "design_id": "magic/cast",
+      "seed": 0,
+      "bytes": 75140,
+      "duration_s": 1.7028571,
+      "sample_rate_hz": 22050,
+      "bit_depth": 16,
+      "channels": 1,
+      "peak_s": 0.498,
+      "onset_s": 0.003,
+      "lufs": -11.8797,
+      "true_peak_dbfs": -1.1483,
+      "harsh_band_3k_6k_ratio": 0.154717,
+      "audit": {
+        "ok": true,
+        "warnings": [],
+        "notes": []
+      },
+      "sha256": "2b1457f18baafc77dc5f26c24358130c7223c102d56c074ad7a8caff5360a6ab",
+      "render_audit": {
+        "ok": true,
+        "warnings": [],
+        "notes": []
+      },
+      "render_lufs_max": -11.6
+    },
+    {
+      "path": "assets/audio/sfx/pickup/pickup_coin_a5.wav",
+      "id": "pickup_coin_scale",
+      "mode": "pitch_scale",
+      "design_id": "note/marimba",
+      "seed": 0,
+      "bytes": 57020,
+      "duration_s": 1.2919728,
+      "sample_rate_hz": 22050,
+      "bit_depth": 16,
+      "channels": 1,
+      "peak_s": 0.019,
+      "onset_s": 0.0,
+      "lufs": -12.2257,
+      "true_peak_dbfs": -1.1431,
+      "harsh_band_3k_6k_ratio": 5e-06,
+      "audit": {
+        "ok": true,
+        "warnings": [],
+        "notes": [
+          {
+            "code": "ring",
+            "msg": "metallic comb ring in the tail every 2.6 ms (z 16)"
+          }
+        ]
+      },
+      "sha256": "f97d4c74fe1a620ccbea3f345b44168d01e456545e1a959bf86d5740faad6dac",
+      "render_audit": {
+        "ok": true,
+        "warnings": [],
+        "notes": [
+          {
+            "code": "ring",
+            "msg": "metallic comb ring in the tail every 2.6 ms (z 16)"
+          }
+        ]
+      },
+      "render_lufs_max": -12.0,
+      "note": "A5"
     },
     {
       "path": "assets/audio/sfx/pickup/pickup_coin_c5.wav",
@@ -45,7 +486,7 @@
       "peak_s": 0.04,
       "onset_s": 0.0,
       "lufs": -12.0,
-      "true_peak_dbfs": -3.4088,
+      "true_peak_dbfs": -3.4089,
       "harsh_band_3k_6k_ratio": 3e-06,
       "audit": {
         "ok": true,
@@ -57,7 +498,7 @@
           }
         ]
       },
-      "sha256": "858b82798f530fa9ccb6c11db4aa6e80b6a3cc5155d502b939a7e1c3eca332a6",
+      "sha256": "2d82e3f40f25a689a43693a18df711088a7f2606b698a0acf7892f799c5879af",
       "render_audit": {
         "ok": true,
         "warnings": [],
@@ -70,6 +511,190 @@
       },
       "render_lufs_max": -12.0,
       "note": "C5"
+    },
+    {
+      "path": "assets/audio/sfx/pickup/pickup_coin_c6.wav",
+      "id": "pickup_coin_scale",
+      "mode": "pitch_scale",
+      "design_id": "note/marimba",
+      "seed": 0,
+      "bytes": 47492,
+      "duration_s": 1.0759184,
+      "sample_rate_hz": 22050,
+      "bit_depth": 16,
+      "channels": 1,
+      "peak_s": 0.044,
+      "onset_s": 0.0,
+      "lufs": -12.0,
+      "true_peak_dbfs": -3.1516,
+      "harsh_band_3k_6k_ratio": 2.5e-05,
+      "audit": {
+        "ok": true,
+        "warnings": [],
+        "notes": []
+      },
+      "sha256": "f99fa968b3edc68ced9631b3887a0536ed8956ddd2228ef1cb9d26456a372b76",
+      "render_audit": {
+        "ok": true,
+        "warnings": [],
+        "notes": []
+      },
+      "render_lufs_max": -12.0,
+      "note": "C6"
+    },
+    {
+      "path": "assets/audio/sfx/pickup/pickup_coin_d5.wav",
+      "id": "pickup_coin_scale",
+      "mode": "pitch_scale",
+      "design_id": "note/marimba",
+      "seed": 0,
+      "bytes": 91590,
+      "duration_s": 2.075873,
+      "sample_rate_hz": 22050,
+      "bit_depth": 16,
+      "channels": 1,
+      "peak_s": 0.035,
+      "onset_s": 0.0,
+      "lufs": -12.0,
+      "true_peak_dbfs": -1.7336,
+      "harsh_band_3k_6k_ratio": 3e-06,
+      "audit": {
+        "ok": true,
+        "warnings": [],
+        "notes": [
+          {
+            "code": "ring",
+            "msg": "metallic comb ring in the tail every 2.7 ms (z 16)"
+          }
+        ]
+      },
+      "sha256": "e5397e3a50e980fe35d66096d4fda6f2105f68d0ee179152c2c374fcee61819a",
+      "render_audit": {
+        "ok": true,
+        "warnings": [],
+        "notes": [
+          {
+            "code": "ring",
+            "msg": "metallic comb ring in the tail every 2.7 ms (z 16)"
+          }
+        ]
+      },
+      "render_lufs_max": -12.0,
+      "note": "D5"
+    },
+    {
+      "path": "assets/audio/sfx/pickup/pickup_coin_e5.wav",
+      "id": "pickup_coin_scale",
+      "mode": "pitch_scale",
+      "design_id": "note/marimba",
+      "seed": 0,
+      "bytes": 56810,
+      "duration_s": 1.2872109,
+      "sample_rate_hz": 22050,
+      "bit_depth": 16,
+      "channels": 1,
+      "peak_s": 0.023,
+      "onset_s": 0.0,
+      "lufs": -12.0497,
+      "true_peak_dbfs": -1.1435,
+      "harsh_band_3k_6k_ratio": 4e-06,
+      "audit": {
+        "ok": true,
+        "warnings": [],
+        "notes": [
+          {
+            "code": "ring",
+            "msg": "metallic comb ring in the tail every 2.7 ms (z 19)"
+          }
+        ]
+      },
+      "sha256": "67c5d2ae3bfaa9221a950cac481e4186f29050249fece883ddc96b71bfd1d7b0",
+      "render_audit": {
+        "ok": true,
+        "warnings": [],
+        "notes": [
+          {
+            "code": "ring",
+            "msg": "metallic comb ring in the tail every 2.7 ms (z 20)"
+          }
+        ]
+      },
+      "render_lufs_max": -12.0,
+      "note": "E5"
+    },
+    {
+      "path": "assets/audio/sfx/pickup/pickup_coin_g5.wav",
+      "id": "pickup_coin_scale",
+      "mode": "pitch_scale",
+      "design_id": "note/marimba",
+      "seed": 0,
+      "bytes": 56968,
+      "duration_s": 1.2907937,
+      "sample_rate_hz": 22050,
+      "bit_depth": 16,
+      "channels": 1,
+      "peak_s": 0.019,
+      "onset_s": 0.0,
+      "lufs": -12.0635,
+      "true_peak_dbfs": -1.1429,
+      "harsh_band_3k_6k_ratio": 4e-06,
+      "audit": {
+        "ok": true,
+        "warnings": [],
+        "notes": [
+          {
+            "code": "ring",
+            "msg": "metallic comb ring in the tail every 2.7 ms (z 19)"
+          }
+        ]
+      },
+      "sha256": "e57ea102e546fd76d29734294803597ea3f5089136b22ca619a786b527e33171",
+      "render_audit": {
+        "ok": true,
+        "warnings": [],
+        "notes": [
+          {
+            "code": "ring",
+            "msg": "metallic comb ring in the tail every 2.7 ms (z 19)"
+          }
+        ]
+      },
+      "render_lufs_max": -12.5,
+      "note": "G5"
+    },
+    {
+      "path": "assets/audio/sfx/ui/ui_menu_confirm.wav",
+      "id": "ui_menu_confirm",
+      "mode": "design",
+      "design_id": "menu/select",
+      "seed": 0,
+      "bytes": 91004,
+      "duration_s": 2.062585,
+      "sample_rate_hz": 22050,
+      "bit_depth": 16,
+      "channels": 1,
+      "peak_s": 0.069,
+      "onset_s": 0.002,
+      "lufs": -11.7258,
+      "true_peak_dbfs": -1.148,
+      "harsh_band_3k_6k_ratio": 1e-06,
+      "audit": {
+        "ok": true,
+        "warnings": [],
+        "notes": [
+          {
+            "code": "ring",
+            "msg": "metallic comb ring in the tail every 2.7 ms (z 15)"
+          }
+        ]
+      },
+      "sha256": "2bb055e668cb9c4772476909167aec97c0198dbe5153556fc54f361a8a06e121",
+      "render_audit": {
+        "ok": true,
+        "warnings": [],
+        "notes": []
+      },
+      "render_lufs_max": -11.5
     },
     {
       "path": "assets/audio/sfx/ui/ui_page_next.wav",
@@ -99,6 +724,89 @@
         "notes": []
       },
       "render_lufs_max": -12.2
+    }
+  ],
+  "bgm": [
+    {
+      "path": "assets/audio/bgm/boss.ogg",
+      "id": "boss",
+      "codec": "vorbis",
+      "bytes": 175793,
+      "duration_s": 60.0,
+      "sample_rate_hz": 32000,
+      "channels": 1,
+      "sha256": "2af42aa4c1cd06aacc592cccf6ed4dcca2210ae0de8c016b5121f8fb435af3ee",
+      "lufs": -16.010370724740365,
+      "true_peak_dbfs": -4.568082886220499,
+      "harsh_band_3k_6k_ratio": 6.901961692936261e-05,
+      "onset_s": 0.0,
+      "audit": {
+        "ok": true,
+        "warnings": [],
+        "notes": [
+          {
+            "code": "tail",
+            "msg": "the tail rises again by 41 dB (a second event, a roll or a double member)"
+          }
+        ]
+      },
+      "seam_sample_jump": 0.00013734907406615093,
+      "seam_slope_before": 5.608595529338345e-06,
+      "seam_slope_after": -2.400099765509367e-05
+    },
+    {
+      "path": "assets/audio/bgm/default.ogg",
+      "id": "default",
+      "codec": "vorbis",
+      "bytes": 231119,
+      "duration_s": 60.0,
+      "sample_rate_hz": 32000,
+      "channels": 1,
+      "sha256": "6d8299d7a0b18dc657679e826c39461a32bfc3c1e3ed7a1f905eac59a732d94b",
+      "lufs": -16.02183741879957,
+      "true_peak_dbfs": -3.667411218778678,
+      "harsh_band_3k_6k_ratio": 0.003644821397583616,
+      "onset_s": 0.0,
+      "audit": {
+        "ok": true,
+        "warnings": [],
+        "notes": [
+          {
+            "code": "tail",
+            "msg": "the tail rises again by 44 dB (a second event, a roll or a double member)"
+          }
+        ]
+      },
+      "seam_sample_jump": 0.002096844518931107,
+      "seam_slope_before": -3.8620616749085457e-07,
+      "seam_slope_after": -0.00027816230431199074
+    },
+    {
+      "path": "assets/audio/bgm/forest.ogg",
+      "id": "forest",
+      "codec": "vorbis",
+      "bytes": 207638,
+      "duration_s": 60.0,
+      "sample_rate_hz": 32000,
+      "channels": 1,
+      "sha256": "4ca75e4356d5581b0e15325fcb46e702d3e9451e021ed8b8d20df765181e902c",
+      "lufs": -16.01631254790331,
+      "true_peak_dbfs": -4.127957512615418,
+      "harsh_band_3k_6k_ratio": 0.016911509015752994,
+      "onset_s": 0.0,
+      "audit": {
+        "ok": true,
+        "warnings": [],
+        "notes": [
+          {
+            "code": "tail",
+            "msg": "the tail rises again by 55 dB (a second event, a roll or a double member)"
+          }
+        ]
+      },
+      "seam_sample_jump": 0.0009148782506827047,
+      "seam_slope_before": 1.4292584182840073e-07,
+      "seam_slope_after": 6.913981633260846e-05
     }
   ]
 }

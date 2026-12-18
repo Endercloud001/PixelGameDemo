@@ -68,7 +68,12 @@
       "mode": "pitch_scale",
       "sound": "note/marimba",
       "notes": [
-        "C5"
+        "C5",
+        "D5",
+        "E5",
+        "G5",
+        "A5",
+        "C6"
       ],
       "seed": 0,
       "lufs": -12.0,
@@ -87,16 +92,160 @@
       "seed": 2,
       "lufs": -11.5,
       "hit_align_role": "impact_trigger"
+    },
+    {
+      "id": "longsword_swing",
+      "category": "combat",
+      "output": "assets/audio/sfx/combat/longsword_swing.wav",
+      "mode": "design",
+      "sound": "sword/swing",
+      "post_lowpass_hz": 5200,
+      "seed": 1,
+      "lufs": -11.5
+    },
+    {
+      "id": "longsword_impact",
+      "category": "combat",
+      "output": "assets/audio/sfx/combat/longsword_impact.wav",
+      "mode": "design",
+      "sound": "hit/punch",
+      "post_lowpass_hz": 3500,
+      "seed": 0,
+      "lufs": -11.5
+    },
+    {
+      "id": "dual_blades_first",
+      "category": "combat",
+      "output": "assets/audio/sfx/combat/dual_blades_first.wav",
+      "mode": "design",
+      "sound": "swish/flick",
+      "post_lowpass_hz": 5600,
+      "seed": 3,
+      "lufs": -11.5
+    },
+    {
+      "id": "dual_blades_second",
+      "category": "combat",
+      "output": "assets/audio/sfx/combat/dual_blades_second.wav",
+      "mode": "design",
+      "sound": "swipe/flick",
+      "post_lowpass_hz": 5600,
+      "seed": 0,
+      "lufs": -11.5
+    },
+    {
+      "id": "dual_blades_impact",
+      "category": "combat",
+      "output": "assets/audio/sfx/combat/dual_blades_impact.wav",
+      "mode": "design",
+      "sound": "rim/shot",
+      "post_lowpass_hz": 4200,
+      "seed": 0,
+      "lufs": -11.5
+    },
+    {
+      "id": "bow_release",
+      "category": "combat",
+      "output": "assets/audio/sfx/combat/bow_release.wav",
+      "mode": "design",
+      "sound": "bow/shot",
+      "post_lowpass_hz": 5600,
+      "seed": 1,
+      "lufs": -11.5
+    },
+    {
+      "id": "bow_full_charge",
+      "category": "combat",
+      "output": "assets/audio/sfx/combat/bow_full_charge.wav",
+      "mode": "design",
+      "sound": "note/wind_chime",
+      "post_lowpass_hz": 4200,
+      "seed": 0,
+      "dur": 0.7,
+      "lufs": -11.6
+    },
+    {
+      "id": "bow_impact",
+      "category": "combat",
+      "output": "assets/audio/sfx/combat/bow_impact.wav",
+      "mode": "design",
+      "sound": "hit/wood",
+      "post_lowpass_hz": 3800,
+      "seed": 2,
+      "lufs": -11.6
+    },
+    {
+      "id": "staff_cast",
+      "category": "combat",
+      "output": "assets/audio/sfx/combat/staff_cast.wav",
+      "mode": "design",
+      "sound": "magic/cast",
+      "post_lowpass_hz": 4200,
+      "seed": 0,
+      "lufs": -11.6
+    },
+    {
+      "id": "staff_burst",
+      "category": "combat",
+      "output": "assets/audio/sfx/combat/staff_burst.wav",
+      "mode": "design",
+      "sound": "sparkle/burst",
+      "post_lowpass_hz": 5600,
+      "seed": 1,
+      "lufs": -11.6
+    },
+    {
+      "id": "enemy_warning",
+      "priority": 2,
+      "category": "combat",
+      "output": "assets/audio/sfx/combat/enemy_warning.wav",
+      "mode": "design",
+      "sound": "warning/knock",
+      "post_lowpass_hz": 3500,
+      "seed": 0,
+      "lufs": -11.5
+    },
+    {
+      "id": "player_hurt",
+      "category": "combat",
+      "output": "assets/audio/sfx/combat/player_hurt.wav",
+      "mode": "design",
+      "sound": "hurt/thud",
+      "post_lowpass_hz": 3500,
+      "seed": 1,
+      "lufs": -11.5
+    },
+    {
+      "id": "enemy_fade",
+      "category": "combat",
+      "output": "assets/audio/sfx/combat/enemy_fade.wav",
+      "mode": "design",
+      "sound": "whoosh/soft",
+      "post_lowpass_hz": 4500,
+      "seed": 0,
+      "lufs": -11.5
+    },
+    {
+      "id": "ui_menu_confirm",
+      "category": "ui",
+      "output": "assets/audio/sfx/ui/ui_menu_confirm.wav",
+      "mode": "design",
+      "sound": "menu/select",
+      "post_lowpass_hz": 3500,
+      "seed": 0,
+      "lufs": -11.5
     }
   ],
   "bgm_registry": [
     {
       "id": "default",
-      "status": "pending"
+      "path": "assets/audio/bgm/default.ogg",
+      "status": "delivered"
     },
     {
       "id": "forest",
-      "status": "pending"
+      "path": "assets/audio/bgm/forest.ogg",
+      "status": "delivered"
     },
     {
       "id": "palace",
@@ -120,7 +269,8 @@
     },
     {
       "id": "boss",
-      "status": "pending"
+      "path": "assets/audio/bgm/boss.ogg",
+      "status": "delivered"
     },
     {
       "id": "machine",

@@ -6,6 +6,8 @@ const FADE_SECONDS := 0.4
 const MUSIC_GAIN := 0.32
 const VOICES := 8
 const RETRIGGER_MS := 40
+const EXIT_DRAIN_TIMEOUT_MSEC := 250
+const AudioEventRouterScript := preload("res://scripts/audio/audio_event_router.gd")
 
 var _effects := {}
 var _voices: Array[AudioStreamPlayer] = []
@@ -15,10 +17,23 @@ var _music: Array[AudioStreamPlayer] = []
 var _current: AudioStreamPlayer
 var _scope: Node
 var _last_errors: Array[String] = []
+var _custom_manifest := false
+var _playback_started := false
+var _router := AudioEventRouterScript.new()
 
 
 func get_last_errors() -> Array[String]:
 	return _last_errors.duplicate()
+
+
+func is_custom_manifest() -> bool:
+	return _custom_manifest
+
+
+func get_current_music_id() -> String:
+	if _current != null and _current.playing and _current.has_meta("id"):
+		return str(_current.get_meta("id"))
+	return ""
 
 
 func has_sfx(key: String) -> bool:
@@ -31,12 +46,16 @@ func has_music(id: String) -> bool:
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
+	process_physics_priority = 10
+	set_process(false)
+	set_physics_process(false)
 	load_volumes()
 	for i in 2:
 		_music.append(_player("Music"))
 	for i in VOICES:
 		_voices.append(_player("SFX"))
 	configure()
+	_router.attach(self, get_tree())
 
 
 func _player(bus: String) -> AudioStreamPlayer:
@@ -97,18 +116,19 @@ func _apply_validated(
 		for message in errors:
 			push_error(message)
 		return false
-	_commit_registry(built["tracks"], built["effects"], scope)
+	_commit_registry(built["tracks"], built["effects"], scope, source_name != MANIFEST)
 	_last_errors.clear()
 	return true
 
 
-func _commit_registry(next_tracks: Dictionary, next_effects: Dictionary, scope: Node) -> void:
+func _commit_registry(next_tracks: Dictionary, next_effects: Dictionary, scope: Node, custom: bool = false) -> void:
 	stop_all()
 	if is_instance_valid(_scope) and _scope.tree_exiting.is_connected(stop_all):
 		_scope.tree_exiting.disconnect(stop_all)
 	_scope = scope
 	if scope != null:
 		scope.tree_exiting.connect(stop_all, CONNECT_ONE_SHOT)
+	_custom_manifest = custom
 	_tracks = next_tracks
 	_effects = next_effects
 
@@ -396,6 +416,7 @@ func play_sfx(id: String) -> bool:
 	voice.set_meta("priority", priority)
 	voice.volume_db = linear_to_db(0.24 if priority > 0 else 0.09)
 	voice.play()
+	_playback_started = true
 	_last_played[id] = now
 	return true
 
@@ -411,9 +432,22 @@ func play_music(id: String) -> bool:
 		next.set_meta("id", id)
 		next.volume_db = -80.0
 		next.play()
+		_playback_started = true
 	_current = next
 	set_process(true)
 	return true
+
+
+func play_pickup_coin(step: int = -1) -> bool:
+	return _router.play_pickup_coin(step)
+
+
+func on_audio_event(event_name: String, payload: Dictionary = {}) -> bool:
+	return _router.on_audio_event(event_name, payload)
+
+
+func _physics_process(_delta: float) -> void:
+	_router.step_physics()
 
 
 func _process(delta: float) -> void:
@@ -440,6 +474,7 @@ func stop_all() -> void:
 	set_process(false)
 	_current = null
 	_last_played.clear()
+	_router.reset_pickup_scale()
 	for voice in _voices:
 		_release(voice)
 	for player in _music:
@@ -447,7 +482,25 @@ func stop_all() -> void:
 
 
 func _exit_tree() -> void:
+	_router.detach()
+	set_physics_process(false)
 	stop_all()
+	if _playback_started:
+		_drain_audio_server()
+		_playback_started = false
+
+
+## AudioServer 在音频线程的下一次混音里才真正移除停止的播放节点及其流引用。
+## 退出前等待这次混音完成，避免引擎清理时把播放对象和资源报成泄漏。
+func _drain_audio_server() -> void:
+	var previous := AudioServer.get_time_since_last_mix()
+	var deadline := Time.get_ticks_msec() + EXIT_DRAIN_TIMEOUT_MSEC
+	while Time.get_ticks_msec() < deadline:
+		OS.delay_msec(1)
+		var elapsed := AudioServer.get_time_since_last_mix()
+		if elapsed < previous:
+			return
+		previous = elapsed
 
 
 func load_volumes(path := "user://touch_settings.cfg") -> void:

@@ -18,6 +18,26 @@ import bake_catgirl_sheet as baker
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
 
+def _raw_sheet(source: Image.Image, disable_effects: bool = False) -> Image.Image:
+    """Render the pre-quantization body sheet from the anchor, optionally without action FX."""
+    saved = (baker.draw_dust, baker.draw_air_ring, baker.draw_hit_spark)
+    if disable_effects:
+        baker.draw_dust = lambda *args, **kwargs: None
+        baker.draw_air_ring = lambda *args, **kwargs: None
+        baker.draw_hit_spark = lambda *args, **kwargs: None
+    try:
+        poses, _, _, _, _, _ = baker.build_all_poses(source)
+    finally:
+        baker.draw_dust, baker.draw_air_ring, baker.draw_hit_spark = saved
+    sheet = Image.new(
+        "RGBA", (baker.SHEET_COLS * baker.CELL_W, baker.SHEET_ROWS * baker.CELL_H), (0, 0, 0, 0)
+    )
+    for index, pose in enumerate(poses):
+        sheet.paste(pose, ((index % baker.SHEET_COLS) * baker.CELL_W,
+                           (index // baker.SHEET_COLS) * baker.CELL_H))
+    return sheet
+
+
 class TestBakeCatgirlSheet(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
@@ -32,12 +52,16 @@ class TestBakeCatgirlSheet(unittest.TestCase):
         cls.source = Image.open(REPO_ROOT / anchor).convert("RGBA")
         cls.body_sheet = Image.open(cls.output_root / cls.meta["body_sheet"]["path"]).convert("RGBA")
         cls.weapon_sheet = Image.open(cls.output_root / cls.meta["weapon_sheet"]["path"]).convert("RGBA")
+        cls.raw_sheet = _raw_sheet(cls.source)
+        cls.raw_no_fx_sheet = _raw_sheet(cls.source, disable_effects=True)
 
     def test_pose_count_and_dimensions(self) -> None:
         self.assertTrue(self.meta["body_is_weapon_free"])
         self.assertEqual(self.meta["body_sheet"]["pose_count"], 27)
         self.assertEqual(self.body_sheet.size, (9 * 96, 3 * 96))
         self.assertEqual(self.weapon_sheet.size, (27 * 96, 4 * 96))
+        self.assertEqual(self.meta["cell_size"], [96, 96])
+        self.assertEqual(self.meta["pivot_in_cell"], [48, 86])
 
     def test_apk_byte_budget(self) -> None:
         tier = self.spec["canvas_tiers"]["playable_character"]
@@ -46,10 +70,67 @@ class TestBakeCatgirlSheet(unittest.TestCase):
         self.assertLessEqual(body_bytes, tier["max_bytes_body_sheet"])
         self.assertLessEqual(weapon_bytes, tier["max_bytes_weapon_sheet"])
 
+    def test_body_palette_is_10_to_14_colors_and_binary_alpha(self) -> None:
+        raw = self.body_sheet.tobytes()
+        colors = set()
+        semi_transparent = 0
+        visible = 0
+        for index in range(0, len(raw), 4):
+            r, g, b, a = raw[index], raw[index + 1], raw[index + 2], raw[index + 3]
+            if a == 0:
+                continue
+            visible += 1
+            if a < 255:
+                semi_transparent += 1
+            colors.add((r, g, b))
+        self.assertGreater(visible, 0)
+        self.assertEqual(semi_transparent, 0)
+        self.assertGreaterEqual(len(colors), 10)
+        self.assertLessEqual(len(colors), 14)
+        self.assertTrue(colors.issubset(set(baker.BODY_PALETTE)))
+        # 1 px dark outline is the dominant palette entry and must stay represented.
+        self.assertIn((36, 25, 38), colors)
+
+    def test_palette_revision_preserves_canvas_alpha_foot_and_grip(self) -> None:
+        raw_alpha = self.raw_sheet.getchannel("A").tobytes()
+        body_alpha = self.body_sheet.getchannel("A").tobytes()
+        raw_mask = bytes(1 if value >= baker.BODY_OPAQUE_THRESHOLD else 0 for value in raw_alpha)
+        body_mask = bytes(1 if value > 0 else 0 for value in body_alpha)
+        self.assertEqual(raw_mask, body_mask)
+        # Palette mapping is the only change: same RGBA geometry, nearest palette colours.
+        self.assertEqual(
+            baker.apply_palette(self.raw_sheet, baker.BODY_PALETTE).tobytes(),
+            self.body_sheet.tobytes(),
+        )
+        for frame in self.meta["frames"]:
+            x, y, w, h = frame["rect"]
+            raw_cell = self.raw_sheet.crop((x, y, x + w, y + h))
+            cell = self.body_sheet.crop((x, y, x + w, y + h))
+            self.assertEqual(raw_cell.getbbox(), cell.getbbox())
+            self.assertLessEqual(cell.getbbox()[3], 96)
+            self.assertEqual(len(frame["hand_anchor"]), 2)
+
+    def test_action_effects_pixels_are_retained(self) -> None:
+        raw_full = self.raw_sheet.getchannel("A").tobytes()
+        raw_no_fx = self.raw_no_fx_sheet.getchannel("A").tobytes()
+        body_alpha = self.body_sheet.getchannel("A").tobytes()
+        effect_only_pixels = 0
+        for full_value, no_fx_value, body_value in zip(raw_full, raw_no_fx, body_alpha):
+            if full_value >= baker.BODY_OPAQUE_THRESHOLD and no_fx_value < baker.BODY_OPAQUE_THRESHOLD:
+                effect_only_pixels += 1
+                self.assertGreater(body_value, 0)
+        # Dust puffs, double-jump air ring and hurt spark add opaque silhouette pixels.
+        self.assertGreaterEqual(effect_only_pixels, 250)
+
     def test_baked_weapon_png_matches_delivered_rgba_pixels(self) -> None:
         with Image.open(REPO_ROOT / self.meta["weapon_sheet"]["path"]) as delivered:
             self.assertEqual(self.weapon_sheet.size, delivered.size)
             self.assertEqual(self.weapon_sheet.tobytes(), delivered.convert("RGBA").tobytes())
+
+    def test_body_sheet_pixels_match_delivered_after_palette_revision(self) -> None:
+        with Image.open(REPO_ROOT / self.meta["body_sheet"]["path"]) as delivered:
+            self.assertEqual(self.body_sheet.size, delivered.size)
+            self.assertEqual(self.body_sheet.tobytes(), delivered.convert("RGBA").tobytes())
 
     def test_all_27_poses_distinct(self) -> None:
         hashes = set()
@@ -100,9 +181,6 @@ class TestBakeCatgirlSheet(unittest.TestCase):
             for fidx in range(27):
                 cell = self.weapon_sheet.crop((fidx * 96, row_idx * 96, (fidx + 1) * 96, (row_idx + 1) * 96))
                 self.assertIsNotNone(cell.getbbox(), f"Weapon {wname} frame F{fidx:02d} is empty")
-
-
-
 
     def test_dual_blades_has_both_left_and_right_hand_daggers(self) -> None:
         # Row 1 = dual_blades, col 0 = F00 (Idle)

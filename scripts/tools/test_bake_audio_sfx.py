@@ -32,8 +32,9 @@ class TestAudioContract(unittest.TestCase):
     def test_smoke_contract(self):
         spec = baker.read_json(ROOT / "data/audio_spec.json")
         self.assertEqual(len({slot["id"] for slot in spec["bgm_registry"]}), 13)
-        self.assertEqual([item["mode"] for item in spec["sfx"]], ["design", "pitch_scale", "recipe"])
-        self.assertEqual(spec["sfx"][1]["notes"], ["C5"])
+        self.assertTrue({"design", "pitch_scale", "recipe"}.issubset({item["mode"] for item in spec["sfx"]}))
+        scale = next(item for item in spec["sfx"] if item["id"] == "pickup_coin_scale")
+        self.assertEqual(scale["notes"], ["C5", "D5", "E5", "G5", "A5", "C6"])
         self.assertEqual(spec["budgets"]["sfx_max_bytes"], 2_000_000)
         self.assertEqual(spec["format_rules"]["sfx"]["target_lufs_range"], [-13, -10])
 
@@ -99,18 +100,20 @@ class TestRender(unittest.TestCase):
         self.credits.write_text('{"art": [42]}', encoding="utf-8")
 
     def test_deterministic_pcm_manifest_and_credits(self):
+        spec = baker.read_json(self.root / "data/audio_spec.json")
+        expected_count = sum(len(list(baker.outputs(item))) for item in spec["sfx"])
         baker.bake(self.root)
         manifest = self.root / "assets/audio/audio_manifest.json"
         first_rows = baker.read_json(manifest)["sfx"]
         protected = next(row for row in first_rows if row["id"] == "combat_last_stand_shatter")
         self.assertEqual(protected["priority"], 1)
         before = {p: p.read_bytes() for p in self.root.rglob("*.wav")}
-        self.assertEqual(len(before), 3)
+        self.assertEqual(len(before), expected_count)
         first = manifest.read_bytes()
         baker.bake(self.root, clean=True)
         self.assertEqual(first, manifest.read_bytes())
         rows = baker.read_json(manifest)["sfx"]
-        self.assertEqual(len(rows), 3)
+        self.assertEqual(len(rows), expected_count)
         for row in rows:
             path = self.root / row["path"]
             self.assertEqual(before[path], path.read_bytes())
@@ -125,7 +128,7 @@ class TestRender(unittest.TestCase):
             self.assertTrue(row["audit"]["ok"])
         credits = baker.read_json(self.credits)
         self.assertEqual(credits["art"], [42])
-        self.assertEqual(len(credits["audio_earshot_generated"]["files"]), 3)
+        self.assertEqual(len(credits["audio_earshot_generated"]["files"]), expected_count)
 
     def test_external_and_partial_rebuild(self):
         baker.bake(self.root, only="ui_page_next")

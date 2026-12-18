@@ -6,6 +6,7 @@ const FADE_SECONDS := 0.4
 const MUSIC_GAIN := 0.32
 const VOICES := 8
 const RETRIGGER_MS := 40
+const AudioEventRouterScript := preload("res://scripts/audio/audio_event_router.gd")
 
 var _effects := {}
 var _voices: Array[AudioStreamPlayer] = []
@@ -15,10 +16,22 @@ var _music: Array[AudioStreamPlayer] = []
 var _current: AudioStreamPlayer
 var _scope: Node
 var _last_errors: Array[String] = []
+var _custom_manifest := false
+var _router := AudioEventRouterScript.new()
 
 
 func get_last_errors() -> Array[String]:
 	return _last_errors.duplicate()
+
+
+func is_custom_manifest() -> bool:
+	return _custom_manifest
+
+
+func get_current_music_id() -> String:
+	if _current != null and _current.playing and _current.has_meta("id"):
+		return str(_current.get_meta("id"))
+	return ""
 
 
 func has_sfx(key: String) -> bool:
@@ -31,12 +44,16 @@ func has_music(id: String) -> bool:
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
+	process_physics_priority = 10
+	set_process(false)
+	set_physics_process(false)
 	load_volumes()
 	for i in 2:
 		_music.append(_player("Music"))
 	for i in VOICES:
 		_voices.append(_player("SFX"))
 	configure()
+	_router.attach(self, get_tree())
 
 
 func _player(bus: String) -> AudioStreamPlayer:
@@ -97,18 +114,19 @@ func _apply_validated(
 		for message in errors:
 			push_error(message)
 		return false
-	_commit_registry(built["tracks"], built["effects"], scope)
+	_commit_registry(built["tracks"], built["effects"], scope, source_name != MANIFEST)
 	_last_errors.clear()
 	return true
 
 
-func _commit_registry(next_tracks: Dictionary, next_effects: Dictionary, scope: Node) -> void:
+func _commit_registry(next_tracks: Dictionary, next_effects: Dictionary, scope: Node, custom: bool = false) -> void:
 	stop_all()
 	if is_instance_valid(_scope) and _scope.tree_exiting.is_connected(stop_all):
 		_scope.tree_exiting.disconnect(stop_all)
 	_scope = scope
 	if scope != null:
 		scope.tree_exiting.connect(stop_all, CONNECT_ONE_SHOT)
+	_custom_manifest = custom
 	_tracks = next_tracks
 	_effects = next_effects
 
@@ -416,6 +434,18 @@ func play_music(id: String) -> bool:
 	return true
 
 
+func play_pickup_coin(step: int = -1) -> bool:
+	return _router.play_pickup_coin(step)
+
+
+func on_audio_event(event_name: String, payload: Dictionary = {}) -> bool:
+	return _router.on_audio_event(event_name, payload)
+
+
+func _physics_process(_delta: float) -> void:
+	_router.step_physics()
+
+
 func _process(delta: float) -> void:
 	var fading := false
 	for player in _music:
@@ -440,6 +470,7 @@ func stop_all() -> void:
 	set_process(false)
 	_current = null
 	_last_played.clear()
+	_router.reset_pickup_scale()
 	for voice in _voices:
 		_release(voice)
 	for player in _music:
@@ -447,6 +478,8 @@ func stop_all() -> void:
 
 
 func _exit_tree() -> void:
+	_router.detach()
+	set_physics_process(false)
 	stop_all()
 
 

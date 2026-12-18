@@ -83,7 +83,7 @@ static func _prototype(theme_id: String) -> String:
 	if not ArtCatalog.THEMES.has(theme_id):
 		return normalize(theme_id)
 	var themes: Dictionary = ArtCatalog.read_catalog().get("themes", {})
-	return themes.get(theme_id, {}).get("prototype_theme", DEFAULT)
+	return themes.get(theme_id, {}).get("prototype_theme", "")
 
 
 ## `route.variant` → 主题 ID。空变体（首层/三层）与未知值都回落默认主题。
@@ -98,8 +98,7 @@ static func from_variant(variant: String) -> String:
 
 ## 主题的一份独立副本（颜色 + 装饰列表），调用方修改不会污染常量表。
 static func snapshot(theme_id: String) -> Dictionary:
-	var theme: Dictionary = (THEMES[_prototype(theme_id)] as Dictionary).duplicate(true)
-	return theme
+	return THEMES.get(_prototype(theme_id), {}).duplicate(true)
 
 
 static func colors(theme_id: String) -> Dictionary:
@@ -126,7 +125,7 @@ static func get_tileset_spec(theme_id: String, meta_path: String = TILESET_META_
 static func load_tileset_texture(theme_id: String, meta_path: String = TILESET_META_PATH) -> Texture2D:
 	var spec := get_tileset_spec(theme_id, meta_path)
 	var rel_path: String = str(spec.get("path", spec.get("atlas_path", "")))
-	if rel_path.is_empty():
+	if rel_path.is_empty() or not ArtMetadata.runtime_path(rel_path.trim_prefix("res://"), "png"):
 		return null
 	var res_path := rel_path if rel_path.begins_with("res://") else "res://" + rel_path
 	return load(res_path) as Texture2D

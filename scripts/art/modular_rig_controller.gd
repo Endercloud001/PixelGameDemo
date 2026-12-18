@@ -47,6 +47,9 @@ func load_from_meta(meta_path: String) -> String:
 	var parsed: Variant = JSON.parse_string(file.get_as_text())
 	if not (parsed is Dictionary):
 		return "部件元数据 JSON 无效: %s" % meta_path
+	var validation_error := ArtMetadata.validate_rig(parsed)
+	if not validation_error.is_empty():
+		return "部件元数据无效 (%s): %s" % [meta_path, validation_error]
 	_meta = parsed
 	var atlas_rel: String = _meta.get("atlas_path", "")
 	if atlas_rel.is_empty():
@@ -61,7 +64,7 @@ func load_from_meta(meta_path: String) -> String:
 
 func set_pose(pose_name: String) -> void:
 	_ensure_nodes()
-	_current_pose = pose_name
+	_current_pose = pose_name if _meta.get("poses", {}).has(pose_name) else "idle"
 	_rebuild_parts()
 
 

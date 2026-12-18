@@ -343,18 +343,43 @@ func get_player() -> Player:
 
 
 ## 分层策略只描述本次进战，特殊遭遇通过各自的装配函数接管。
-func configure_battle(plan: Dictionary) -> void:
+static func prepare_battle(plan: Dictionary) -> Dictionary:
+	var art := ArtCatalog.read_catalog()
+	if art.is_empty() or not art.themes.has(plan.get("theme")):
+		push_warning("进战主题未登记：%s" % plan.get("theme"))
+		return {}
+	var profiles: Array = plan.get("profiles", []).duplicate(true)
+	if plan.has("rig_id"):
+		if not art.bosses.has(plan.rig_id):
+			push_warning("data/art_spec.json 未登记 boss_prototypes.rig_id [%s]" % plan.rig_id)
+			return {}
+		if profiles.is_empty():
+			profiles.append({})
+		profiles[0]["modular_rig_meta"] = "res://" + str(art.bosses[plan.rig_id].meta_json)
+	for profile: Variant in profiles:
+		var error := EnemyProfile.validate(profile)
+		if not error.is_empty():
+			push_warning("进战配置无效：" + error)
+			return {}
+	var prepared := plan.duplicate(true)
+	prepared["profiles"] = profiles
+	return prepared
+
+
+func configure_battle(plan: Dictionary) -> bool:
+	var prepared := prepare_battle(plan)
+	if prepared.is_empty():
+		return false
+	apply_battle(prepared)
+	return true
+
+
+func apply_battle(plan: Dictionary) -> void:
 	configure_scene_theme(plan.theme)
 	if plan.has("configure"):
 		plan.configure.call(self)
-		return
-	var profiles: Array = plan.get("profiles", []).duplicate(true)
-	if plan.has("rig_id"):
-		if profiles.is_empty():
-			profiles.append({})
-		var rig: Dictionary = ArtCatalog.read_catalog().bosses[plan.rig_id]
-		profiles[0]["modular_rig_meta"] = "res://" + str(rig.meta_json)
-	configure_wave(plan.get("kinds", [Enemy.KIND_CHASER]), [], profiles)
+	else:
+		configure_wave(plan.get("kinds", [Enemy.KIND_CHASER]), [], plan.profiles)
 
 
 ## run controller 在入树前配置本场波次；入树后调用会立即替换当前敌人。
@@ -498,6 +523,9 @@ func get_theme_decor_count() -> int:
 
 func _apply_room_theme() -> void:
 	var theme := RoomTheme.snapshot(_theme_id)
+	if theme.is_empty():
+		push_warning("无法装配房间主题：" + _theme_id)
+		return
 	($Background as ColorRect).color = theme["background"]
 	($Floor/Visual as ColorRect).color = theme["floor"]
 	($WallLeft/Visual as ColorRect).color = theme["wall"]

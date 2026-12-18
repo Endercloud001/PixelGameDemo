@@ -147,6 +147,7 @@ class TestImportAsfClip(unittest.TestCase):
         self.loose_frames()
         spec = json.loads(self.spec.read_text(encoding="utf-8"))
         shutil.copytree(ROOT / "data/art", self.root / "data/art")
+        shutil.copytree(ROOT / "assets/sprites/tiles", self.root / "assets/sprites/tiles")
         self.part = self.root / "data/art/floors/l1.json"
         row = json.loads((self.root / "data/art/characters/hermo.json").read_text(encoding="utf-8"))
         player = row["outfits"]["default"]

@@ -31,6 +31,11 @@ class TestEnemyArtBudget(unittest.TestCase):
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name)
         shutil.copytree(REPO_ROOT / "data/art", self.root / "data/art")
+        tiles = Path("assets/sprites/tiles/room_tileset_32_meta.json")
+        (self.root / tiles).parent.mkdir(parents=True)
+        shutil.copyfile(REPO_ROOT / tiles, self.root / tiles)
+        for tile in json.loads((self.root / tiles).read_text())["themes"].values():
+            self.write_png(tile["path"], 1)
         self.part = self.root / "data/art/floors/l1.json"
         row = json.loads((self.root / "data/art/characters/hermo.json").read_text(encoding="utf-8"))
         player = row["outfits"]["default"]
@@ -59,7 +64,11 @@ class TestEnemyArtBudget(unittest.TestCase):
             path = f"assets/sprites/enemies/{tier}/{enemy_id}/{name}.png"
             self.write_png(path, size)
             paths.append(path)
-        self.spec["enemy_sprites"][enemy_id] = {"tier": tier, "pngs": paths}
+        meta_path = f"assets/sprites/enemies/{tier}/{enemy_id}/fixture.json"
+        meta = json.loads((REPO_ROOT / "assets/sprites/enemies/regular_enemy/fern_beetle/fern_beetle_meta.json").read_text())
+        meta["body_sheet"]["path"] = paths[0]
+        (self.root / meta_path).write_text(json.dumps(meta))
+        self.spec["enemy_sprites"][enemy_id] = {"tier": tier, "pngs": paths, "meta_json": meta_path}
         return paths
 
     def evaluate(self) -> tuple[bool, list[str], dict]:
@@ -72,7 +81,7 @@ class TestEnemyArtBudget(unittest.TestCase):
         self.write_png(path, 2_000_000)
         ok, errors, summary = self.evaluate()
         self.assertFalse(ok, errors)
-        self.assertEqual(summary["total_bytes"], 2_031_002)
+        self.assertEqual(summary["total_bytes"], 2_031_005)
 
     def test_runtime_dependency_on_offline_anchor_is_rejected(self) -> None:
         scene = self.root / "scenes/borrowed.tscn"
@@ -90,6 +99,79 @@ class TestEnemyArtBudget(unittest.TestCase):
         ok, errors, _ = self.evaluate()
         self.assertFalse(ok, errors)
         self.assertIn("l3", str(errors))
+
+    def test_runtime_png_under_exportable_subdirectories_counts_once(self) -> None:
+        for name in ("third_party/runtime", "art_work/runtime", "assets/runtime"):
+            path = f"{name}/body.png"
+            self.write_png(path, 20_121)
+            (self.root / "runtime.tres").write_text(f'[ext_resource path="res://{path}"]')
+            ok, errors, summary = self.evaluate()
+            self.assertTrue(ok, errors)
+            self.assertEqual(summary["total_bytes"], 51_126, name)
+            (self.root / path).unlink()
+
+    def test_root_resource_and_unknown_fields_cannot_hide_offline_dependencies(self) -> None:
+        self.write_png("third_party/offline/x.png", 41)
+        (self.root / "third_party/offline/.gdignore").touch()
+        for path in ["third_party/offline/x.png", "assets/../docs/images/anchors/z.PNG",
+                     "art_work/../docs/images/anchors/z.png", "docs\\images\\anchors\\z.png",
+                     "tests/runtime.png", "reports/sprite.png", ".hidden/sprite.png"]:
+            with self.subTest(path=path):
+                (self.root / "runtime.tres").write_text(f'[ext_resource path="res://{path}"]')
+                ok, errors, _ = self.evaluate()
+                self.assertFalse(ok)
+                self.assertIn("runtime.tres", str(errors))
+        (self.root / "runtime.tres").unlink()
+        self.spec["other"] = [{"unknown": "res://third_party/offline/x.png"}]
+        self.assertFalse(self.evaluate()[0])
+
+    def test_missing_boss_metadata_names_the_table_id_and_field(self) -> None:
+        del self.spec["boss_prototypes"]["chimera_boss"]["meta_json"]
+        ok, errors, _ = self.evaluate()
+        self.assertFalse(ok)
+        for token in ("l1.json", "chimera_boss", "meta_json"):
+            self.assertIn(token, str(errors))
+
+    def test_bad_pose_and_dangling_cues_are_rejected_by_both_gates(self) -> None:
+        import check_art_quality as quality
+        self.evaluate()
+        for name, path, field in [
+            ("chimera_boss", self.spec["boss_prototypes"]["chimera_boss"]["meta_json"], "poses"),
+            ("hermo", "assets/sprites/player/catgirl_96_meta.json", "actions"),
+        ]:
+            with self.subTest(name=name):
+                target = self.root / path
+                original = target.read_bytes()
+                meta = json.loads(original)
+                if field == "poses":
+                    meta[field]["idle"][0]["part"] = "absent"
+                else:
+                    meta[field]["attack"]["cues"] = [[999, 4]]
+                target.write_text(json.dumps(meta))
+                ok, errors, _ = self.evaluate()
+                self.assertFalse(ok)
+                for token in (path.split("/")[-1], name, field):
+                    self.assertIn(token, str(errors))
+                with self.assertRaisesRegex(ValueError, field):
+                    quality.registered_assets(self.root)
+                target.write_bytes(original)
+
+    def test_enemy_registration_requires_loadable_metadata(self) -> None:
+        self.register("bat", "regular_enemy", {"body": 1})
+        self.spec["enemy_sprites"]["bat"].pop("meta_json", None)
+        ok, errors, _ = self.evaluate()
+        self.assertFalse(ok)
+        self.assertIn("bat.meta_json", str(errors))
+
+    def test_missing_room_texture_identifies_the_theme_and_path(self) -> None:
+        path = "assets/sprites/tiles/room_theme_robot_32_proto.png"
+        target = self.root / path
+        if target.exists():
+            target.unlink()
+        ok, errors, _ = self.evaluate()
+        self.assertFalse(ok)
+        for token in ("l2b_lab", "room_tileset_32_meta.json", path):
+            self.assertIn(token, str(errors))
 
     def test_stage7_total_accepts_exact_limit_and_rejects_one_extra_byte(self) -> None:
         limit = 2_000_000
@@ -122,7 +204,7 @@ class TestEnemyArtBudget(unittest.TestCase):
                 self.write_png(paths[1], 1)
 
     def test_same_tier_budgets_each_enemy_and_total_counts_each_file_once(self) -> None:
-        total = 31_002
+        total = 31_005
         for tier, limit in (("regular_enemy", 18_432), ("elite_enemy", 28_672)):
             with self.subTest(tier=tier):
                 sheet = {"body": limit}
@@ -196,6 +278,66 @@ class TestEnemyArtBudget(unittest.TestCase):
         self.assertFalse(ok)
         self.assertTrue(any("重复登记" in error and path in error for error in errors), errors)
         self.assertTrue(any("no_art" in error and "至少" in error for error in errors), errors)
+
+    def test_bad_tables_and_theme_dependencies_name_file_id_and_field(self) -> None:
+        import check_art_quality as quality
+
+        cases = [
+            ("data/art_spec.json", lambda d: d.pop("room_themes", None), ("art_spec.json", "index", "room_themes")),
+            ("data/art/characters/hermo.json", lambda d: d.pop("outfits", None), ("hermo.json", "hermo", "outfits")),
+            ("data/art/floors/l1.json", lambda d: d.pop("boss_prototypes", None), ("l1.json", "l1", "boss_prototypes")),
+            ("data/art/rooms.json", lambda d: d["l2a_baroque"].update({"prototype_theme": "unknown"}), ("rooms.json", "l2a_baroque", "prototype_theme")),
+            ("assets/sprites/tiles/room_tileset_32_meta.json", lambda d: d["themes"]["default"].update({"path": "assets/sprites/tiles/missing_default.png"}), ("room_tileset_32_meta.json", "l1_ancient", "themes.default.path")),
+            ("assets/sprites/tiles/room_tileset_32_meta.json", lambda d: d.pop("themes", None), ("room_tileset_32_meta.json", "tiles", "themes")),
+        ]
+        for rel, mutator, tokens in cases:
+            with self.subTest(rel=rel, tokens=tokens):
+                target = self.root / rel
+                original = target.read_bytes()
+                try:
+                    data = json.loads(original)
+                    mutator(data)
+                    target.write_text(json.dumps(data), encoding="utf-8")
+                    ok, errors, _ = self.evaluate() if rel != "data/art/floors/l1.json" else gate.evaluate_art_budget(self.root)
+                    self.assertFalse(ok)
+                    for token in tokens:
+                        self.assertIn(token, str(errors))
+                    with self.assertRaises(ValueError) as ctx:
+                        quality.registered_assets(self.root)
+                    for token in tokens:
+                        self.assertIn(token, str(ctx.exception))
+                finally:
+                    target.write_bytes(original)
+
+    def test_moved_runtime_png_in_arbitrary_dir_counts_and_offline_refs_fail(self) -> None:
+        base_ok, base_errors, base_summary = self.evaluate()
+        self.assertTrue(base_ok, base_errors)
+        base_bytes = base_summary["total_bytes"]
+        limit = base_summary["total_limit_bytes"]
+
+        for directory in ("scripts/moved_runtime", "scenes/moved_runtime", "data/moved_runtime", "third_party/runtime", "art_work/runtime"):
+            moved = f"{directory}/unregistered.png"
+            try:
+                self.write_png(moved, limit - base_bytes + 1)
+                ok, errors, summary = self.evaluate()
+                self.assertFalse(ok, directory)
+                self.assertEqual(summary["total_bytes"], limit + 1, directory)
+                self.assertIn("超标", str(errors))
+            finally:
+                moved_path = self.root / moved
+                if moved_path.exists():
+                    moved_path.unlink()
+
+        for ref in ("res://docs/images/neko_reference.jpg", "res://docs/images/Lina.jpeg", "res://docs/images/anchors/catgirl_anchor_96.png"):
+            probe = self.root / "scripts/bad_ref.gd"
+            try:
+                probe.write_text(f'const X := "{ref}"\n', encoding="utf-8")
+                ok, errors, _ = self.evaluate()
+                self.assertFalse(ok, ref)
+                self.assertIn("bad_ref.gd", str(errors))
+            finally:
+                if probe.exists():
+                    probe.unlink()
 
 
 if __name__ == "__main__":

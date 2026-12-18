@@ -15,7 +15,7 @@ import sys
 from pathlib import Path, PurePosixPath
 from typing import List, Tuple
 
-from art_catalog import load_catalog
+from art_catalog import load_catalog, runtime_files
 
 
 ENEMY_SPRITES_DIR = "assets/sprites/enemies"
@@ -134,17 +134,13 @@ def evaluate_art_budget(repo_root: Path) -> Tuple[bool, List[str], dict]:
     # Godot exports all resources. Count by physical path, independent of manifest keys.
     shipped_pngs = []
     total_bytes = 0
-    offline = {"addons", "tests", "reports", "docs", "android", "build", "art_work", "third_party"}
-    for entry in sorted(repo_root.iterdir()):
-        if entry.name.startswith(".") or entry.name in offline:
+    for png in runtime_files(repo_root):
+        if png.suffix.lower() != ".png":
             continue
-        for png in sorted(entry.rglob("*")) if entry.is_dir() else [entry]:
-            if png.suffix.lower() != ".png" or not png.is_file():
-                continue
-            rel = png.relative_to(repo_root).as_posix()
-            size = png.stat().st_size
-            shipped_pngs.append({"path": rel, "bytes": size})
-            total_bytes += size
+        rel = png.relative_to(repo_root).as_posix()
+        size = png.stat().st_size
+        shipped_pngs.append({"path": rel, "bytes": size})
+        total_bytes += size
 
     if total_bytes > total_limit:
         errors.append(f"全部精灵图集总大小超标: {total_bytes} B > {total_limit} B")

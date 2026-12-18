@@ -122,3 +122,217 @@ func test_switching_weapons_keeps_body_and_hand_frame_aligned() -> void:
 			assert_vector(weapon.offset).is_equal(body.offset)
 			assert_int(weapon.frame).is_equal(body.frame)
 			assert_bool(weapon.flip_h == body.flip_h).is_true()
+
+
+func test_profile_rejects_wrong_resource_type_and_noncanonical_paths() -> void:
+	var sprite := "res://assets/sprites/enemies/regular_enemy/fern_beetle/fern_beetle_meta.json"
+	var rig := "res://assets/sprites/enemies/chimera_boss_parts_meta.json"
+	for invalid in [rig, sprite.replace("/sprites/", "/sprites/../sprites/"),
+			sprite.replace("/sprites/", "//sprites/"), "res://data/art_spec.json"]:
+		assert_str(EnemyProfile.validate({"id": "probe", "sprite_meta": invalid})).contains("sprite_meta")
+	assert_str(EnemyProfile.validate({"modular_rig_meta": sprite})).contains("modular_rig_meta")
+	assert_str(EnemyProfile.validate({"sprite_meta": sprite})).is_empty()
+
+
+func test_missing_rig_is_rejected_before_the_run_advances() -> void:
+	var fixture := preload("res://tests/support/run_scene_fixture.gd")
+	var run := scene_runner(auto_free(fixture.instantiate())).scene() as RunController
+	run.battle_catalog = BattleCatalog.new({"l1": func(_seed, _index, _type):
+		return {"kinds": [Enemy.KIND_CHIMERA_BOSS], "rig_id": "not_registered"}
+	})
+	assert_int(run.start_run(151)).is_equal(OK)
+	assert_bool(run.select_node(0, 0)).is_false()
+	assert_object(run.get_current_room()).is_null()
+	assert_bool(run.get_run_state().is_battle_in_progress()).is_false()
+	run.battle_catalog = BattleCatalog.new()
+	assert_bool(run.select_node(0, 0)).is_true()
+
+
+func test_enemy_plays_available_move_and_hurt_actions_then_falls_back_for_idle_only_sheet() -> void:
+	var runner := scene_runner("res://scenes/rooms/room_01.tscn")
+	var room := runner.scene() as BattleRoom
+	var enemy := room.get_enemy()
+	# 使用含 run/hurt 的现有图集验证通用接缝，不注册新敌人。
+	assert_bool(enemy.apply_profile({"sprite_meta": "res://assets/sprites/player/catgirl_96_meta.json"})).is_true()
+	var sprite := enemy.get_node("Visual/EnemySprite") as AnimatedSprite2D
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	assert_str(str(sprite.animation)).is_equal("run")
+	assert_bool(enemy.take_damage(1, room.get_player().global_position)).is_true()
+	assert_str(str(sprite.animation)).is_equal("hurt")
+	var sheet := "res://assets/sprites/enemies/regular_enemy/fern_beetle/fern_beetle_meta.json"
+	assert_bool(enemy.apply_profile({"sprite_meta": sheet})).is_true()
+	sprite = enemy.get_node("Visual/EnemySprite") as AnimatedSprite2D
+	assert_str(str(sprite.animation)).is_equal("idle")
+
+
+func test_bad_frame_geometry_and_dangling_action_references_are_rejected() -> void:
+	var meta := ArtMetadata.read("assets/sprites/player/catgirl_96_meta.json")
+	meta.actions.attack.cues = [[999, 1]]
+	assert_str(ArtMetadata.validate_sprite(meta, true)).contains("actions.attack")
+	meta.actions.attack.cues = [[12, 1]]
+	meta.frames[0].rect = [9999, 0, 96, 96]
+	assert_str(ArtMetadata.validate_sprite(meta, true)).contains("frames")
+	var boss := ArtMetadata.read("assets/sprites/enemies/chimera_boss_parts_meta.json")
+	boss.poses.idle[0].part = "missing"
+	assert_str(ArtMetadata.validate_rig(boss)).contains("poses.idle")
+	assert_str(ArtCatalog.validate_entry({"atlas_png": boss.atlas_path}, "boss_prototypes")).contains("meta_json")
+
+
+func test_diagnose_catalog_reports_bad_table_file_id_and_theme_dependencies() -> void:
+	assert_bool(ArtCatalog.diagnose_catalog().ok).is_true()
+
+	var missing_theme_key := ArtMetadata.read("data/art_spec.json")
+	missing_theme_key.erase("room_themes")
+	var res := ArtCatalog.diagnose_catalog("data/art_spec.json", {"data/art_spec.json": missing_theme_key})
+	assert_bool(res.ok).is_false()
+	assert_str(res.error).contains("data/art_spec.json").contains("index").contains("room_themes")
+
+	var bad_hermo := ArtMetadata.read("data/art/characters/hermo.json")
+	bad_hermo.id = "wrong"
+	res = ArtCatalog.diagnose_catalog("data/art_spec.json", {"data/art/characters/hermo.json": bad_hermo})
+	assert_bool(res.ok).is_false()
+	assert_str(res.error).contains("hermo.json").contains("hermo").contains("id")
+
+	var bad_rooms := ArtMetadata.read("data/art/rooms.json")
+	bad_rooms.l2a_baroque.prototype_theme = "bogus"
+	res = ArtCatalog.diagnose_catalog("data/art_spec.json", {"data/art/rooms.json": bad_rooms})
+	assert_bool(res.ok).is_false()
+	assert_str(res.error).contains("rooms.json").contains("l2a_baroque").contains("prototype_theme")
+
+	var bad_tiles := ArtMetadata.read("assets/sprites/tiles/room_tileset_32_meta.json")
+	bad_tiles.themes.robot.path = "docs/images/anchors/catgirl_anchor_96.png"
+	res = ArtCatalog.diagnose_catalog("data/art_spec.json", {"assets/sprites/tiles/room_tileset_32_meta.json": bad_tiles})
+	assert_bool(res.ok).is_false()
+	assert_str(res.error).contains("room_tileset_32_meta.json").contains("l2b_lab").contains("themes.robot.path")
+
+	var bad_l1 := ArtMetadata.read("data/art/floors/l1.json")
+	bad_l1.erase("boss_prototypes")
+	res = ArtCatalog.diagnose_catalog("data/art_spec.json", {"data/art/floors/l1.json": bad_l1})
+	assert_bool(res.ok).is_false()
+	assert_str(res.error).contains("l1.json").contains("l1").contains("boss_prototypes")
+
+	var temp_tiles := "user://bad_tileset_meta.json"
+	var file := FileAccess.open(temp_tiles, FileAccess.WRITE)
+	file.store_string(JSON.stringify({"themes": {"default": {"path": "docs/images/anchors/catgirl_anchor_96.png"}}}))
+	file.close()
+	assert_object(RoomTheme.load_tileset_texture("default", temp_tiles)).is_null()
+	var user_dir := DirAccess.open("user://")
+	if user_dir != null and user_dir.file_exists("bad_tileset_meta.json"):
+		user_dir.remove("bad_tileset_meta.json")
+
+
+func test_boss_rig_drives_metadata_poses_and_rejects_bad_rig_meta() -> void:
+	var fixture := preload("res://tests/stage7/t0_2/l1/battle_fixture.gd")
+	var room := auto_free(fixture.create()) as BattleRoom
+	add_child(room)
+	var boss := room.get_enemy()
+	var rig := boss.get_modular_rig()
+	assert_object(rig).is_not_null()
+	assert_str(rig.get_pose()).is_equal("idle")
+
+	var shot_poses := []
+	boss.projectile_requested.connect(func(_o, _v, _d, _s) -> void:
+		shot_poses.append(rig.get_pose())
+	)
+	var saw_volley := false
+	var saw_windup := false
+	var saw_slam := false
+	for _tick in 220:
+		await get_tree().physics_frame
+		if rig.get_pose() == "volley_roar":
+			saw_volley = true
+		elif rig.get_pose() == "windup":
+			saw_windup = true
+		elif rig.get_pose() == "claw_slam":
+			saw_slam = true
+		if saw_volley and saw_windup and saw_slam and not shot_poses.is_empty():
+			break
+	assert_array(shot_poses).is_not_empty()
+	assert_str(str(shot_poses[0])).is_equal("volley_roar")
+	assert_bool(saw_volley).is_true()
+	assert_bool(saw_windup).is_true()
+	assert_bool(saw_slam).is_true()
+
+	# 齐射发弹当帧后仍应保持 volley_roar 直到该物理帧结束前同步，且缺省姿势回落 idle。
+	await get_tree().physics_frame
+	rig.set_pose("nonexistent_pose")
+	assert_str(rig.get_pose()).is_equal("idle")
+
+	# 独立验证：发弹信号触发后的同物理帧同步结果。
+	var bad_rig_path := "user://bad_rig_meta.json"
+	var bad_meta := ArtMetadata.read("assets/sprites/enemies/chimera_boss_parts_meta.json")
+	bad_meta.poses.erase("idle")
+	var f := FileAccess.open(bad_rig_path, FileAccess.WRITE)
+	f.store_string(JSON.stringify(bad_meta))
+	f.close()
+	var probe_rig: ModularRigController = auto_free(ModularRigController.new())
+	assert_str(probe_rig.load_from_meta(bad_rig_path)).contains("poses.idle")
+	var user_dir := DirAccess.open("user://")
+	if user_dir != null and user_dir.file_exists("bad_rig_meta.json"):
+		user_dir.remove("bad_rig_meta.json")
+
+
+func test_enemy_sprite_tracks_charge_ranged_boss_attack_and_shader_states() -> void:
+	var runner := scene_runner("res://scenes/rooms/room_01.tscn")
+	var room := runner.scene() as BattleRoom
+	var enemy := room.get_enemy()
+	var sheet := "res://assets/sprites/player/catgirl_96_meta.json"
+
+	enemy.set_kind(Enemy.KIND_ELITE)
+	assert_bool(enemy.apply_profile({
+		"sprite_meta": sheet,
+		"attack": {"opening_cooldown_ticks": 0, "windup_ticks": 4, "charge_max_ticks": 4},
+	})).is_true()
+	var sprite := enemy.get_node("Visual/EnemySprite") as AnimatedSprite2D
+	assert_bool(sprite.use_parent_material).is_true()
+	var saw_telegraph := false
+	var saw_attack := false
+	for _tick in 24:
+		await get_tree().physics_frame
+		if enemy.is_telegraphing():
+			saw_telegraph = true
+			assert_str(str(sprite.animation)).is_equal("idle")
+		if enemy.is_charging():
+			saw_attack = true
+			assert_str(str(sprite.animation)).is_equal("attack")
+			break
+	assert_bool(saw_telegraph).is_true()
+	assert_bool(saw_attack).is_true()
+
+	assert_bool(enemy.take_damage(1, room.get_player().global_position)).is_true()
+	assert_str(str(sprite.animation)).is_equal("hurt")
+	assert_float(enemy.get_visual_flash()).is_equal(1.0)
+	assert_bool(enemy.take_damage(enemy.get_health(), room.get_player().global_position)).is_true()
+	await get_tree().physics_frame
+	assert_str(str(sprite.animation)).is_equal("idle")
+	assert_float(enemy.get_visual_grayscale()).is_greater(0.0)
+	assert_float(enemy.get_visual_alpha()).is_less(1.0)
+
+	enemy.reset_for_spawn()
+	enemy.set_kind(Enemy.KIND_CHIMERA_BOSS)
+	assert_bool(enemy.apply_profile({
+		"sprite_meta": sheet,
+		"attack": {"opening_volley_cooldown_ticks": 0, "volley_windup_ticks": 2, "opening_cooldown_ticks": 60},
+	})).is_true()
+	sprite = enemy.get_node("Visual/EnemySprite") as AnimatedSprite2D
+	var fired := []
+	enemy.projectile_requested.connect(func(_o, _v, _d, _s) -> void:
+		fired.append(true)
+	)
+	for _tick in 12:
+		await get_tree().physics_frame
+		if not fired.is_empty():
+			break
+	assert_array(fired).is_not_empty()
+	assert_str(str(sprite.animation)).is_equal("attack")
+	await get_tree().physics_frame
+	assert_str(str(sprite.animation)).is_equal("attack")
+
+	var beetle := "res://assets/sprites/enemies/regular_enemy/fern_beetle/fern_beetle_meta.json"
+	enemy.reset_for_spawn()
+	assert_bool(enemy.apply_profile({"sprite_meta": beetle})).is_true()
+	sprite = enemy.get_node("Visual/EnemySprite") as AnimatedSprite2D
+	assert_bool(enemy.take_damage(1, room.get_player().global_position)).is_true()
+	assert_str(str(sprite.animation)).is_equal("idle")
+	assert_float(enemy.get_visual_flash()).is_equal(1.0)

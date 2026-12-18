@@ -228,6 +228,7 @@ var _telegraph_progress: float = 0.0
 var _telegraph_direction: int = -1
 var _sprite: AnimatedSprite2D
 var _sprite_sheet := {}
+var _shot_fired := false
 var _modular_rig: ModularRigController
 var _modular_rig_meta_path := ""
 var _world_scale := 1.0
@@ -260,6 +261,7 @@ func _ready() -> void:
 func reset_for_spawn() -> void:
 	_kind = KIND_CHASER
 	_profile = {}
+	_shot_fired = false
 	_reset_telegraph()
 	_statuses.clear()
 	_status_tick = 0
@@ -297,6 +299,7 @@ func set_kind(kind: String) -> void:
 		kind = KIND_CHASER
 	_kind = kind
 	_profile = {}
+	_shot_fired = false
 	_reset_telegraph()
 	status_duration_scale = _duration_scales.get(_kind, 1.0)
 	_behavior_state = BEHAVIOR_CHASE
@@ -326,6 +329,7 @@ func apply_profile(profile: Dictionary) -> bool:
 		sheet = SpriteMetadataLoader.load_character_sheet(profile.sprite_meta)
 		if not sheet.error.is_empty() or not sheet.sprite_frames.has_animation(&"idle"):
 			return false
+	_shot_fired = false
 	_sprite_sheet = sheet
 	_profile = profile.duplicate(true)
 	_reset_telegraph()
@@ -773,6 +777,7 @@ func _physics_process(delta: float) -> void:
 		_modular_rig.update_breathing(delta)
 	_update_visual_anchor()
 	_apply_visual_state()
+	_shot_fired = false
 
 
 func _target_x() -> float:
@@ -918,6 +923,7 @@ func _update_plant_behavior() -> void:
 func _fire_projectile_at_target(speed: float, damage: int, size: Vector2) -> void:
 	if not _has_target():
 		return
+	_shot_fired = true
 	var direction := signf(_target_x() - global_position.x)
 	if is_zero_approx(direction):
 		direction = float(_facing)
@@ -1080,6 +1086,7 @@ func _fire_volley() -> void:
 	if _phase_two:
 		count = 2 + (_volley_serial % 2)
 	_volley_serial += 1
+	_shot_fired = true
 	var projectile_speed := _attack_float("projectile_speed", BOSS_PROJECTILE_SPEED)
 	if _phase_two:
 		projectile_speed = _attack_float("phase2_projectile_speed", projectile_speed)
@@ -1269,7 +1276,7 @@ func _sync_modular_rig_pose() -> void:
 		target_pose = "windup"
 	elif _behavior_state == BEHAVIOR_CHARGE:
 		target_pose = "claw_slam"
-	elif _volley_windup_ticks > 0:
+	elif _volley_windup_ticks > 0 or _shot_fired:
 		target_pose = "volley_roar"
 	if _modular_rig.get_pose() != target_pose:
 		_modular_rig.set_pose(target_pose)
@@ -1489,8 +1496,32 @@ func _apply_facing() -> void:
 	_visual.scale.x = _facing
 
 
+## 只读战斗状态。远程出手从发弹帧起播放一次，命中与预警仍由原有 tick 驱动。
+func _sync_sprite_action() -> void:
+	var frames := _sprite.sprite_frames
+	var action := &"idle"
+	if _dying:
+		action = &"death"
+	elif _hitstun_ticks > 0:
+		action = &"hurt"
+	elif is_telegraphing():
+		action = &"windup"
+	elif is_charging() or _shot_fired:
+		action = &"attack"
+	elif _sprite.animation == &"attack" and _sprite.is_playing() and not frames.get_animation_loop(&"attack") and (_kind == KIND_PLANT or _kind == KIND_CHIMERA_BOSS):
+		return
+	elif not is_zero_approx(velocity.x):
+		action = &"move" if frames.has_animation(&"move") else &"run"
+	if not frames.has_animation(action):
+		action = &"idle"
+	if _sprite.animation != action:
+		_sprite.play(action)
+
+
 ## 把当前状态写进 shader：受击闪白；死亡时灰度 0→1、透明度 1→0。
 func _apply_visual_state() -> void:
+	if _sprite != null:
+		_sync_sprite_action()
 	if _visual_material == null:
 		return
 	var flash := 0.0

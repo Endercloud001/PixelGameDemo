@@ -152,8 +152,15 @@ static func validate(profile: Variant) -> String:
 	for field in ["sprite_meta", "modular_rig_meta"]:
 		if profile.has(field):
 			var path: Variant = profile[field]
-			if not path is String or not str(path).begins_with("res://assets/") or not FileAccess.file_exists(path):
-				return "%s 必须指向有效的运行时元数据" % field
+			var label := "%s.%s [%s]" % [profile.get("id", "EnemyProfile"), field, path]
+			if not path is String or not path.begins_with("res://"):
+				return label + " 路径必须以 res:// 开头"
+			var meta := ArtMetadata.read(path.trim_prefix("res://"))
+			if meta.is_empty():
+				return label + " 缺失或非法元数据"
+			var error := ArtMetadata.validate_sprite(meta) if field == "sprite_meta" else ArtMetadata.validate_rig(meta)
+			if not error.is_empty():
+				return label + " " + error
 	if profile.has("attack"):
 		return _validate_attack(profile["attack"])
 	return "" 

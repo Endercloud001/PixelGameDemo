@@ -1051,6 +1051,15 @@ func _on_node_selected(floor_index: int, node_index: int) -> void:
 		return
 	var type: String = RouteGenerator.node_at(_route, floor_index, node_index).get("type", "")
 	_advancing_node = true
+	var prepared := {}
+	if COMBAT_TYPES.has(type):
+		var entry := RouteGenerator.node_at(_route, floor_index, node_index)
+		var plan := battle_catalog.plan(_run_state.seed_value, floor_index, node_index, type, entry.get("variant", ""))
+		prepared = BattleRoom.prepare_battle(plan)
+		if prepared.is_empty():
+			_advancing_node = false
+			_show_map()
+			return
 	var accepted := PLAYABLE_TYPES.has(type) and _run_state.advance_to(floor_index, node_index, type)
 	if not accepted:
 		_advancing_node = false
@@ -1065,7 +1074,7 @@ func _on_node_selected(floor_index: int, node_index: int) -> void:
 	_selection_accepted = true
 	_route_view.visible = false
 	if COMBAT_TYPES.has(type):
-		_enter_battle(type)
+		_enter_battle(type, prepared)
 	else:
 		_enter_node_option(type)
 	_advancing_node = false
@@ -1198,18 +1207,13 @@ func _record_shelf() -> void:
 	_record_seen("contracts", ids)
 
 
-func _enter_battle(node_type: String = RouteGenerator.TYPE_COMBAT) -> void:
+func _enter_battle(node_type: String, prepared: Dictionary) -> void:
 	_run_state.begin_battle()
 	var floor_index := _run_state.floor_index
-	var node_index := _run_state.node_index
-	# 进战按当前节点坐标读取既有 route.variant：二层决定主题与敌群家族。
-	var route_entry := RouteGenerator.node_at(_route, floor_index, node_index)
-	var route_variant := str(route_entry.get("variant", ""))
 	_room = ROOM_SCENE.instantiate() as BattleRoom
 	_room.wave_spawned.connect(_on_wave_spawned)
 	_room.set_node_mode(true)
-	var plan := battle_catalog.plan(_run_state.seed_value, floor_index, node_index, node_type, route_variant)
-	_room.configure_battle(plan)
+	_room.apply_battle(prepared)
 	_room_slot.add_child(_room)
 	_room.get_node("TouchControls/Settings").bind_codex(_settlement)
 	_room.parameters.edit(

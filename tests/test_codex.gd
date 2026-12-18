@@ -25,7 +25,7 @@ func test_complete_book() -> void:
 	var all := {"unlocked_nodes": [22]}
 	assert_int(catalog.ids("contracts").size()).is_equal(96)
 	assert_int(catalog.ids("events").size()).is_equal(31)
-	assert_int(catalog.ids("enemies").size()).is_equal(16)
+	assert_int(catalog.ids("enemies").size()).is_equal(43)
 	var raw: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(CodexCatalog.PATH))
 	var variants := []
 	for entry: Dictionary in raw.contracts.values():
@@ -35,9 +35,8 @@ func test_complete_book() -> void:
 		assert_bool(c.id in variants).is_true()
 	for event: Dictionary in EventCatalog.events():
 		assert_str(catalog.card("events", event.id, all).title).is_equal(event.title)
-	for family: Dictionary in EnemyWaveCatalog.PROFILES.values():
-		for profile: Dictionary in family.values():
-			assert_str(catalog.card("enemies", profile.id, all).mechanism).contains(str(profile.max_health))
+	var wardens := catalog.card("enemies", "wardens", all)
+	assert_str(wardens.mechanism).contains("低扫").contains("落点").contains("横射")
 	for chapter in CodexCatalog.CHAPTERS:
 		for id in catalog.ids(chapter):
 			var card := catalog.card(chapter, id, all)
@@ -81,7 +80,7 @@ func test_battle_and_draft_registered_before_choice_across_slots() -> void:
 		assert_int(meta.status).is_equal(SaveStore.Status.OK)
 		if meta.status != SaveStore.Status.OK:
 			return
-		assert_int(meta.envelope.payload.encountered.enemies.count("chaser")).is_equal(1)
+		assert_int(meta.envelope.payload.encountered.enemies.count("fern_beetle")).is_equal(1)
 		room.parameters.edit("enemy.death_fade_ticks", 2)
 		await get_tree().physics_frame
 		Battle.defeat_all(room)
@@ -169,7 +168,7 @@ func test_book_from_title_settings() -> void:
 	book.get_node("events").pressed.emit()
 	assert_str(book.get_node("Progress").text).contains("0 / 31")
 	book.get_node("enemies").pressed.emit()
-	assert_str(book.get_node("Progress").text).contains("0 / 16")
+	assert_str(book.get_node("Progress").text).contains("0 / 43")
 	book.get_node("Back").pressed.emit()
 	assert_bool(settings.is_menu_open()).is_true()
 	assert_bool(book.visible).is_false()
@@ -217,7 +216,7 @@ func test_pause_book_touch_and_escape_stay_in_settings() -> void:
 		touch.position = book.get_node("enemies").get_global_rect().get_center()
 		run.get_viewport().push_input(touch, true)
 	assert_str(book.get_node("Progress").text).contains("怪物")
-	assert_str(book.get_node("Mechanism").text).contains("生命30")
+	assert_str(book.get_node("Mechanism").text).contains("压低前足").contains("短扑咬")
 	var escape := InputEventKey.new()
 	escape.keycode = KEY_ESCAPE
 	escape.pressed = true

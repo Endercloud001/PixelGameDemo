@@ -54,7 +54,7 @@ func _assert_cross_slot_retry(remaining_suffix: String) -> void:
 func test_meta_payload_requires_currency_and_three_physical_slot_ids() -> void:
 	var store := SaveStore.new(_root, SaveSchema.META_SAVE, 0, MetaSaveStore.schema())
 	var valid := {"meta_currency": 5, "settled_run_ids_by_slot": ["", "B", ""],
-		"unlocked_nodes": [], "encountered": {"contracts": [], "enemies": [], "events": []},
+		"unknown_legacy_enemies": [], "unlocked_nodes": [], "encountered": {"contracts": [], "enemies": [], "events": []},
 		"collection_prefs": MetaSaveStore.DEFAULT_PREFS.duplicate(true)}
 	var envelope := _meta_envelope(valid)
 	assert_int(store.write(envelope)).is_equal(OK)
@@ -206,7 +206,7 @@ func test_future_and_io_error_slots_are_protected_from_both_cleanup_paths() -> v
 
 func test_future_meta_leaves_the_receipt_pending_and_refuses_reset() -> void:
 	var future := _meta_envelope({"future_payload": []})
-	future["schema_version"] = 3
+	future["schema_version"] = MetaSaveStore.META_SAVE_SCHEMA_VERSION + 1
 	var contents := JSON.stringify(future)
 	assert_int(_put(BACKUP, contents)).is_equal(OK)
 	var coordinator := SettlementCoordinator.new(_root)
@@ -247,7 +247,7 @@ func test_invalid_receipt_is_rejected_before_any_write() -> void:
 
 
 func _meta_envelope(payload: Dictionary) -> Dictionary:
-	return {"archive_kind": SaveSchema.META_SAVE, "schema_version": 2,
+	return {"archive_kind": SaveSchema.META_SAVE, "schema_version": 3,
 		"revision": 1, "saved_at_unix": 1, "payload": payload}
 
 
@@ -325,10 +325,10 @@ func test_v1_migrates_without_inventing_unlocks_or_encounters() -> void:
 	legacy["schema_version"] = 1
 	assert_int(_put(MAIN, JSON.stringify(legacy))).is_equal(OK)
 	var migrated := SettlementCoordinator.new(_root).read_meta().envelope
-	assert_int(migrated["schema_version"]).is_equal(2)
+	assert_int(migrated["schema_version"]).is_equal(3)
 	assert_dict(migrated["payload"]).is_equal({
 		"meta_currency": 55, "settled_run_ids_by_slot": ["A", "B", "C"],
-		"unlocked_nodes": [], "encountered": {"contracts": [], "enemies": [], "events": []},
+		"unknown_legacy_enemies": [], "unlocked_nodes": [], "encountered": {"contracts": [], "enemies": [], "events": []},
 		"collection_prefs": {"selected_background": "camp", "selected_bgm": "default", "character_skins": {}},
 	})
 

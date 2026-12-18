@@ -14,8 +14,27 @@
       "Freesound CC0"
     ],
     "files": [
+      "assets/audio/sfx/combat/bow_full_charge.wav",
+      "assets/audio/sfx/combat/bow_impact.wav",
+      "assets/audio/sfx/combat/bow_release.wav",
+      "assets/audio/sfx/combat/dual_blades_first.wav",
+      "assets/audio/sfx/combat/dual_blades_impact.wav",
+      "assets/audio/sfx/combat/dual_blades_second.wav",
+      "assets/audio/sfx/combat/enemy_fade.wav",
+      "assets/audio/sfx/combat/enemy_warning.wav",
       "assets/audio/sfx/combat/last_stand_shatter.wav",
+      "assets/audio/sfx/combat/longsword_impact.wav",
+      "assets/audio/sfx/combat/longsword_swing.wav",
+      "assets/audio/sfx/combat/player_hurt.wav",
+      "assets/audio/sfx/combat/staff_burst.wav",
+      "assets/audio/sfx/combat/staff_cast.wav",
+      "assets/audio/sfx/pickup/pickup_coin_a5.wav",
       "assets/audio/sfx/pickup/pickup_coin_c5.wav",
+      "assets/audio/sfx/pickup/pickup_coin_c6.wav",
+      "assets/audio/sfx/pickup/pickup_coin_d5.wav",
+      "assets/audio/sfx/pickup/pickup_coin_e5.wav",
+      "assets/audio/sfx/pickup/pickup_coin_g5.wav",
+      "assets/audio/sfx/ui/ui_menu_confirm.wav",
       "assets/audio/sfx/ui/ui_page_next.wav"
     ]
   },
@@ -42,6 +61,53 @@
       ],
       "pipeline": "agent-sprite-forge v0.7.0 (pixel_look ask-redraw/redraw + palette_tool build/apply + pixel_motion breath + import_asf_clip.py)",
       "notes": "阶段 5.5 端到端样片验证：AI 辅助生成平涂母版与标尺重绘，经离线确定性像素反读、23 色受控色板锁定与 2 帧呼吸待机打包产出。"
+    }
+  ],
+  "bgm_adaptations": [
+    {
+      "path": "assets/audio/bgm/boss.ogg",
+      "author": "Komiku",
+      "verified_date": "2026-12-17",
+      "license": "CC0-1.0",
+      "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "source_url": "https://opengameart.org/content/helice-incredible-adventure-fantasy-disco-rpg-battle-music-and-midi-files-pack",
+      "source_download_url": "https://opengameart.org/sites/default/files/midi.zip",
+      "source_member": "midi/the test.mid",
+      "source_sha256": "7c13df3ad6ab9244fbfa017f7d0a9693286686bbbffb0f513e2267c4c5228b64",
+      "original_title": "The Test",
+      "adaptation": "把锯齿声部的 G–D–F♯ 重写为 4/4 跨拍弦乐冲刺和圆号问答。低通软方波按 G–A–D 推进，中段抽走低鼓，结尾以属和弦和弱起接回 G。音色由独立振荡器及包络自行合成。",
+      "arranged_by": "PixelGameDemo",
+      "sha256": "2af42aa4c1cd06aacc592cccf6ed4dcca2210ae0de8c016b5121f8fb435af3ee"
+    },
+    {
+      "path": "assets/audio/bgm/default.ogg",
+      "author": "Komiku",
+      "verified_date": "2026-12-17",
+      "license": "CC0-1.0",
+      "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "source_url": "https://opengameart.org/content/helice-incredible-adventure-fantasy-disco-rpg-battle-music-and-midi-files-pack",
+      "source_download_url": "https://opengameart.org/sites/default/files/midi.zip",
+      "source_member": "midi/Hélice's Theme.mid",
+      "source_sha256": "363442bf079d156fc2abf19e1d49a94b3336d5fd261e81d0efa96f7c9b6e9316",
+      "original_title": "Hélice's Theme",
+      "adaptation": "从长笛 D–C♯–D–E–A 删去回转音后改写成 3/4 的 D–C♯–E–A 问句。八音盒与钢琴交替写答句，Dmaj7、G6 和 Bm7 三段展开，Asus4 接回首拍。音色由独立振荡器及包络自行合成。",
+      "arranged_by": "PixelGameDemo",
+      "sha256": "6d8299d7a0b18dc657679e826c39461a32bfc3c1e3ed7a1f905eac59a732d94b"
+    },
+    {
+      "path": "assets/audio/bgm/forest.ogg",
+      "author": "Komiku",
+      "verified_date": "2026-12-17",
+      "license": "CC0-1.0",
+      "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "source_url": "https://opengameart.org/content/helice-incredible-adventure-fantasy-disco-rpg-battle-music-and-midi-files-pack",
+      "source_download_url": "https://opengameart.org/sites/default/files/midi.zip",
+      "source_member": "midi/Little town before Big city.mid",
+      "source_sha256": "0cc3f017b32cb0fbab5bb1103b1aa1f6581609cedb4fb529b937e8e8bbe0f2e3",
+      "original_title": "Little town before Big city",
+      "adaptation": "将源长笛的同音击打和八度跳进拆给马林巴与长笛，八度换成上行六度。改为 6/8，在 G 与 Cadd9 的拨奏间填写两组答句，中段交换高低声部。音色由独立振荡器及包络自行合成。",
+      "arranged_by": "PixelGameDemo",
+      "sha256": "4ca75e4356d5581b0e15325fcb46e702d3e9451e021ed8b8d20df765181e902c"
     }
   ]
 }

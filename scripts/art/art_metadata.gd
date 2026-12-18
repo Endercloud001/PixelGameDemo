@@ -35,93 +35,16 @@ static func offline_anchor_path(value: Variant) -> bool:
 
 
 static func find_duplicate_json_key(raw: String) -> Dictionary:
-	var text := raw.substr(1) if not raw.is_empty() and raw.unicode_at(0) == 0xFEFF else raw
-	var frames: Array = []
-	var i := 0
-	var n := text.length()
-	while i < n:
-		var ch := text[i]
-		if ch == " " or ch == "\t" or ch == "\n" or ch == "\r":
-			i += 1
-			continue
-		if ch == "{":
-			frames.append({"obj": true, "keys": {}, "state": 0})
-			i += 1
-		elif ch == "}":
-			if frames.is_empty() or not frames.back().obj:
-				return {"duplicate": false, "key": ""}
-			frames.pop_back()
-			if not frames.is_empty() and frames.back().obj and frames.back().state == 2:
-				frames.back().state = 3
-			i += 1
-		elif ch == "[":
-			frames.append({"obj": false})
-			i += 1
-		elif ch == "]":
-			if frames.is_empty() or frames.back().obj:
-				return {"duplicate": false, "key": ""}
-			frames.pop_back()
-			if not frames.is_empty() and frames.back().obj and frames.back().state == 2:
-				frames.back().state = 3
-			i += 1
-		elif ch == ":":
-			if not frames.is_empty() and frames.back().obj and frames.back().state == 1:
-				frames.back().state = 2
-			i += 1
-		elif ch == ",":
-			if not frames.is_empty() and frames.back().obj and frames.back().state == 3:
-				frames.back().state = 0
-			i += 1
-		elif ch == "\"":
-			var start := i
-			i += 1
-			var has_escape := false
-			while i < n:
-				var c := text[i]
-				if c == "\\":
-					has_escape = true
-					i += 2
-					continue
-				if c == "\"":
-					break
-				i += 1
-			if i >= n:
-				return {"duplicate": false, "key": ""}
-			var token := text.substr(start, i - start + 1)
-			i += 1
-			if not frames.is_empty() and frames.back().obj:
-				var top: Dictionary = frames.back()
-				if top.state == 0:
-					var key_val: Variant = token.substr(1, token.length() - 2) if not has_escape else JSON.parse_string(token)
-					if not key_val is String:
-						return {"duplicate": false, "key": ""}
-					var key: String = key_val
-					if top.keys.has(key):
-						return {"duplicate": true, "key": key}
-					top.keys[key] = true
-					top.state = 1
-				elif top.state == 2:
-					top.state = 3
-		else:
-			while i < n:
-				var c := text[i]
-				if c == " " or c == "\t" or c == "\n" or c == "\r" or c == "," or c == "}" or c == "]" or c == ":":
-					break
-				i += 1
-			if not frames.is_empty() and frames.back().obj and frames.back().state == 2:
-				frames.back().state = 3
-	return {"duplicate": false, "key": ""}
+	return StrictJson.find_duplicate_json_key(raw)
 
 
 static func parse_json_strict(raw: String) -> Dictionary:
-	var dup := find_duplicate_json_key(raw)
-	if dup.duplicate:
-		var key_label := '""' if str(dup.key).is_empty() else str(dup.key)
-		return {"ok": false, "data": {}, "error": "重复键 %s" % key_label}
-	var parsed: Variant = JSON.parse_string(raw)
-	if not parsed is Dictionary:
+	var result := StrictJson.parse_strict(raw)
+	if not result.ok:
+		return {"ok": false, "data": {}, "error": result.error}
+	if not result.data is Dictionary:
 		return {"ok": false, "data": {}, "error": "JSON 必须为对象"}
-	return {"ok": true, "data": parsed, "error": ""}
+	return {"ok": true, "data": result.data, "error": ""}
 
 
 static func read_strict(path: Variant) -> Dictionary:

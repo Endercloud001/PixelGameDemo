@@ -47,10 +47,72 @@ func test_complete_book() -> void:
 			assert_str(card.note).is_not_empty()
 	assert_str(CodexCatalog.validate(raw)).is_empty()
 	raw.contracts.move_speed.variants.pop_back()
-	assert_str(CodexCatalog.validate(raw)).is_equal("契约档位不符 move_speed")
+	assert_str(CodexCatalog.validate(raw)).contains("契约档位不符").contains("codex_entries.json").contains("move_speed/variants")
 	raw = JSON.parse_string(FileAccess.get_file_as_string(CodexCatalog.PATH))
 	raw.events.blood_scale.note = " "
-	assert_str(CodexCatalog.validate(raw)).is_equal("条目字段无效 blood_scale/note")
+	assert_str(CodexCatalog.validate(raw)).contains("条目字段无效").contains("codex_entries.json").contains("blood_scale/note")
+
+
+func _copy_codex_files() -> String:
+	assert_int(DirAccess.make_dir_recursive_absolute(_root)).is_equal(OK)
+	var base := CodexCatalog.PATH.get_base_dir()
+	var index_name := CodexCatalog.PATH.get_file()
+	for name in ["codex_l1.json", "codex_l2a.json", "codex_l2b.json", "codex_l3.json", index_name]:
+		var source := ProjectSettings.globalize_path(base.path_join(name))
+		assert_int(DirAccess.copy_absolute(source, _root.path_join(name))).is_equal(OK)
+	return _root.path_join(index_name)
+
+
+func _replace_once(text: String, needle: String, replacement: String) -> String:
+	var pos := text.find(needle)
+	assert_int(pos).is_greater_equal(0)
+	return text.substr(0, pos) + replacement + text.substr(pos + needle.length())
+
+
+func test_index_and_entry_failures_report_source_id_and_field() -> void:
+	var path := _copy_codex_files()
+	var catalog := CodexCatalog.new()
+	var original := FileAccess.get_file_as_string(path)
+
+	var file := FileAccess.open(path, FileAccess.WRITE)
+	file.store_string(_replace_once(original, '"contracts": {', '"": 1, "": 2, "contracts": {'))
+	file.close()
+	assert_str(catalog.load_book(path)).contains("codex_entries.json").contains("重复键").contains('""')
+
+	file = FileAccess.open(path, FileAccess.WRITE)
+	file.store_string(_replace_once(original, '"move_speed": {', '"move_speed": {"title": "x"}, "move_speed": {'))
+	file.close()
+	assert_str(catalog.load_book(path)).contains("codex_entries.json").contains("重复键").contains("contracts/move_speed")
+
+	file = FileAccess.open(path, FileAccess.WRITE)
+	file.store_string("{bad json")
+	file.close()
+	assert_str(catalog.load_book(path)).contains("codex_entries.json")
+
+	var raw: Dictionary = JSON.parse_string(original)
+	raw.erase("events")
+	assert_str(CodexCatalog.validate(raw)).contains("图鉴章节无效").contains("codex_entries.json").contains("events")
+
+	raw = JSON.parse_string(original)
+	raw.contracts.move_speed.mechanism = "只有一行"
+	assert_str(CodexCatalog.validate(raw)).contains("契约档位不符").contains("codex_entries.json").contains("move_speed/mechanism")
+
+	raw = JSON.parse_string(original)
+	raw.contracts.move_speed.author = "未知"
+	assert_str(CodexCatalog.validate(raw)).contains("手记格式无效").contains("codex_entries.json").contains("move_speed/author")
+
+	raw = JSON.parse_string(original)
+	raw.events.blood_scale.archive = "只有一句。"
+	assert_str(CodexCatalog.validate(raw)).contains("手记格式无效").contains("codex_entries.json").contains("blood_scale/archive")
+
+	raw = JSON.parse_string(original)
+	raw.events.blood_scale.title = "错名"
+	assert_str(CodexCatalog.validate(raw)).contains("条目名称不符").contains("codex_entries.json").contains("blood_scale/title")
+
+	raw = JSON.parse_string(original)
+	raw.contracts.erase("move_speed")
+	raw.contracts["bogus_contract"] = {}
+	assert_str(CodexCatalog.validate(raw)).contains("缺少条目").contains("codex_entries.json").contains("move_speed")
 
 
 func test_unlock_does_not_forge_progress() -> void:

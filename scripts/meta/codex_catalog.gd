@@ -67,40 +67,65 @@ func load_book(path: String = PATH) -> String:
 	_book.clear()
 	if not FileAccess.file_exists(path):
 		return "缺少图鉴 " + path
-	var data: Variant = JSON.parse_string(FileAccess.get_file_as_string(path))
-	return _assemble(data, path.get_base_dir(), _book)
+	var parsed := StrictJson.parse_strict(FileAccess.get_file_as_string(path))
+	if not parsed.ok:
+		return "图鉴无效 %s %s" % [path, parsed.error]
+	return _assemble(parsed.data, path.get_base_dir(), _book, path)
 
 
 static func validate(data: Variant) -> String:
-	return _assemble(data, PATH.get_base_dir(), {})
+	return _assemble(data, PATH.get_base_dir(), {}, PATH)
 
 
-static func _assemble(index: Variant, directory: String, book: Dictionary) -> String:
-	if not index is Dictionary or index.size() != CHAPTERS.size():
-		return "图鉴章节无效"
+static func _assemble(
+	index: Variant,
+	directory: String,
+	book: Dictionary,
+	index_path: String = PATH
+) -> String:
+	if not index is Dictionary:
+		return "图鉴章节无效 " + index_path
+	for chapter in CHAPTERS:
+		if not index.has(chapter):
+			return "图鉴章节无效 %s/%s" % [index_path, chapter]
+	if index.size() != CHAPTERS.size():
+		for key in index:
+			if str(key) not in CHAPTERS:
+				return "图鉴章节无效 %s/%s" % [index_path, str(key)]
+		return "图鉴章节无效 " + index_path
 	if not index.get("enemies") is Array or index.enemies != FLOOR_TITLES.keys():
-		return "怪物分表目录无效"
+		return "怪物分表目录无效 %s/enemies" % index_path
 	var cards := {}
 	var titles := {}
+	var enemy_sources := {}
 	for table: String in index.enemies:
 		var path := directory.path_join(table)
 		if not FileAccess.file_exists(path):
-			return "缺少分表 " + table
-		var rows: Variant = JSON.parse_string(FileAccess.get_file_as_string(path))
-		if not rows is Array:
-			return "分表无效 " + table
+			return "缺少分表 " + path
+		var rows_res := StrictJson.parse_strict(FileAccess.get_file_as_string(path))
+		if not rows_res.ok:
+			return "分表无效 %s %s" % [path, rows_res.error]
+		if not rows_res.data is Array:
+			return "分表无效 " + path
+		var rows: Array = rows_res.data
 		var floor_titles: Dictionary = FLOOR_TITLES[table]
-		for row in rows:
-			if not row is Dictionary or not row.get("id") is String:
-				return "分表条目无效 " + table
-			if cards.has(row.id):
-				return "重复条目 " + row.id
-			if not floor_titles.has(row.id):
-				return "楼层条目不符 %s/%s" % [table, row.id]
-			cards[row.id] = row
+		for row_index in rows.size():
+			var row: Variant = rows[row_index]
+			if not row is Dictionary:
+				return "分表条目无效 %s[%d]" % [path, row_index]
+			var row_id: Variant = row.get("id")
+			if not DataValidator.is_non_empty_string(row_id):
+				return "分表条目无效 %s[%d]/id" % [path, row_index]
+			var id_text := str(row_id)
+			if cards.has(id_text):
+				return "重复条目 %s[%d] %s/id" % [path, row_index, id_text]
+			if not floor_titles.has(id_text):
+				return "楼层条目不符 %s[%d] %s/id" % [path, row_index, id_text]
+			cards[id_text] = row
+			enemy_sources[id_text] = "%s[%d]" % [path, row_index]
 		for id: String in floor_titles:
 			if not cards.has(id):
-				return "缺少条目 " + id
+				return "缺少条目 %s %s/id" % [path, id]
 			titles[id] = floor_titles[id]
 	# 先按规格顺序排列普通与精英，末尾集中展示四场 Boss。
 	var ordered := {}
@@ -111,18 +136,26 @@ static func _assemble(index: Variant, directory: String, book: Dictionary) -> St
 		ordered[id] = cards[id]
 	var data: Dictionary = index.duplicate()
 	data.enemies = ordered
-	var error := _validate_entries(data, titles)
+	var error := _validate_entries(data, titles, index_path, enemy_sources)
 	if error.is_empty():
 		book.merge(data)
 	return error
 
 
-static func _validate_entries(data: Dictionary, titles: Dictionary) -> String:
+static func _validate_entries(
+	data: Dictionary,
+	titles: Dictionary,
+	index_path: String = PATH,
+	enemy_sources: Dictionary = {}
+) -> String:
 	var expected := {"contracts": {}, "enemies": titles, "events": {}}
 	var contracts := ContractDraft.load_catalog(ContractDraft.CATALOG_PATH)
 	var events := EventCatalog.events()
 	if contracts.size() != 176 or events.size() != 31:
-		return "实战目录不完整"
+		return "实战目录不完整 %s/%s" % [
+			ContractDraft.CATALOG_PATH,
+			"events" if events.size() != 31 else "contracts",
+		]
 	for contract: Dictionary in contracts:
 		var family := ContractDraft.tier_family(contract.id)
 		if not expected.contracts.has(family):
@@ -131,26 +164,65 @@ static func _validate_entries(data: Dictionary, titles: Dictionary) -> String:
 	for event: Dictionary in events:
 		expected.events[event.id] = event.title
 	for chapter in CHAPTERS:
-		if not data.get(chapter) is Dictionary or data[chapter].size() != expected[chapter].size():
-			return "章节数量不符 " + chapter
+		var chapter_err := _validate_chapter_header(data, chapter, expected[chapter], index_path)
+		if not chapter_err.is_empty():
+			return chapter_err
 		for id: String in expected[chapter]:
-			var entry: Variant = data[chapter].get(id)
-			if not entry is Dictionary:
-				return "缺少条目 " + id
-			for field in ["title", "mechanism", "archive", "author", "note"]:
-				if not DataValidator.is_non_empty_string(entry.get(field)):
-					return "条目字段无效 %s/%s" % [id, field]
-			var sentences: PackedStringArray = entry.archive.split("。")
-			if entry.author not in AUTHORS or sentences.size() != 3 or sentences[2] != "" \
-					or sentences[0].strip_edges().is_empty() or sentences[1].strip_edges().is_empty() \
-					or entry.note.right(1) not in ["。", "！", "？"] or entry.note.length() < 2 \
-					or entry.note.count("。") + entry.note.count("！") + entry.note.count("？") != 1:
-				return "手记格式无效 " + id
-			if chapter == "contracts" and (entry.get("variants") != expected.contracts[id] \
-					or entry.mechanism.split("\n", false).size() != expected.contracts[id].size()):
-				return "契约档位不符 " + id
-			if chapter in ["enemies", "events"] and entry.title != expected[chapter][id]:
-				return "条目名称不符 " + id
+			var source: String = enemy_sources.get(id, index_path) if chapter == "enemies" else index_path
+			var entry_err := _validate_entry(chapter, id, data[chapter].get(id), expected[chapter][id], source)
+			if not entry_err.is_empty():
+				return entry_err
+	return ""
+
+
+static func _validate_chapter_header(
+	data: Dictionary,
+	chapter: String,
+	expected_chapter: Dictionary,
+	index_path: String
+) -> String:
+	var chapter_data: Variant = data.get(chapter)
+	if not chapter_data is Dictionary:
+		return "章节数量不符 %s/%s" % [index_path, chapter]
+	if chapter_data.size() == expected_chapter.size():
+		return ""
+	for id: String in expected_chapter:
+		if not chapter_data.has(id):
+			return "章节数量不符 %s/%s 缺少 %s" % [index_path, chapter, id]
+	for key in chapter_data:
+		if not expected_chapter.has(key):
+			return "章节数量不符 %s/%s 条目无效 %s" % [index_path, chapter, str(key)]
+	return "章节数量不符 %s/%s" % [index_path, chapter]
+
+
+static func _validate_entry(
+	chapter: String,
+	id: String,
+	entry: Variant,
+	expected_value: Variant,
+	source: String
+) -> String:
+	if not entry is Dictionary:
+		return "缺少条目 %s %s/id" % [source, id]
+	for field in ["title", "mechanism", "archive", "author", "note"]:
+		if not DataValidator.is_non_empty_string(entry.get(field)):
+			return "条目字段无效 %s %s/%s" % [source, id, field]
+	if entry.author not in AUTHORS:
+		return "手记格式无效 %s %s/author" % [source, id]
+	var sentences: PackedStringArray = entry.archive.split("。")
+	if sentences.size() != 3 or sentences[2] != "" \
+			or sentences[0].strip_edges().is_empty() or sentences[1].strip_edges().is_empty():
+		return "手记格式无效 %s %s/archive" % [source, id]
+	if entry.note.right(1) not in ["。", "！", "？"] or entry.note.length() < 2 \
+			or entry.note.count("。") + entry.note.count("！") + entry.note.count("？") != 1:
+		return "手记格式无效 %s %s/note" % [source, id]
+	if chapter == "contracts":
+		if entry.get("variants") != expected_value:
+			return "契约档位不符 %s %s/variants" % [source, id]
+		if entry.mechanism.split("\n", false).size() != expected_value.size():
+			return "契约档位不符 %s %s/mechanism" % [source, id]
+	if chapter in ["enemies", "events"] and entry.title != expected_value:
+		return "条目名称不符 %s %s/title" % [source, id]
 	return ""
 
 

@@ -47,14 +47,40 @@ def runtime_path(root: Path, value: str) -> Path:
     return target
 
 
-def reject_anchor_dependencies(root: Path, character_files: set[str]) -> None:
+def table_path(root: Path, value: str, field: str = "") -> Path:
+    """分表与元数据字段只允许规范项目相对路径，禁止 res:// 前缀。"""
+    prefix = f"{field} " if field else ""
+    if not isinstance(value, str) or value.startswith("res://"):
+        raise ValueError(f"{prefix}分表字段必须使用规范相对路径（禁止 res://）: {value}")
+    try:
+        return runtime_path(root, value)
+    except ValueError as exc:
+        raise ValueError(f"{prefix}{exc}") from exc
+
+
+def offline_anchor_path(root: Path, value: str) -> Path:
+    """anchor_png 只允许规范的 docs/images/anchors/ 离线 PNG 路径。"""
+    if not isinstance(value, str) or value.startswith("res://") or "\\" in value or ":" in value:
+        raise ValueError(f"anchor_png 必须为规范离线路径: {value}")
+    parts = value.split("/")
+    if len(parts) < 4 or parts[:3] != ["docs", "images", "anchors"] or any(not x or x.startswith(".") for x in parts) or Path(value).suffix.lower() != ".png":
+        raise ValueError(f"anchor_png 必须位于 docs/images/anchors/: {value}")
+    target = (root / value).resolve()
+    if not target.is_relative_to((root / "docs/images/anchors").resolve()) or not target.is_file():
+        raise ValueError(f"anchor_png 必须是离线锚图: {value}")
+    return target
+
+
+def reject_anchor_dependencies(root: Path, character_files: dict[str, str] | set[str]) -> None:
     # 仅豁免角色分表顶层的离线声明，扫描根场景和未知字段。
     for source in runtime_files(root):
         if source.suffix.lower() not in {".gd", ".tscn", ".tres", ".json", ".import", ".gdshader"}:
             continue
         text = source.read_text(encoding="utf-8-sig")
-        if source.relative_to(root).as_posix() in character_files:
-            row = read(source)
+        rel_source = source.relative_to(root).as_posix()
+        if rel_source in character_files:
+            char_id = character_files[rel_source] if isinstance(character_files, dict) else source.stem
+            row = _read_dict(source, char_id, "character")
             row.pop("anchor_png", None)
             text = json.dumps(row)
         for value in re.findall(r"""["']([^"'\n]+?\.(?:png|jpe?g|webp|ctex|png\.import))["']""", text, re.I):
@@ -167,27 +193,31 @@ def validate_entry(root, table, name, row, kind):
         raise ValueError(f"{table}: {name}.meta_json 条目必须为对象")
     path = row.get("meta_json", "")
     try:
-        if not isinstance(path, str) or not path.endswith(".json") or path.startswith("res://"):
+        if not isinstance(path, str) or not path.endswith(".json"):
             raise ValueError("需要相对 JSON 路径")
-        meta = read(runtime_path(root, path))
-        if not isinstance(meta, dict):
-            raise ValueError("元数据必须为对象")
+        meta = _read_dict(table_path(root, path), name, "meta_json")
         if kind == "boss_prototypes":
-            if meta["atlas_path"] != row["atlas_png"]:
-                raise ValueError(f"atlas_path 不符，Boss 图集不能放在未登记位置 {row['atlas_png']}")
+            atlas_png = row.get("atlas_png")
+            table_path(root, atlas_png, "atlas_png")
+            if meta.get("atlas_path") != atlas_png:
+                raise ValueError(f"atlas_png / atlas_path 不符，Boss 图集不能放在未登记位置 {atlas_png}")
             validate_rig(meta)
             images = [meta["atlas_path"]]
         else:
             validate_sprite(meta, kind == "player")
             images = [meta["body_sheet"]["path"]]
             if kind == "player":
+                body_png = row.get("body_sheet_png")
+                weapon_png = row.get("weapon_sheet_png")
+                table_path(root, body_png, "body_sheet_png")
+                table_path(root, weapon_png, "weapon_sheet_png")
                 images.append(meta["weapon_sheet"]["path"])
-                if images != [row["body_sheet_png"], row["weapon_sheet_png"]]:
-                    raise ValueError("body_sheet.path / weapon_sheet.path")
-            elif images[0] not in row["pngs"]:
+                if images != [body_png, weapon_png]:
+                    raise ValueError("body_sheet_png / weapon_sheet_png 与元数据不符")
+            elif images[0] not in row.get("pngs", []):
                 raise ValueError("body_sheet.path 未登记")
         for image in images:
-            if image.startswith("res://") or not image.endswith(".png") or not runtime_path(root, image).is_file():
+            if not image.endswith(".png") or not table_path(root, image).is_file():
                 raise ValueError(f"图集路径无效 {image}")
     except (KeyError, TypeError, ValueError, OSError, AttributeError) as exc:
         raise ValueError(f"{table}: {name}.meta_json [{path}] {exc}") from exc
@@ -203,19 +233,36 @@ def load_catalog(root: Path) -> dict:
     if set(floor_tables) != {"l1", "l2a", "l2b", "l3"}:
         raise ValueError(f"{spec_path}: [index] floors 必须登记四层")
     room_themes_rel = spec.get("room_themes")
-    if not isinstance(room_themes_rel, str):
-        raise ValueError(f"{spec_path}: [index] 缺少或无效字段 room_themes")
-    reject_anchor_dependencies(root, {v for v in char_tables.values() if isinstance(v, str)})
-    characters = {}
+    try:
+        themes_path = table_path(root, room_themes_rel)
+    except ValueError as exc:
+        raise ValueError(f"{spec_path}: [index] room_themes {exc}") from exc
+    char_paths = {}
     for name in ("hermo", "lina", "gnosis", "lumi"):
         char_rel = char_tables[name]
         try:
-            char_path = runtime_path(root, char_rel)
+            char_paths[name] = table_path(root, char_rel)
         except ValueError as exc:
             raise ValueError(f"{spec_path}: [{name}] playable_characters.{name} {exc}") from exc
-        row = _read_dict(char_path, name, "character")
+    floor_paths = {}
+    for floor in ("l1", "l2a", "l2b", "l3"):
+        floor_rel = floor_tables[floor]
+        try:
+            floor_paths[floor] = table_path(root, floor_rel).resolve()
+        except ValueError as exc:
+            raise ValueError(f"{spec_path}: [{floor}] floors.{floor} {exc}") from exc
+    reject_anchor_dependencies(root, {v: k for k, v in char_tables.items() if isinstance(v, str)})
+    characters = {}
+    for name in ("hermo", "lina", "gnosis", "lumi"):
+        char_rel = char_tables[name]
+        row = _read_dict(char_paths[name], name, "character")
         if row.get("id") != name:
             raise ValueError(f"{char_rel}: [{name}] 字段 id 不符")
+        if "anchor_png" in row:
+            try:
+                offline_anchor_path(root, row["anchor_png"])
+            except ValueError as exc:
+                raise ValueError(f"{char_rel}: [{name}] anchor_png 无效 ({exc})") from exc
         if "prototype_fallback" in row:
             if row["prototype_fallback"] not in characters:
                 raise ValueError(f"{char_rel}: [{name}] prototype_fallback 引用无效")
@@ -225,16 +272,8 @@ def load_catalog(root: Path) -> dict:
                 raise ValueError(f"{char_rel}: [{name}] outfits 缺少 default")
             for outfit_id, outfit in outfits.items():
                 validate_entry(root, char_rel, f"{name}.{outfit_id}", outfit, "player")
-        if "anchor_png" in row:
-            anchor = (root / str(row["anchor_png"])).resolve()
-            if not anchor.is_relative_to((root / "docs/images/anchors").resolve()) or not anchor.is_file():
-                raise ValueError(f"{char_rel}: [{name}] anchor_png 必须是离线锚图")
         characters[name] = row
     spec["playable_characters"] = characters
-    try:
-        themes_path = runtime_path(root, room_themes_rel)
-    except ValueError as exc:
-        raise ValueError(f"{spec_path}: [index] room_themes {exc}") from exc
     themes = _read_dict(themes_path, "themes", "room_themes")
     tile_path = root / "assets/sprites/tiles/room_tileset_32_meta.json"
     tile_doc = _read_dict(tile_path, "tiles", "themes")
@@ -247,10 +286,10 @@ def load_catalog(root: Path) -> dict:
         tile = tiles.get(source)
         image = tile.get("path") if isinstance(tile, dict) else None
         try:
-            tile_file = runtime_path(root, image) if isinstance(image, str) else None
+            tile_file = table_path(root, image) if isinstance(image, str) else None
         except ValueError as exc:
             raise ValueError(f"{tile_path}: [{name}] themes.{source}.path 无效 ({exc})") from exc
-        if (not isinstance(image, str) or image.startswith("res://") or not image.endswith(".png")
+        if (not isinstance(image, str) or not image.endswith(".png")
                 or tile_file is None or not tile_file.is_file()):
             raise ValueError(f"{tile_path}: [{name}] themes.{source}.path 无效 {image}")
     parts = set()
@@ -258,10 +297,7 @@ def load_catalog(root: Path) -> dict:
     errors = []
     for floor in ("l1", "l2a", "l2b", "l3"):
         floor_rel = floor_tables[floor]
-        try:
-            path = runtime_path(root, floor_rel).resolve()
-        except ValueError as exc:
-            raise ValueError(f"{spec_path}: [{floor}] floors.{floor} {exc}") from exc
+        path = floor_paths[floor]
         if path in parts:
             raise ValueError(f"{floor_rel}: [{floor}] floors 重复引用分表 {path}")
         parts.add(path)
@@ -283,7 +319,7 @@ def load_catalog(root: Path) -> dict:
                         errors.append(f"{path}: {name}.pngs 重复登记 PNG {images}")
                     for image in images:
                         try:
-                            img_path = runtime_path(root, image)
+                            img_path = table_path(root, image)
                         except ValueError as exc:
                             errors.append(f"{path}: {name}.pngs ({image}) {exc}")
                             continue

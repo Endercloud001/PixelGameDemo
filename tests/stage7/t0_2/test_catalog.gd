@@ -217,6 +217,101 @@ func test_diagnose_catalog_reports_bad_table_file_id_and_theme_dependencies() ->
 	file.store_string(JSON.stringify({"themes": {"default": {"path": "docs/images/anchors/catgirl_anchor_96.png"}}}))
 	file.close()
 	assert_object(RoomTheme.load_tileset_texture("default", temp_tiles)).is_null()
+	var beetle := "assets/sprites/enemies/regular_enemy/fern_beetle/fern_beetle_sheet.png"
+	var beetle_meta := "assets/sprites/enemies/regular_enemy/fern_beetle/fern_beetle_meta.json"
+	assert_str(ArtCatalog.validate_entry({
+		"tier": "regular_enemy",
+		"pngs": [beetle, beetle],
+		"meta_json": beetle_meta,
+	}, "enemy_sprites")).contains("pngs")
+
+	var dup_l1 := ArtMetadata.read("data/art/floors/l1.json")
+	dup_l1.enemy_sprites.fern_beetle.pngs = [beetle, beetle]
+	res = ArtCatalog.diagnose_catalog("data/art_spec.json", {"data/art/floors/l1.json": dup_l1})
+	assert_bool(res.ok).is_false()
+	assert_str(res.error).contains("l1.json").contains("fern_beetle").contains("pngs")
+
+	var res_spec := ArtMetadata.read("data/art_spec.json")
+	res_spec.room_themes = "res://data/art/rooms.json"
+	res = ArtCatalog.diagnose_catalog("data/art_spec.json", {"data/art_spec.json": res_spec})
+	assert_bool(res.ok).is_false()
+	assert_str(res.error).contains("art_spec.json").contains("index").contains("room_themes")
+
+	res_spec = ArtMetadata.read("data/art_spec.json")
+	res_spec.playable_characters.hermo = "res://data/art/characters/hermo.json"
+	res = ArtCatalog.diagnose_catalog("data/art_spec.json", {"data/art_spec.json": res_spec})
+	assert_bool(res.ok).is_false()
+	assert_str(res.error).contains("art_spec.json").contains("hermo").contains("playable_characters.hermo")
+
+	res_spec = ArtMetadata.read("data/art_spec.json")
+	res_spec.floors.l1 = "res://data/art/floors/l1.json"
+	res = ArtCatalog.diagnose_catalog("data/art_spec.json", {"data/art_spec.json": res_spec})
+	assert_bool(res.ok).is_false()
+	assert_str(res.error).contains("art_spec.json").contains("l1").contains("floors.l1")
+
+	var res_anchor := ArtMetadata.read("data/art/characters/hermo.json")
+	res_anchor.anchor_png = "res://docs/images/anchors/catgirl_anchor_96.png"
+	res = ArtCatalog.diagnose_catalog("data/art_spec.json", {"data/art/characters/hermo.json": res_anchor})
+	assert_bool(res.ok).is_false()
+	assert_str(res.error).contains("hermo.json").contains("hermo").contains("anchor_png")
+
+	var res_hermo := ArtMetadata.read("data/art/characters/hermo.json")
+	res_hermo.outfits.default.body_sheet_png = "res://assets/sprites/player/catgirl_body_96_sheet.png"
+	res = ArtCatalog.diagnose_catalog("data/art_spec.json", {"data/art/characters/hermo.json": res_hermo})
+	assert_bool(res.ok).is_false()
+	assert_str(res.error).contains("hermo.json").contains("hermo.default")
+
+	var res_l1 := ArtMetadata.read("data/art/floors/l1.json")
+	res_l1.boss_prototypes.chimera_boss.atlas_png = "res://assets/sprites/enemies/chimera_boss_parts.png"
+	res = ArtCatalog.diagnose_catalog("data/art_spec.json", {"data/art/floors/l1.json": res_l1})
+	assert_bool(res.ok).is_false()
+	assert_str(res.error).contains("l1.json").contains("chimera_boss")
+
+	assert_str(EnemyProfile.validate({"sprite_meta": "res://" + beetle_meta})).is_empty()
+
+	res = ArtCatalog.diagnose_catalog("data/art_spec.json", {"data/art/characters/hermo.json": null})
+	assert_bool(res.ok).is_false()
+	assert_str(res.error).contains("hermo.json").contains("hermo").contains("character")
+
+	var bad_lina := ArtMetadata.read("data/art/characters/lina.json")
+	bad_lina.anchor_png = "assets/sprites/player/catgirl_body_96_sheet.png"
+	res = ArtCatalog.diagnose_catalog("data/art_spec.json", {"data/art/characters/lina.json": bad_lina})
+	assert_bool(res.ok).is_false()
+	assert_str(res.error).contains("lina.json").contains("lina").contains("anchor_png")
+
+	var valid_lina := ArtMetadata.read("data/art/characters/lina.json")
+	valid_lina.anchor_png = "docs/images/anchors/missing_only_offline.png"
+	res = ArtCatalog.diagnose_catalog("data/art_spec.json", {"data/art/characters/lina.json": valid_lina})
+	assert_bool(res.ok).is_true()
+
+
+func test_json_duplicate_keys_rejected_while_nested_escapes_and_string_contents_allowed() -> void:
+	var dup_plain := ArtMetadata.parse_json_strict('{"id": "hermo", "id": "lina"}')
+	assert_bool(dup_plain.ok).is_false()
+	assert_str(dup_plain.error).contains("id")
+
+	var dup_escaped := ArtMetadata.parse_json_strict('{"\\u0069d": "hermo", "id": "hermo"}')
+	assert_bool(dup_escaped.ok).is_false()
+	assert_str(dup_escaped.error).contains("id")
+
+	var dup_quote := ArtMetadata.parse_json_strict('{"a\\"b": 1, "a\\"b": 2}')
+	assert_bool(dup_quote.ok).is_false()
+	assert_str(dup_quote.error).contains('a"b')
+
+	var nested_ok := ArtMetadata.parse_json_strict('{"a": {"x": 1}, "b": {"x": 2}, "arr": [{"x": 1}, {"x": 2}]}')
+	assert_bool(nested_ok.ok).is_true()
+
+	var string_ok := ArtMetadata.parse_json_strict('{"note": "{\\"x\\": 1, \\"x\\": 2}", "esc": "a\\\\\\"b", "other": "{\\"x\\": 1}"}')
+	assert_bool(string_ok.ok).is_true()
+
+	var dup_table := '{"id": "hermo", "id": "hermo", "prototype_fallback": "hermo"}'
+	var res := ArtCatalog.diagnose_catalog("data/art_spec.json", {"data/art/characters/hermo.json": dup_table})
+	assert_bool(res.ok).is_false()
+	assert_str(res.error).contains("hermo.json").contains("hermo").contains("id")
+
+	assert_str(RoomTheme.for_node(1, "bogus", "combat")).is_equal(RoomTheme.DEFAULT)
+	assert_dict(BattleRoom.prepare_battle({"theme": RoomTheme.DEFAULT})).is_empty()
+
 	var user_dir := DirAccess.open("user://")
 	if user_dir != null and user_dir.file_exists("bad_tileset_meta.json"):
 		user_dir.remove("bad_tileset_meta.json")

@@ -339,6 +339,124 @@ class TestEnemyArtBudget(unittest.TestCase):
                 if probe.exists():
                     probe.unlink()
 
+    def test_table_fields_reject_res_prefix_while_scenes_keep_res_prefix(self) -> None:
+        import check_art_quality as quality
+
+        scene = self.root / "scenes/valid_res_ref.tscn"
+        scene.parent.mkdir(parents=True, exist_ok=True)
+        scene.write_text('[ext_resource type="Texture2D" path="res://assets/sprites/player/catgirl_body_96_sheet.png" id="1"]\n', encoding="utf-8")
+        try:
+            ok, errors, _ = self.evaluate()
+            self.assertTrue(ok, errors)
+        finally:
+            scene.unlink()
+
+        res_cases = [
+            ("data/art_spec.json", lambda d: d.update({"room_themes": "res://data/art/rooms.json"}), ("art_spec.json", "index", "room_themes")),
+            ("data/art_spec.json", lambda d: d["playable_characters"].update({"hermo": "res://data/art/characters/hermo.json"}), ("art_spec.json", "hermo", "playable_characters.hermo")),
+            ("data/art_spec.json", lambda d: d["floors"].update({"l1": "res://data/art/floors/l1.json"}), ("art_spec.json", "l1", "floors.l1")),
+            ("data/art/characters/hermo.json", lambda d: d["outfits"]["default"].update({"body_sheet_png": "res://assets/sprites/player/catgirl_body_96_sheet.png"}), ("hermo.json", "hermo.default", "body_sheet_png")),
+            ("data/art/characters/hermo.json", lambda d: d.update({"anchor_png": "res://docs/images/anchors/catgirl_anchor_96.png"}), ("hermo.json", "hermo", "anchor_png")),
+            ("data/art/floors/l1.json", lambda d: d["boss_prototypes"]["chimera_boss"].update({"atlas_png": "res://assets/sprites/enemies/chimera_boss_parts.png"}), ("l1.json", "chimera_boss", "atlas_png")),
+        ]
+        for rel, mutator, tokens in res_cases:
+            with self.subTest(rel=rel, tokens=tokens):
+                target = self.root / rel
+                original = target.read_bytes()
+                try:
+                    data = json.loads(original)
+                    mutator(data)
+                    target.write_text(json.dumps(data), encoding="utf-8")
+                    ok, errors, _ = self.evaluate() if rel != "data/art/floors/l1.json" else gate.evaluate_art_budget(self.root)
+                    self.assertFalse(ok, tokens)
+                    for token in tokens:
+                        self.assertIn(token, str(errors))
+                    with self.assertRaises(ValueError) as ctx:
+                        quality.registered_assets(self.root)
+                    for token in tokens:
+                        self.assertIn(token, str(ctx.exception))
+                finally:
+                    target.write_bytes(original)
+
+    def test_null_and_non_object_tables_fail_without_attribute_error_and_check_fallback_anchor(self) -> None:
+        import check_art_quality as quality
+
+        for raw in ("null", "[]", '"bad"'):
+            for rel, tokens in (
+                ("data/art/characters/hermo.json", ("hermo.json", "hermo", "character")),
+                ("data/art/floors/l1.json", ("l1.json", "l1", "floor")),
+                ("data/art/rooms.json", ("rooms.json", "themes", "room_themes")),
+                ("data/art_spec.json", ("art_spec.json", "index", "root")),
+            ):
+                with self.subTest(rel=rel, raw=raw):
+                    target = self.root / rel
+                    original = target.read_bytes()
+                    try:
+                        target.write_text(raw, encoding="utf-8")
+                        ok, errors, _ = self.evaluate() if rel != "data/art/floors/l1.json" else gate.evaluate_art_budget(self.root)
+                        self.assertFalse(ok)
+                        for token in tokens:
+                            self.assertIn(token, str(errors))
+                        if rel == "data/art/floors/l1.json":
+                            with self.assertRaises(ValueError) as ctx:
+                                quality.registered_assets(self.root)
+                            for token in tokens:
+                                self.assertIn(token, str(ctx.exception))
+                        else:
+                            self.part.write_text(json.dumps(self.spec), encoding="utf-8")
+                            with self.assertRaises(ValueError) as ctx:
+                                quality.registered_assets(self.root)
+                            for token in tokens:
+                                self.assertIn(token, str(ctx.exception))
+                    finally:
+                        target.write_bytes(original)
+
+        lina_path = self.root / "data/art/characters/lina.json"
+        original_lina = lina_path.read_bytes()
+        try:
+            lina = json.loads(original_lina)
+            lina["anchor_png"] = "assets/sprites/player/catgirl_body_96_sheet.png"
+            lina_path.write_text(json.dumps(lina), encoding="utf-8")
+            ok, errors, _ = self.evaluate()
+            self.assertFalse(ok)
+            for token in ("lina.json", "lina", "anchor_png"):
+                self.assertIn(token, str(errors))
+            lina["anchor_png"] = "docs/images/anchors/catgirl_anchor_96.png"
+            lina_path.write_text(json.dumps(lina), encoding="utf-8")
+            ok, errors, _ = self.evaluate()
+            self.assertTrue(ok, errors)
+        finally:
+            lina_path.write_bytes(original_lina)
+
+    def test_duplicate_json_key_in_same_object_fails_while_nested_escapes_and_strings_pass(self) -> None:
+        import check_art_quality as quality
+
+        hermo_path = self.root / "data/art/characters/hermo.json"
+        original = hermo_path.read_bytes()
+        try:
+            # 1. 同一对象重复键应被拒绝并定位文件与字段
+            dup_text = '{"id": "hermo", "id": "lina", "prototype_fallback": "hermo"}'
+            hermo_path.write_text(dup_text, encoding="utf-8")
+            ok, errors, _ = self.evaluate()
+            self.assertFalse(ok)
+            self.assertIn("hermo.json", str(errors))
+            self.assertIn("id", str(errors))
+            with self.assertRaises(ValueError) as ctx:
+                quality.registered_assets(self.root)
+            self.assertIn("hermo.json", str(ctx.exception))
+            self.assertIn("id", str(ctx.exception))
+        finally:
+            hermo_path.write_bytes(original)
+
+        # 2. 嵌套对象同名、转义字符和字符串内文本不误报
+        valid_text = original.decode("utf-8").rstrip()[:-1] + ', "extra": {"a": {"x": "{\\"x\\": 1, \\"x\\": 2}"}, "b": {"x": "a\\\\\\"b"}}}'
+        try:
+            hermo_path.write_text(valid_text, encoding="utf-8")
+            ok, errors, _ = self.evaluate()
+            self.assertTrue(ok, errors)
+        finally:
+            hermo_path.write_bytes(original)
+
 
 if __name__ == "__main__":
     unittest.main()

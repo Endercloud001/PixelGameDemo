@@ -13,24 +13,31 @@ static func _fail(path: Variant, id: String, field: String) -> Dictionary:
 	return {"ok": false, "catalog": {}, "error": "%s [%s] 美术目录无效：%s" % [path, id, field]}
 
 
-static func _read_table(table_path: Variant, overrides: Dictionary) -> Dictionary:
+static func _read_table_strict(table_path: Variant, overrides: Dictionary) -> Dictionary:
 	if not table_path is String:
-		return {}
+		return {"ok": false, "data": {}, "error": "路径必须是 String"}
 	if overrides.has(table_path):
 		var value: Variant = overrides[table_path]
-		return value if value is Dictionary else {}
-	return ArtMetadata.read(table_path)
+		if value is String:
+			return ArtMetadata.parse_json_strict(value)
+		if value is Dictionary:
+			return {"ok": true, "data": value, "error": ""}
+		return {"ok": false, "data": {}, "error": "表内容必须为对象"}
+	return ArtMetadata.read_strict(table_path)
 
 
 static func validate_entry(row: Variant, kind: String) -> String:
 	if not row is Dictionary:
 		return kind
 	var path: Variant = row.get("meta_json")
-	var meta := ArtMetadata.read(path)
+	var meta_res := ArtMetadata.read_strict(path)
 	var label := "meta_json [%s] " % path
-	if meta.is_empty():
-		return label + "缺失或格式错误"
+	if not meta_res.ok:
+		return label + (meta_res.error if not str(meta_res.error).is_empty() else "缺失或格式错误")
+	var meta: Dictionary = meta_res.data
 	if kind == "boss_prototypes":
+		if not ArtMetadata.runtime_path(row.get("atlas_png"), "png"):
+			return "atlas_png [%s]" % row.get("atlas_png")
 		var error := ArtMetadata.validate_rig(meta)
 		if not error.is_empty():
 			return label + error
@@ -41,20 +48,33 @@ static func validate_entry(row: Variant, kind: String) -> String:
 	if not error.is_empty():
 		return label + error
 	if kind == "player":
+		if not ArtMetadata.runtime_path(row.get("body_sheet_png"), "png"):
+			return "body_sheet_png [%s]" % row.get("body_sheet_png")
+		if not ArtMetadata.runtime_path(row.get("weapon_sheet_png"), "png"):
+			return "weapon_sheet_png [%s]" % row.get("weapon_sheet_png")
 		if meta.body_sheet.path != row.get("body_sheet_png") or meta.weapon_sheet.path != row.get("weapon_sheet_png"):
 			return label + "body_sheet.path / weapon_sheet.path"
 	else:
-		if not row.get("pngs") is Array or meta.body_sheet.path not in row.pngs:
-			return label + "body_sheet.path 未登记"
+		if not row.get("pngs") is Array or row.pngs.is_empty():
+			return "pngs 至少须登记一张 PNG"
+		var seen_pngs := {}
 		for png: Variant in row.pngs:
 			if not ArtMetadata.runtime_path(png, "png"):
-				return label + "pngs [%s]" % png
+				return "pngs [%s]" % png
+			if seen_pngs.has(png):
+				return "pngs 重复登记 [%s]" % png
+			seen_pngs[png] = true
+		if meta.body_sheet.path not in row.pngs:
+			return label + "body_sheet.path 未登记"
 	return ""
 
 
 ## 固定顺序合并，失败时点名分表、身份和字段。运行时不读取离线锚图。
 static func diagnose_catalog(path: String = "data/art_spec.json", overrides: Dictionary = {}) -> Dictionary:
-	var index := _read_table(path, overrides)
+	var index_res := _read_table_strict(path, overrides)
+	if not index_res.ok:
+		return _fail(path, "index", index_res.error)
+	var index: Dictionary = index_res.data
 	if not index.get("playable_characters") is Dictionary or index.playable_characters.size() != CHARACTERS.size():
 		return _fail(path, "index", "playable_characters")
 	if not index.get("floors") is Dictionary or index.floors.size() != FLOORS.size():
@@ -67,9 +87,18 @@ static func diagnose_catalog(path: String = "data/art_spec.json", overrides: Dic
 		if not index.playable_characters.has(id):
 			return _fail(path, id, "playable_characters." + id)
 		var table: Variant = index.playable_characters.get(id)
-		var row := _read_table(table, overrides)
+		if not ArtMetadata.runtime_path(table, "json"):
+			return _fail(path, id, "playable_characters." + id)
+		var row_res := _read_table_strict(table, overrides)
+		if not row_res.ok:
+			return _fail(table, id, "character (%s)" % row_res.error)
+		var row: Dictionary = row_res.data
+		if row.is_empty():
+			return _fail(table, id, "character")
 		if row.get("id") != id:
-			return _fail(table if table is String else path, id, "id")
+			return _fail(table, id, "id")
+		if row.has("anchor_png") and not ArtMetadata.offline_anchor_path(row.get("anchor_png")):
+			return _fail(table, id, "anchor_png")
 		if row.has("prototype_fallback"):
 			if not characters.has(row.prototype_fallback):
 				return _fail(table, id, "prototype_fallback")
@@ -82,10 +111,16 @@ static func diagnose_catalog(path: String = "data/art_spec.json", overrides: Dic
 			if not error.is_empty():
 				return _fail(table, id + "." + outfit, error)
 		characters[id] = row.outfits
-	var themes := _read_table(themes_path, overrides)
+	var themes_res := _read_table_strict(themes_path, overrides)
+	if not themes_res.ok:
+		return _fail(themes_path, "themes", "room_themes (%s)" % themes_res.error)
+	var themes: Dictionary = themes_res.data
 	if themes.is_empty():
 		return _fail(themes_path, "themes", "room_themes")
-	var tiles := _read_table(TILESET_META_PATH, overrides)
+	var tiles_res := _read_table_strict(TILESET_META_PATH, overrides)
+	if not tiles_res.ok:
+		return _fail(TILESET_META_PATH, "tiles", "themes (%s)" % tiles_res.error)
+	var tiles: Dictionary = tiles_res.data
 	if not tiles.get("themes") is Dictionary:
 		return _fail(TILESET_META_PATH, "tiles", "themes")
 	for id: String in THEMES:
@@ -105,12 +140,17 @@ static func diagnose_catalog(path: String = "data/art_spec.json", overrides: Dic
 		if not index.floors.has(floor_id):
 			return _fail(path, floor_id, "floors." + floor_id)
 		var table: Variant = index.floors.get(floor_id)
+		if not ArtMetadata.runtime_path(table, "json"):
+			return _fail(path, floor_id, "floors." + floor_id)
 		if parts.has(table):
 			return _fail(table, floor_id, "floors 重复引用")
 		parts[table] = true
-		var part := _read_table(table, overrides)
+		var part_res := _read_table_strict(table, overrides)
+		if not part_res.ok:
+			return _fail(table, floor_id, "floor_table (%s)" % part_res.error)
+		var part: Dictionary = part_res.data
 		if part.is_empty():
-			return _fail(table if table is String else path, floor_id, "floor_table")
+			return _fail(table, floor_id, "floor_table")
 		for key in ["enemy_sprites", "boss_prototypes"]:
 			if not part.get(key) is Dictionary:
 				return _fail(table, floor_id, key)

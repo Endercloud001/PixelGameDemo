@@ -22,11 +22,116 @@ static func runtime_path(value: Variant, extension: String) -> bool:
 	return ResourceLoader.exists(parent) if extension == "png" else FileAccess.file_exists(parent)
 
 
-static func read(path: Variant) -> Dictionary:
+static func offline_anchor_path(value: Variant) -> bool:
+	if not value is String or value.get_extension().to_lower() != "png" or ":" in value or "\\" in value:
+		return false
+	var parts: PackedStringArray = value.split("/")
+	if parts.size() < 4 or parts[0] != "docs" or parts[1] != "images" or parts[2] != "anchors":
+		return false
+	for part: String in parts:
+		if part.is_empty() or part.begins_with("."):
+			return false
+	return true
+
+
+static func find_duplicate_json_key(raw: String) -> String:
+	var text := raw.substr(1) if not raw.is_empty() and raw.unicode_at(0) == 0xFEFF else raw
+	var frames: Array = []
+	var i := 0
+	var n := text.length()
+	while i < n:
+		var ch := text[i]
+		if ch == " " or ch == "\t" or ch == "\n" or ch == "\r":
+			i += 1
+			continue
+		if ch == "{":
+			frames.append({"obj": true, "keys": {}, "state": 0})
+			i += 1
+		elif ch == "}":
+			if frames.is_empty() or not frames.back().obj:
+				return ""
+			frames.pop_back()
+			if not frames.is_empty() and frames.back().obj and frames.back().state == 2:
+				frames.back().state = 3
+			i += 1
+		elif ch == "[":
+			frames.append({"obj": false})
+			i += 1
+		elif ch == "]":
+			if frames.is_empty() or frames.back().obj:
+				return ""
+			frames.pop_back()
+			if not frames.is_empty() and frames.back().obj and frames.back().state == 2:
+				frames.back().state = 3
+			i += 1
+		elif ch == ":":
+			if not frames.is_empty() and frames.back().obj and frames.back().state == 1:
+				frames.back().state = 2
+			i += 1
+		elif ch == ",":
+			if not frames.is_empty() and frames.back().obj and frames.back().state == 3:
+				frames.back().state = 0
+			i += 1
+		elif ch == "\"":
+			var start := i
+			i += 1
+			var has_escape := false
+			while i < n:
+				var c := text[i]
+				if c == "\\":
+					has_escape = true
+					i += 2
+					continue
+				if c == "\"":
+					break
+				i += 1
+			if i >= n:
+				return ""
+			var token := text.substr(start, i - start + 1)
+			i += 1
+			if not frames.is_empty() and frames.back().obj:
+				var top: Dictionary = frames.back()
+				if top.state == 0:
+					var key_val: Variant = token.substr(1, token.length() - 2) if not has_escape else JSON.parse_string(token)
+					if not key_val is String:
+						return ""
+					var key: String = key_val
+					if top.keys.has(key):
+						return key
+					top.keys[key] = true
+					top.state = 1
+				elif top.state == 2:
+					top.state = 3
+		else:
+			while i < n:
+				var c := text[i]
+				if c == " " or c == "\t" or c == "\n" or c == "\r" or c == "," or c == "}" or c == "]" or c == ":":
+					break
+				i += 1
+			if not frames.is_empty() and frames.back().obj and frames.back().state == 2:
+				frames.back().state = 3
+	return ""
+
+
+static func parse_json_strict(raw: String) -> Dictionary:
+	var dup_key := find_duplicate_json_key(raw)
+	if not dup_key.is_empty():
+		return {"ok": false, "data": {}, "error": "重复键 %s" % dup_key}
+	var parsed: Variant = JSON.parse_string(raw)
+	if not parsed is Dictionary:
+		return {"ok": false, "data": {}, "error": "JSON 必须为对象"}
+	return {"ok": true, "data": parsed, "error": ""}
+
+
+static func read_strict(path: Variant) -> Dictionary:
 	if not runtime_path(path, "json"):
-		return {}
-	var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string("res://" + path))
-	return parsed if parsed is Dictionary else {}
+		return {"ok": false, "data": {}, "error": "缺失或非规范 JSON 路径"}
+	return parse_json_strict(FileAccess.get_file_as_string("res://" + path))
+
+
+static func read(path: Variant) -> Dictionary:
+	var result := read_strict(path)
+	return result.data if result.ok else {}
 
 
 static func _numbers(values: Variant, count: int) -> bool:

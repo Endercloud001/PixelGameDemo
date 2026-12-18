@@ -303,7 +303,7 @@ func test_lethal_adv_cancel_preserves_resources_then_confirmation_bypasses_last_
 	var view := _run.get_event_view()
 	var lethal := view.get_choice_button(0)
 	assert_str(lethal.get_node("Label").text).contains("致死")
-	assert_that(lethal.color).is_equal(EventView.LETHAL_COLOR)
+	assert_that(view.get_choice_text_color(0)).is_equal(view.get_cost_tone_color())
 	_touch(lethal)
 	assert_bool(view.is_confirming_lethal()).is_true()
 	await _ticks(EventView.PANEL_GRACE_TICKS + 1)

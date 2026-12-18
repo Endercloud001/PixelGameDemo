@@ -6,10 +6,6 @@ signal lethal_confirmed
 signal lethal_cancelled
 signal result_closed
 
-const CHOICE_COLOR := Color(0.19, 0.25, 0.30)
-const LETHAL_COLOR := Color(0.54, 0.16, 0.20)
-const DISABLED_COLOR := Color(0.20, 0.20, 0.23)
-const FOCUS_COLOR := Color(1.0, 0.95, 0.55)
 const PANEL_GRACE_TICKS := 6
 const CHOICE_TOP := 114.0
 const CHOICE_STEP := 54.0
@@ -21,9 +17,11 @@ var _buttons: Array[ColorRect] = []
 var _selected := 0
 var _confirm_focused := false
 var _panel_grace := 0
+var _palette: Array
+var _tones: Array
 
 @onready var _title: Label = $Screen/Title
-@onready var _description: Label = $Screen/Description
+@onready var _description: Label = $Screen/Story/Description
 @onready var _status: Label = $Screen/Status
 @onready var _choice_list: Control = $Screen/Choices
 @onready var _modal: Control = $Modal
@@ -34,8 +32,7 @@ var _panel_grace := 0
 
 func _ready() -> void:
 	UiFont.apply_tree(self)
-	UiFont.apply_emphasis(_title)
-	UiFont.apply_emphasis(_warning)
+	$Screen/Illustration.draw.connect(_draw_illustration)
 	for index in 4:
 		var button := ColorRect.new()
 		button.name = "Choice%d" % index
@@ -53,6 +50,39 @@ func _ready() -> void:
 		var button: ColorRect = pair[0]
 		_add_label(button).text = pair[1]
 		button.gui_input.connect(_on_panel_input.bind(pair[2]))
+	apply_ui_theme(UiThemeCatalog.read_preference(TouchSettings.PREFERENCES_PATH))
+
+
+func apply_ui_theme(theme_id: String) -> void:
+	_palette = UiThemeCatalog.COLORS.get(theme_id, UiThemeCatalog.COLORS[UiThemeCatalog.DEFAULT])
+	_tones = UiThemeCatalog.EVENT_TONES.get(theme_id, UiThemeCatalog.EVENT_TONES[UiThemeCatalog.DEFAULT])
+	var background := Color(_palette[0])
+	background.a = 1.0
+	for panel: ColorRect in [$Screen, $Modal, $Result]:
+		panel.color = background
+	for label: Label in [_title, _description, _status, _warning, _result_text]:
+		label.add_theme_color_override("font_color", Color(_palette[3]))
+	_result.get_node("Continue").color = Color(_palette[1])
+	_result.get_node("Continue/Label").add_theme_color_override("font_color", Color(_palette[4]))
+	$Screen/Illustration.queue_redraw()
+	_render_modal_focus()
+	if _state != null:
+		_refresh_choices()
+
+
+func _draw_illustration() -> void:
+	var canvas: Control = $Screen/Illustration
+	var card := Color(_palette[1])
+	var ink := Color(_palette[4])
+	canvas.draw_rect(Rect2(Vector2.ZERO, canvas.size), card)
+	canvas.draw_rect(Rect2(0, 0, 76, 62), Color(_palette[2]), false, 2)
+	# 木牌上的裂隙图记，沿事件素底保留一处独立图面。
+	canvas.draw_colored_polygon(PackedVector2Array([
+		Vector2(38, 8), Vector2(55, 30), Vector2(38, 54), Vector2(21, 30),
+	]), ink)
+	canvas.draw_polyline(PackedVector2Array([
+		Vector2(39, 16), Vector2(31, 31), Vector2(43, 28), Vector2(37, 46),
+	]), card, 2.0)
 
 
 func show_event(state: RunState) -> void:
@@ -60,6 +90,7 @@ func show_event(state: RunState) -> void:
 	var event := state.current_event()
 	_title.text = event.get("title", "")
 	_description.text = event.get("desc", "")
+	$Screen/Story.scroll_vertical = 0
 	_choices = event.get("choices", [])
 	_selected = 0
 	_panel_grace = 0
@@ -67,7 +98,7 @@ func show_event(state: RunState) -> void:
 	_result.hide()
 	_choice_list.show()
 	visible = true
-	_refresh_choices()
+	apply_ui_theme(UiThemeCatalog.read_preference(TouchSettings.PREFERENCES_PATH))
 	var pending_index := state.event_lethal_choice_index()
 	if pending_index >= 0:
 		show_lethal_confirmation(pending_index)
@@ -135,6 +166,29 @@ func get_choice_button(index: int) -> ColorRect:
 	return _buttons[index] if index >= 0 and index < _choices.size() else null
 
 
+func get_choice_count() -> int:
+	return _choices.size()
+
+
+func get_choice_text_color(index: int) -> Color:
+	var button := get_choice_button(index)
+	if button == null:
+		return Color.TRANSPARENT
+	return (button.get_node("Label") as Label).get_theme_color("font_color")
+
+
+func get_card_color() -> Color:
+	return Color(_palette[1]) if not _palette.is_empty() else Color.TRANSPARENT
+
+
+func get_gain_tone_color() -> Color:
+	return _tones[0] if _tones.size() > 0 else Color.TRANSPARENT
+
+
+func get_cost_tone_color() -> Color:
+	return _tones[1] if _tones.size() > 1 else Color.TRANSPARENT
+
+
 func is_confirming_lethal() -> bool:
 	return _modal.visible
 
@@ -154,9 +208,16 @@ func _refresh_choices() -> void:
 		var choice: Dictionary = _choices[index]
 		var reason := _state.event_choice_block_reason(choice)
 		var lethal := _state.event_choice_is_lethal(choice)
-		button.color = LETHAL_COLOR if lethal else CHOICE_COLOR
-		if not reason.is_empty() and not lethal:
-			button.color = DISABLED_COLOR
+		button.color = Color(_palette[1])
+		if index == _selected:
+			button.color = button.color.lerp(Color(_palette[2]), 0.08)
+		var cost: Dictionary = choice.get("cost", {})
+		var color := Color(_palette[4])
+		if lethal or not reason.is_empty() or cost.has("hp") or cost.has("hp_ratio") \
+				or cost.has("add_negative") or cost.has("remove_positive"):
+			color = _tones[1]
+		elif not bool(choice.get("is_free", false)):
+			color = _tones[0]
 		var prefix := "> " if index == _selected else "  "
 		if lethal:
 			prefix += "致死  "
@@ -165,12 +226,19 @@ func _refresh_choices() -> void:
 			text += "  " + reason
 		var label: Label = button.get_node("Label")
 		label.text = prefix + text
-		label.modulate = FOCUS_COLOR if index == _selected else Color.WHITE
+		label.add_theme_color_override("font_color", color)
 
 
 func _render_modal_focus() -> void:
-	$Modal/Confirm/Label.modulate = FOCUS_COLOR if _confirm_focused else Color.WHITE
-	$Modal/Cancel/Label.modulate = Color.WHITE if _confirm_focused else FOCUS_COLOR
+	for button: ColorRect in [$Modal/Confirm, $Modal/Cancel]:
+		var confirm := button == $Modal/Confirm
+		var selected := confirm == _confirm_focused
+		button.color = Color(_palette[1])
+		if selected:
+			button.color = button.color.lerp(Color(_palette[2]), 0.08)
+		var label: Label = button.get_node("Label")
+		label.text = ("> " if selected else "") + ("确认执行" if confirm else "取消")
+		label.add_theme_color_override("font_color", _tones[1] if confirm else Color(_palette[4]))
 
 
 static func _add_label(button: ColorRect) -> Label:
@@ -181,6 +249,7 @@ static func _add_label(button: ColorRect) -> Label:
 	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	label.clip_text = true
+	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	UiFont.apply(label)
 	button.add_child(label)
 	return label

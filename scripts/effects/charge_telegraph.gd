@@ -16,9 +16,10 @@ const ARROW_LENGTH := 9.0
 const ARROW_TIP_OVERSHOOT := 2.0
 
 const BAND_COLOR := Color(0.12, 0.05, 0.05, 0.88)
-const OUTLINE_COLOR := Color(1.0, 0.86, 0.35, 1.0)
+const EDGE_COLOR := Color("#240d2c")
+const OUTLINE_COLOR := Color("#fff464")
 const FILL_COLOR := Color(1.0, 0.30, 0.10, 0.95)
-const ARROW_COLOR := Color(1.0, 0.86, 0.35, 1.0)
+const ARROW_COLOR := OUTLINE_COLOR
 const HATCH_COLOR := Color(1.0, 0.50, 0.20, 0.35)
 
 var _active := false
@@ -130,6 +131,9 @@ func _draw() -> void:
 	var local_offset := -global_position
 	var band := get_band_rect()
 	band.position += local_offset
+	if band.size.x <= 0.0:
+		return
+	draw_rect(band.grow(2.0), EDGE_COLOR)
 	draw_rect(band, BAND_COLOR)
 
 	var fill := get_fill_rect()
@@ -161,4 +165,7 @@ func _draw() -> void:
 	var arrow := get_arrow_points()
 	for index in arrow.size():
 		arrow[index] += local_offset
+	var closed_arrow := arrow.duplicate()
+	closed_arrow.append(arrow[0])
+	draw_polyline(closed_arrow, EDGE_COLOR, 4.0)
 	draw_colored_polygon(arrow, ARROW_COLOR)

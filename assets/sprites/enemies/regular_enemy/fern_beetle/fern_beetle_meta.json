@@ -10,10 +10,10 @@
     84
   ],
   "body_sheet": {
-    "columns": 2,
+    "columns": 11,
     "rows": 1,
-    "pose_count": 2,
-    "file_size_bytes": 1300,
+    "pose_count": 11,
+    "file_size_bytes": 5772,
     "path": "assets/sprites/enemies/regular_enemy/fern_beetle/fern_beetle_sheet.png"
   },
   "frames": [
@@ -38,6 +38,105 @@
         96,
         96
       ]
+    },
+    {
+      "index": 2,
+      "col": 2,
+      "row": 0,
+      "rect": [
+        192,
+        0,
+        96,
+        96
+      ]
+    },
+    {
+      "index": 3,
+      "col": 3,
+      "row": 0,
+      "rect": [
+        288,
+        0,
+        96,
+        96
+      ]
+    },
+    {
+      "index": 4,
+      "col": 4,
+      "row": 0,
+      "rect": [
+        384,
+        0,
+        96,
+        96
+      ]
+    },
+    {
+      "index": 5,
+      "col": 5,
+      "row": 0,
+      "rect": [
+        480,
+        0,
+        96,
+        96
+      ]
+    },
+    {
+      "index": 6,
+      "col": 6,
+      "row": 0,
+      "rect": [
+        576,
+        0,
+        96,
+        96
+      ]
+    },
+    {
+      "index": 7,
+      "col": 7,
+      "row": 0,
+      "rect": [
+        672,
+        0,
+        96,
+        96
+      ]
+    },
+    {
+      "index": 8,
+      "col": 8,
+      "row": 0,
+      "rect": [
+        768,
+        0,
+        96,
+        96
+      ]
+    },
+    {
+      "index": 9,
+      "col": 9,
+      "row": 0,
+      "rect": [
+        864,
+        0,
+        96,
+        96
+      ]
+    },
+    {
+      "index": 10,
+      "col": 10,
+      "row": 0,
+      "rect": [
+        960,
+        0,
+        96,
+        96
+      ]
     }
   ],
   "actions": {
@@ -46,14 +145,64 @@
       "cues": [
         [
           0,
-          37
+          38
         ],
         [
           1,
-          31
+          30
         ]
-      ],
-      "events": []
+      ]
+    },
+    "move": {
+      "loop": true,
+      "cues": [
+        [
+          2,
+          5
+        ],
+        [
+          3,
+          5
+        ],
+        [
+          4,
+          5
+        ],
+        [
+          5,
+          5
+        ]
+      ]
+    },
+    "windup": {
+      "loop": false,
+      "cues": [
+        [
+          6,
+          6
+        ],
+        [
+          7,
+          6
+        ],
+        [
+          8,
+          6
+        ]
+      ]
+    },
+    "attack": {
+      "loop": false,
+      "cues": [
+        [
+          9,
+          4
+        ],
+        [
+          10,
+          4
+        ]
+      ]
     }
   }
 }

@@ -15,7 +15,7 @@
     "columns": 9,
     "rows": 3,
     "pose_count": 27,
-    "file_size_bytes": 20121
+    "file_size_bytes": 17216
   },
   "weapon_sheet": {
     "path": "assets/sprites/player/catgirl_weapons_96_sheet.png",
@@ -28,7 +28,7 @@
       "bow": 2,
       "staff": 3
     },
-    "file_size_bytes": 12267
+    "file_size_bytes": 12246
   },
   "frames": [
     {

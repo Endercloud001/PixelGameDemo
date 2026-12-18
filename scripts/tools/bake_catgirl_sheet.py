@@ -6,6 +6,11 @@ Splits the right-arm/sword region of `catgirl_anchor_96.png` into:
   - Pure weapon layers (`longsword`, `dual_blades`, `bow`, `staff`) baked into
     `catgirl_weapons_96_sheet.png` across ALL 27 poses (27x4 grid), so switching weapons
     or hiding the weapon layer leaves ZERO longsword residue on any frame.
+
+The body sheet's opaque pixels are consolidated onto the 14-colour `BODY_PALETTE`
+(13 main colours sampled from the reference anchor plus one air-ring cyan for the
+action FX) while preserving the exact alpha mask, canvas, outline, foot line (48,86),
+hand anchors and action effects (dust / air ring / hurt spark).
 """
 
 from __future__ import annotations
@@ -83,6 +88,35 @@ ACTIONS = {
 }
 
 WEAPON_SLOTS = ("longsword", "dual_blades", "bow", "staff")
+
+# 正式规格 §2 要求主体 10–14 色。以下 14 色按参考锚图的主色收拢：
+# 13 色取自 `catgirl_anchor_96.png` 的高频主色（描边/深暖阴影/外衣/头发/肤色/
+# 围巾/尘灰），第 14 色保留二段跳气环的浅青特效色。映射只改 RGB，不改 Alpha、
+# 画布尺寸、轮廓像素位置、足底锚点、握点或动作特效像素位置。
+BODY_PALETTE: Tuple[Tuple[int, int, int], ...] = (
+    (36, 25, 38),     # 描边 / 最深暗部
+    (57, 29, 37),     # 深暖阴影
+    (105, 54, 52),    # 外衣暗部
+    (168, 91, 68),    # 外衣主色
+    (210, 141, 86),   # 头发 / 暖橙主色
+    (246, 197, 132),  # 浅发色 / 肤色过渡
+    (253, 219, 180),  # 浅肤色
+    (243, 232, 211),  # 高光 / 尘灰亮部
+    (201, 105, 85),   # 珊瑚红点缀
+    (241, 161, 123),  # 脸颊 / 暖色高光
+    (55, 81, 109),    # 围巾深蓝
+    (77, 134, 149),   # 围巾青
+    (148, 210, 226),  # 二段跳气环浅青（动作特效）
+    (178, 165, 155),  # 落尘暖灰（动作特效）
+)
+BODY_OPAQUE_THRESHOLD = 96
+# 正式规格 §2 主体可见高度 68–82 px。F17（跳跃第 2 帧）原始 bbox 顶端在第 3 行、
+# 脚底仍到第 86 行（bbox bottom 87），高度 84 px 超限 2 px；这里只裁掉该帧顶边
+# 第 3–4 行的头发/耳尖 2 px，并用原耳廓暗色封住新顶边。
+F17_INDEX = 17
+F17_MAX_TOP_ROW = 5  # bbox bottom 87 - 82 px
+EAR_OUTLINE = (57, 29, 37, 255)
+DARK_OUTLINES = ((36, 25, 38), (57, 29, 37))
 
 
 def roundi(v: float) -> int:
@@ -673,6 +707,78 @@ def _save_indexed_png_4bit(img: Image.Image, palette: bytes, out_path: Path) -> 
     )))
 
 
+def trim_jump_frame_crown(poses: Sequence[Image.Image]) -> None:
+    """Trim the top 2 px edge of F17 so the cell visible height is 82 px.
+
+    Only rows above `F17_MAX_TOP_ROW` are removed; feet (bbox bottom 87), hand anchors,
+    action FX and frame timing are untouched. The newly exposed ear top row is
+    re-outlined with the anchor's existing dark ear outline colour.
+    """
+    pose = poses[F17_INDEX]
+    px = pose.load()
+    for y in range(F17_MAX_TOP_ROW):
+        for x in range(CELL_W):
+            px[x, y] = (0, 0, 0, 0)
+    for x in range(CELL_W):
+        r, g, b, a = px[x, F17_MAX_TOP_ROW]
+        if a > 0 and (r, g, b) not in DARK_OUTLINES:
+            px[x, F17_MAX_TOP_ROW] = EAR_OUTLINE
+
+
+def apply_palette(img: Image.Image, palette: Sequence[Tuple[int, int, int]]) -> Image.Image:
+    """Map every visible pixel to the nearest palette RGB while keeping the alpha mask."""
+    rgba = img.convert("RGBA")
+    src = rgba.load()
+    out = Image.new("RGBA", rgba.size, (0, 0, 0, 0))
+    dst = out.load()
+    cache: dict = {}
+    for y in range(rgba.height):
+        for x in range(rgba.width):
+            r, g, b, a = src[x, y]
+            if a < BODY_OPAQUE_THRESHOLD:
+                continue
+            key = (r, g, b)
+            index = cache.get(key)
+            if index is None:
+                index = min(
+                    range(len(palette)),
+                    key=lambda i: (palette[i][0] - r) ** 2
+                    + (palette[i][1] - g) ** 2 + (palette[i][2] - b) ** 2,
+                )
+                cache[key] = index
+            pr, pg, pb = palette[index]
+            dst[x, y] = (pr, pg, pb, 255)
+    return out
+
+
+def save_palette_indexed_png(
+    img: Image.Image, palette: Sequence[Tuple[int, int, int]], out_path: Path
+) -> int:
+    """Save an exact indexed 4-bit PNG (index 0 transparent) for a fixed palette."""
+    if not 1 <= len(palette) <= 15:
+        raise ValueError("fixed palette must contain 1..15 colours")
+    rgba = img.convert("RGBA")
+    w, h = rgba.size
+    palette_map = {color: index + 1 for index, color in enumerate(palette)}
+    out = Image.new("P", (w, h), 0)
+    o_px = out.load()
+    i_px = rgba.load()
+    for y in range(h):
+        for x in range(w):
+            r, g, b, a = i_px[x, y]
+            if a < BODY_OPAQUE_THRESHOLD:
+                continue
+            key = (r, g, b)
+            if key not in palette_map:
+                raise ValueError(f"pixel {(x, y)} colour {key} is outside the fixed palette")
+            o_px[x, y] = palette_map[key]
+    shifted_pal = [0, 0, 0] + [c for color in palette for c in color]
+    out.putpalette(shifted_pal)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    _save_indexed_png_4bit(out, bytes(shifted_pal), out_path)
+    return out_path.stat().st_size
+
+
 def save_indexed_png(img: Image.Image, out_path: Path, max_colors: int = 254) -> int:
     out_path.parent.mkdir(parents=True, exist_ok=True)
     rgba = img.convert("RGBA")
@@ -924,6 +1030,7 @@ def bake(repo_root: Path, contact_sheet_path: Optional[Path] = None) -> dict:
 
     source = Image.open(anchor_path).convert("RGBA")
     poses, head_offsets, hand_anchors, sword_transforms, rear_transforms, parts = build_all_poses(source)
+    trim_jump_frame_crown(poses)
 
     body_sheet = Image.new("RGBA", (SHEET_COLS * CELL_W, SHEET_ROWS * CELL_H), (0, 0, 0, 0))
     for i, pose in enumerate(poses):
@@ -931,12 +1038,14 @@ def bake(repo_root: Path, contact_sheet_path: Optional[Path] = None) -> dict:
         r = i // SHEET_COLS
         body_sheet.paste(pose, (c * CELL_W, r * CELL_H))
 
-    body_bytes = save_indexed_png(body_sheet, body_out, max_colors=254)
+    quantized_body = apply_palette(body_sheet, BODY_PALETTE)
+    body_bytes = save_palette_indexed_png(quantized_body, BODY_PALETTE, body_out)
     weapon_sheet = bake_weapon_sheet(parts, sword_transforms, rear_transforms)
     weapon_bytes = save_indexed_png(weapon_sheet, weapon_out, max_colors=11)
 
     if contact_sheet_path is not None:
-        render_contact_sheet(poses, weapon_sheet, contact_sheet_path)
+        quantized_poses = [apply_palette(pose, BODY_PALETTE) for pose in poses]
+        render_contact_sheet(quantized_poses, weapon_sheet, contact_sheet_path)
 
     meta = {
         "schema_version": "1.1.0",
@@ -972,7 +1081,7 @@ def bake(repo_root: Path, contact_sheet_path: Optional[Path] = None) -> dict:
         ],
         "actions": ACTIONS,
     }
-    meta_out.write_text(json.dumps(meta, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    meta_out.write_bytes((json.dumps(meta, indent=2, ensure_ascii=False) + "\n").encode("utf-8"))
     return meta
 
 

@@ -270,7 +270,6 @@ var _catgirl_anim := ""
 var _catgirl_land_ticks := 0
 var _catgirl_ranged_attack_ticks := 0
 var _catgirl_prev_jumps_used := 0
-var _catgirl_prev_second_slash := false
 var _catgirl_prev_move_axis := 0.0
 var _catgirl_prev_bow_phase := 0
 var _catgirl_frame_locked := false
@@ -360,7 +359,6 @@ func reset_for_room(spawn_position: Vector2) -> void:
 	_catgirl_land_ticks = 0
 	_catgirl_ranged_attack_ticks = 0
 	_catgirl_prev_jumps_used = 0
-	_catgirl_prev_second_slash = false
 	_catgirl_prev_bow_phase = 0
 	_catgirl_frame_locked = false
 	_catgirl_anim = ""
@@ -1125,8 +1123,14 @@ func _update_catgirl_animation(move_axis: float, landed_this_tick: bool) -> void
 		target_anim = "knockback" if (not grounded or absf(_knockback_velocity_x) > 10.0) else "hurt"
 	elif is_slashing():
 		target_anim = "attack"
-		if weapon_actions.is_second_slash and not _catgirl_prev_second_slash:
-			force_restart = true
+		# 挥砍判定与出刀姿势共用战斗 tick，包含双刃第二斩和印记改变后的时长。
+		var slash := weapon_actions.melee()
+		if slash.is_anticipating():
+			locked_attack_frame = 0
+		elif slash.is_active():
+			locked_attack_frame = 2 if weapon_actions.is_second_slash else 1
+		else:
+			locked_attack_frame = 3
 	elif not grounded:
 		target_anim = "jump"
 		if _jumps_used > _catgirl_prev_jumps_used and _jumps_used > 1:
@@ -1154,7 +1158,6 @@ func _update_catgirl_animation(move_axis: float, landed_this_tick: bool) -> void
 		target_anim = "idle"
 
 	_catgirl_prev_jumps_used = _jumps_used
-	_catgirl_prev_second_slash = weapon_actions.is_second_slash
 	if locked_attack_frame >= 0:
 		_catgirl_anim = target_anim
 		_catgirl_frame_locked = true
@@ -1230,14 +1233,17 @@ func _try_jump(tick: int) -> bool:
 	return true
 
 
-## 本帧「是否允许起跳」的唯一判断：着地，或仍处在离地宽限窗口内。
+## 本帧「是否允许起跳」的唯一判断：着地、仍处在离地宽限窗口内，或地面/宽限起跳后
+## 仍有剩余的空中跳跃次数（`max_jumps > 1` 时的二段跳）。
 ##
 ## 与「本帧是否有按下」解耦：按下是否存在由输入预存回答，本判断只负责
 ## 当前位置/跳跃次数是否允许起跳。
 func can_jump_on(tick: int) -> bool:
 	if _jumps_used >= max_jumps:
 		return false
-	return is_grounded() or _coyote.can_jump(tick)
+	if is_grounded() or _coyote.can_jump(tick):
+		return true
+	return _jumps_used > 0
 
 
 func _start_jump(tick: int) -> void:

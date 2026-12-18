@@ -139,18 +139,24 @@ func test_floor1_normal_wave_is_one_or_two_chasers_and_plants() -> void:
 	assert_bool(expected.size() >= 1 and expected.size() <= 2).is_true()
 	for kind in expected:
 		assert_bool(kind in [Enemy.KIND_CHASER, Enemy.KIND_PLANT]).is_true()
-	# 首层不进入家族目录：没有任何实例配置，参数仍走共享表。
-	assert_array(RunController.battle_wave_profiles(
+	# 首层普通战给追击虫槽位挂蕨芽甲虫实例配置（T1-1）；其余槽位仍走共享表默认。
+	var expected_profiles := RunController.battle_wave_profiles(
 		SEED, 0, 0, RouteGenerator.TYPE_COMBAT
-	)).is_empty()
+	)
+	assert_int(expected_profiles.size()).is_equal(expected.size())
 
 	assert_bool(_run.select_node(0, 0)).is_true()
 	var room := _run.get_current_room()
 	assert_array(room.get_enemy_kinds()).is_equal(expected)
-	for enemy in room.get_enemies():
+	for index in expected.size():
+		var enemy: Enemy = room.get_enemies()[index]
 		assert_int(enemy.get_max_health()).is_equal(30)
 		assert_int(enemy.get_contact_damage()).is_equal(10)
-		assert_bool(enemy.get_profile().is_empty()).is_true()
+		if expected[index] == Enemy.KIND_CHASER:
+			assert_str(str(enemy.get_profile().get("id", ""))).is_equal("fern_beetle")
+			assert_bool(enemy.has_node("Visual/EnemySprite")).is_true()
+		else:
+			assert_bool(enemy.get_profile().is_empty()).is_true()
 	if expected.size() == 2:
 		assert_float(room.get_enemies()[0].position.x - room.get_enemies()[1].position.x) \
 			.is_equal(160.0)

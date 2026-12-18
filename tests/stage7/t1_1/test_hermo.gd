@@ -155,6 +155,43 @@ func _file_size(path: String) -> int:
 	return file.get_length()
 
 
+func _png_palette_stats(path: String) -> Dictionary:
+	var bytes := FileAccess.get_file_as_bytes(path)
+	var image := Image.new()
+	var error := image.load_png_from_buffer(bytes)
+	assert_int(error).is_equal(OK)
+	image.convert(Image.FORMAT_RGBA8)
+	var data := image.get_data()
+	var colors := {}
+	var visible := 0
+	var semi_transparent := 0
+	for offset in range(0, data.size(), 4):
+		var alpha := data[offset + 3]
+		if alpha == 0:
+			continue
+		visible += 1
+		if alpha != 255:
+			semi_transparent += 1
+		var key := int(data[offset]) | (int(data[offset + 1]) << 8) | (int(data[offset + 2]) << 16)
+		colors[key] = true
+	return {"visible": visible, "colors": colors.size(), "semi": semi_transparent}
+
+
+func test_hermo_body_sheet_uses_10_to_14_opaque_colors_and_binary_alpha() -> void:
+	var body := _png_palette_stats("res://assets/sprites/player/catgirl_body_96_sheet.png")
+	var weapon := _png_palette_stats("res://assets/sprites/player/catgirl_weapons_96_sheet.png")
+	assert_int(int(body["semi"])).is_equal(0)
+	assert_int(int(body["colors"])).is_greater_equal(10)
+	assert_int(int(body["colors"])).is_less_equal(14)
+	assert_int(int(body["visible"])).is_equal(58724)
+	assert_int(int(weapon["semi"])).is_equal(0)
+	assert_int(int(weapon["colors"])).is_greater_equal(10)
+	assert_int(int(weapon["colors"])).is_less_equal(14)
+	print("T1_1_PALETTE hm_body_colors=%d visible=%d semi=%d hm_weapon_colors=%d" % [
+		int(body["colors"]), int(body["visible"]), int(body["semi"]), int(weapon["colors"]),
+	])
+
+
 func test_hermo_runtime_rig_has_four_decoupled_weapon_layers_and_mirrors_facing() -> void:
 	var room := _open_room()
 	var player := room.get_player()

@@ -93,7 +93,7 @@ class TestAudioFixtures(unittest.TestCase):
 
     def test_sfx_priority_matches_spec(self):
         self.spec["sfx"][0]["priority"] = 1
-        for wrong in (0, 2, True, "1", None):
+        for wrong in (0, 2, True, "1", None, 1.0, 1.000001):
             with self.subTest(priority=wrong), patch.dict(self.row, priority=wrong):
                 ok, errors, _ = self.evaluate()
                 self.assertFalse(ok)

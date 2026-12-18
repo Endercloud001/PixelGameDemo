@@ -51,8 +51,8 @@ func configure(manifest := {}, scope: Node = null, spec := {}) -> bool:
 		var errors: Array[String] = []
 		var loaded_manifest := _load_json_dict(MANIFEST, errors)
 		var loaded_spec := spec if not spec.is_empty() else _load_json_dict(SPEC, errors)
-		return _apply_validated(loaded_manifest, loaded_spec, scope, MANIFEST, SPEC, errors)
-	return _apply_validated(manifest, spec, scope, "audio_manifest.json", SPEC, [])
+		return _apply_validated(loaded_manifest, loaded_spec, true, scope, MANIFEST, SPEC, errors)
+	return _apply_validated(manifest, spec, not spec.is_empty(), scope, "audio_manifest.json", SPEC, [])
 
 
 func configure_files(
@@ -62,8 +62,9 @@ func configure_files(
 ) -> bool:
 	var errors: Array[String] = []
 	var loaded_manifest := _load_json_dict(manifest_path, errors)
-	var loaded_spec := {} if spec_path.is_empty() else _load_json_dict(spec_path, errors)
-	return _apply_validated(loaded_manifest, loaded_spec, scope, manifest_path, spec_path, errors)
+	var require_spec := not spec_path.is_empty()
+	var loaded_spec := _load_json_dict(spec_path, errors) if require_spec else {}
+	return _apply_validated(loaded_manifest, loaded_spec, require_spec, scope, manifest_path, spec_path, errors)
 
 
 func _load_json_dict(path: String, errors: Array[String]) -> Dictionary:
@@ -80,6 +81,7 @@ func _load_json_dict(path: String, errors: Array[String]) -> Dictionary:
 func _apply_validated(
 	manifest: Dictionary,
 	spec: Dictionary,
+	require_spec: bool,
 	scope: Node,
 	source_name: String,
 	spec_name: String,
@@ -88,7 +90,7 @@ func _apply_validated(
 	var errors: Array[String] = pre_errors.duplicate()
 	var built := {}
 	if errors.is_empty():
-		built = _build_registry(manifest, spec, source_name, spec_name)
+		built = _build_registry(manifest, spec, require_spec, source_name, spec_name)
 		errors = built["errors"]
 	if not errors.is_empty():
 		_last_errors = errors
@@ -122,7 +124,7 @@ func _is_int_value(value: Variant) -> bool:
 	if value is int:
 		return true
 	if value is float:
-		return is_finite(value) and is_equal_approx(value, round(value))
+		return is_finite(value) and value == floor(value)
 	return false
 
 
@@ -351,9 +353,14 @@ func _matches_sfx_spec(
 	return true
 
 
-func _build_registry(manifest: Dictionary, spec: Dictionary, source_name: String, spec_name: String) -> Dictionary:
+func _build_registry(
+	manifest: Dictionary,
+	spec: Dictionary,
+	has_spec: bool,
+	source_name: String,
+	spec_name: String
+) -> Dictionary:
 	var errors: Array[String] = []
-	var has_spec := not spec.is_empty()
 	var expected := _parse_spec(spec, spec_name, errors) if has_spec else {"sfx": {}, "bgm": {}}
 	var bgm_raw: Variant = manifest.get("bgm", [])
 	var sfx_raw: Variant = manifest.get("sfx", [])

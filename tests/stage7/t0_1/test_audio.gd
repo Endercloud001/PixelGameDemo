@@ -213,6 +213,14 @@ func test_configure_rejects_duplicates_and_conflicts_without_breaking_active_pla
 			"manifest": {"sfx": [{"id": "leak_sfx", "path": CLIP}, {"id": "bad_prio", "priority": true, "path": CLIP}]},
 			"tokens": ["bad_prio", "priority"],
 		},
+		{
+			"manifest": {"sfx": [{"id": "leak_sfx", "path": CLIP}, {"id": "bad_prio", "priority": 1.000001, "path": CLIP}]},
+			"tokens": ["bad_prio", "priority"],
+		},
+		{
+			"manifest": {"sfx": [{"id": "leak_sfx", "path": CLIP}, {"id": "bad_prio", "priority": 0.999999, "path": CLIP}]},
+			"tokens": ["bad_prio", "priority"],
+		},
 	]
 	for item in invalid_cases:
 		assert_bool(manager.configure(item["manifest"], bad_room)).is_false()
@@ -297,6 +305,45 @@ func test_configure_validates_manifest_against_spec_atomically() -> void:
 	assert_bool(manager.has_sfx("scale:C5")).is_true()
 	assert_bool(manager.has_sfx("scale:D5")).is_true()
 	assert_bool(manager.play_sfx("combat_last_stand_shatter")).is_true()
+
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(tmp_manifest))
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(tmp_spec))
+	await get_tree().create_timer(0.15).timeout
+	assert_bool(manager.configure()).is_true()
+
+
+func test_configure_files_rejects_empty_spec_file_without_losing_active_state() -> void:
+	var manager = get_node("/root/AudioManager")
+	assert_bool(manager.configure()).is_true()
+	assert_bool(manager.has_sfx("ui_page_next")).is_true()
+
+	var real_manifest: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://assets/audio/audio_manifest.json"))
+	var mutated: Dictionary = real_manifest.duplicate(true)
+	for row in mutated["sfx"]:
+		if row["id"] == "ui_page_next":
+			row["id"] = "mismatch"
+
+	var tmp_manifest := "user://test_empty_spec_manifest_%d.json" % Time.get_ticks_usec()
+	var tmp_spec := "user://test_empty_spec_%d.json" % Time.get_ticks_usec()
+	var mf := FileAccess.open(tmp_manifest, FileAccess.WRITE)
+	mf.store_string(JSON.stringify(mutated))
+	mf.close()
+	var sf := FileAccess.open(tmp_spec, FileAccess.WRITE)
+	sf.store_string("{}")
+	sf.close()
+
+	assert_bool(manager.configure_files(tmp_manifest, tmp_spec)).is_false()
+	var errors: Array = manager.get_last_errors()
+	assert_bool(_has_error_fragment(errors, tmp_spec)).is_true()
+	assert_bool(_has_error_fragment(errors, "bgm_registry")).is_true()
+	assert_bool(manager.has_sfx("ui_page_next")).is_true()
+	assert_bool(manager.has_sfx("mismatch")).is_false()
+
+	# 显式传入空 spec_path 或程序化不带 spec 夹具仍允许通过。
+	assert_bool(manager.configure_files(tmp_manifest, "")).is_true()
+	assert_bool(manager.has_sfx("mismatch")).is_true()
+	assert_bool(manager.configure({"sfx": [{"id": "fixture_sfx", "path": CLIP}]})).is_true()
+	assert_bool(manager.has_sfx("fixture_sfx")).is_true()
 
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(tmp_manifest))
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(tmp_spec))

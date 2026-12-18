@@ -4,6 +4,7 @@
     {
       "path": "assets/audio/sfx/combat/last_stand_shatter.wav",
       "id": "combat_last_stand_shatter",
+      "priority": 1,
       "mode": "recipe",
       "design_id": "recipe/last_stand_shatter",
       "seed": 2,

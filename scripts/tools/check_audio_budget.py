@@ -8,6 +8,8 @@ import configparser
 import hashlib
 import json
 import math
+import os
+import subprocess
 import re
 import sys
 import wave
@@ -36,13 +38,21 @@ def inventory(spec, manifest):
         records = manifest.get(kind, [])
         if not isinstance(entries, list) or not isinstance(records, list):
             raise ValueError(f"{kind} 登记与实测清单须为数组")
+        ids = set()
+        extension = "ogg" if kind == "bgm" else "wav"
         for entry in entries:
+            if kind == "bgm":
+                if not entry.get("id") or entry["id"] in ids:
+                    raise ValueError("重复或缺失 BGM ID")
+                ids.add(entry["id"])
+                if entry.get("status") == "pending":
+                    continue
             names = ([name for name, _, _ in outputs(entry)] if kind == "sfx"
                      else [entry.get("path", entry.get("output"))])
             if not names:
                 raise ValueError(f"空输出 {entry}")
             for name in names:
-                if not re.fullmatch(rf"assets/audio/{kind}/(?:[a-z0-9_-]+/)*[a-z0-9_-]+\.wav", name):
+                if not re.fullmatch(rf"assets/audio/{kind}/(?:[a-z0-9_-]+/)*[a-z0-9_-]+\.{extension}", name):
                     raise ValueError(f"非法音频路径 {name}")
                 if name in registered:
                     raise ValueError(f"重复登记 {name}")
@@ -51,28 +61,91 @@ def inventory(spec, manifest):
             name = row["path"]
             if name in rows or name not in registered or not name.startswith(f"assets/audio/{kind}/"):
                 raise ValueError(f"清单重复或未登记 {name}")
+            if kind == "bgm" and row.get("id") != registered[name]["id"]:
+                raise ValueError(f"BGM ID 不匹配 {name}")
             rows[name] = row
     return registered, rows
 
 
+def check_import(root, name):
+    config = configparser.ConfigParser(interpolation=None)
+    config.optionxform = str
+    config.read_string((root / (name + ".import")).read_text("utf-8"))
+    params = config["params"]
+    if params.get("loop") != "true":
+        raise ValueError(f"{name}.import 缺少 loop=true")
+    for key in ("loop_offset", "bpm", "beat_count"):
+        if float(params.get(key, "0")) != 0:
+            raise ValueError(f"{name}.import 要求 {key}=0")
+    dest = json.loads(config["remap"]["path"])
+    if not re.fullmatch(r"res://\.godot/imported/[a-z0-9_.-]+\.oggvorbisstr", dest):
+        raise ValueError(f"{name}.import 非法导入路径")
+    imported = root / dest[6:]
+    if (config["remap"].get("importer") != '"oggvorbisstr"'
+            or config["remap"].get("type") != '"AudioStreamOggVorbis"'
+            or json.loads(config["deps"]["source_file"]) != "res://" + name):
+        raise ValueError(f"{name}.import 与源文件不匹配")
+    # Godot 4.3 的导入缓存用 MD5 标记来源。交付物仍按清单 SHA-256 校验。
+    source = hashlib.md5((root / name).read_bytes()).hexdigest()
+    if f'source_md5="{source}"' not in imported.with_suffix(".md5").read_text("utf-8").splitlines():
+        raise ValueError(f"{name} 导入缓存过期")
+    probe = Path(__file__).with_name("check_audio_import.gd")
+    run = subprocess.run([os.environ.get("GODOT_BIN", "godot"), "--headless", "--path",
+                          str(root), "--script", str(probe), "--", "res://" + name],
+                         capture_output=True, timeout=30)
+    if run.returncode or b"VORBIS_OK " not in run.stdout:
+        raise ValueError(f"{name} Godot 回读失败 {run.stderr.decode('utf-8', 'replace')}")
+    return imported.stat().st_size
+
+
+def check_vorbis(path):
+    # Ogg CRC 使用非反射多项式。解码器可能跳过损坏页，须先逐页验帧。
+    data = path.read_bytes()
+    table = []
+    for i in range(256):
+        crc = i << 24
+        for _ in range(8):
+            crc = ((crc << 1) ^ (0x04C11DB7 if crc & 0x80000000 else 0)) & 0xffffffff
+        table.append(crc)
+    start = sequence = 0
+    eos = False
+    while start < len(data):
+        header = data[start:start + 27]
+        if (eos or len(header) != 27 or header[:5] != b"OggS\0"
+                or int.from_bytes(header[18:22], "little") != sequence
+                or header[14:18] != data[14:18]):
+            return ["Vorbis 页头或序号错误"]
+        body = start + 27 + header[26]
+        end = body + sum(data[start + 27:body])
+        if end > len(data):
+            return ["Vorbis 页截断"]
+        if not sequence and (data[body:body + 7] != b"\x01vorbis" or data[body + 11:body + 12] != b"\x01"
+                             or int.from_bytes(data[body + 12:body + 16], "little") != 32000):
+            return ["要求 Vorbis 32000 Hz 单声道"]
+        crc = 0
+        for byte in header[:22] + bytes(4) + data[start + 26:end]:
+            crc = ((crc << 8) & 0xffffffff) ^ table[(crc >> 24) ^ byte]
+        if crc != int.from_bytes(header[22:26], "little"):
+            return ["Vorbis 页校验失败"]
+        eos = bool(header[5] & 4)
+        sequence += 1
+        start = end
+    if not eos or sequence < 3 or int.from_bytes(header[6:14], "little", signed=True) <= 0:
+        return ["Vorbis 缺少完整音频帧"]
+    return []
+
+
 def check_format(path, kind):
-    rates = (22050,) if kind == "sfx" else (22050, 32000)
+    if kind == "bgm":
+        return check_vorbis(path)
     try:
         with wave.open(str(path), "rb") as wav:
-            if (wav.getframerate() not in rates or wav.getnchannels() != 1
-                    or (kind == "sfx" and wav.getsampwidth() != 2)):
+            if (wav.getframerate() != 22050 or wav.getnchannels() != 1
+                    or wav.getsampwidth() != 2):
                 return [f"WAV 格式错误 {wav.getparams()}"]
             frames = wav.getnframes()
             if not frames or len(wav.readframes(frames)) != frames * wav.getsampwidth():
                 return ["WAV 数据为空或截断"]
-        if kind == "bgm":
-            config = configparser.ConfigParser(interpolation=None)
-            config.optionxform = str
-            config.read_string(path.with_suffix(".wav.import").read_text(encoding="utf-8"))
-            # Godot 4.3 WAV 导入器的 IMA、前向循环为 1、2，运行时枚举为 2、1。
-            return [f".wav.import 缺少 {key}={value}"
-                    for key, value in (("compress/mode", "1"), ("edit/loop_mode", "2"))
-                    if config.get("params", key, fallback=None) != value]
     except (OSError, EOFError, wave.Error, configparser.Error, ValueError) as exc:
         return [f"WAV 格式或导入失败 {exc}"]
     return []
@@ -81,8 +154,13 @@ def check_format(path, kind):
 def check_size(disk, errors):
     raw = {kind: sum(p.stat().st_size for n, p in disk.items()
                      if n.startswith(f"assets/audio/{kind}/")) for kind in ("sfx", "bgm")}
-    bgm = (raw["bgm"] + 3) // 4
-    summary = dict(files=sorted(disk), sfx_bytes=raw["sfx"], bgm_bytes=bgm, total_bytes=raw["sfx"] + bgm)
+    return dict(files=sorted(disk), **check_limits(raw["sfx"], raw["bgm"], errors))
+
+
+def check_limits(sfx, bgm, errors):
+    if min(sfx, bgm) < 0:
+        raise ValueError("包体差分为负")
+    summary = dict(sfx_bytes=sfx, bgm_bytes=bgm, total_bytes=sfx + bgm)
     for key, limit in (("sfx_bytes", 2_000_000), ("bgm_bytes", 8_000_000), ("total_bytes", 10_000_000)):
         if summary[key] > limit:
             errors.append(f"{key} 超出预算 {summary[key]} > {limit} B")
@@ -114,6 +192,12 @@ def check_credit(credits, name, generated):
     record = matches[0]
     errors = [f"CREDITS 缺少 {field}" for field in ("source_url", "author", "verified_date")
               if not isinstance(record.get(field), str) or not record[field].strip()]
+    if name.startswith("assets/audio/bgm/"):
+        for key in ("license_url", "original_title", "adaptation"):
+            if not isinstance(record.get(key), str) or not record[key].strip():
+                errors.append(f"CREDITS 缺少 {key}")
+        if not re.fullmatch("[a-fA-F0-9]{64}", record.get("source_sha256", "")):
+            errors.append("CREDITS 缺少 source_sha256")
     if record.get("license") not in allowed:
         errors.append("CREDITS license 不在白名单")
     return errors
@@ -150,6 +234,10 @@ def measure(path, entry):
     from earshot.synth import master
 
     pcm, rate = sf.read(path)
+    if path.suffix == ".ogg":
+        frames = sf.info(path).frames
+        if rate != 32000 or pcm.ndim != 1 or len(pcm) != frames:
+            raise ValueError("Vorbis 解码帧不完整")
     measured = soxr.resample(pcm, rate, master.SR)
     power = abs(np.fft.rfft(pcm)) ** 2
     freq = np.fft.rfftfreq(len(pcm), 1 / rate)
@@ -165,7 +253,7 @@ def measure(path, entry):
                 audit={key: audit[key] for key in ("ok", "warnings", "notes")})
 
 
-def evaluate_audio_budget(repo_root, strict_measure=False):
+def evaluate_audio_budget(repo_root, strict_measure=False, packages=None):
     errors, summary = [], {}
     root = Path(repo_root).resolve()
     try:
@@ -174,14 +262,18 @@ def evaluate_audio_budget(repo_root, strict_measure=False):
         credits = read_json(root / "assets/CREDITS.json")
         registered, rows = inventory(spec, manifest)
         disk = {p.relative_to(root).as_posix(): p for p in (root / "assets/audio").rglob("*")
-                if p.is_file() and p.suffix.lower() == ".wav"}
+                if p.is_file() and p.suffix.lower() not in (".import", ".json")}
         for name in sorted(disk.keys() - registered.keys()):
-            errors.append(f"未登记 WAV {name}")
+            errors.append(f"未登记音频 {name}")
         for name in sorted(registered.keys() - disk.keys()):
             errors.append(f"登记缺件 {name}")
         for name in sorted(registered.keys() - rows.keys()):
             errors.append(f"缺少实测清单记录 {name}")
         summary = check_size(disk, errors)
+        if packages:
+            a, b, c = (Path(p).stat().st_size for p in packages)
+            summary["package"] = check_limits(b - a, c - b, errors)
+        summary["bgm_import_bytes"] = 0
         try:
             import earshot
             live = True
@@ -204,6 +296,8 @@ def evaluate_audio_budget(repo_root, strict_measure=False):
             if hashlib.sha256(path.read_bytes()).hexdigest() != row.get("sha256"):
                 errors.append(f"{name} sha256 不匹配")
                 continue
+            if kind == "bgm" and not issues:
+                summary["bgm_import_bytes"] += check_import(root, name)
             errors.extend(f"{name} 清单 {issue}" for issue in check_quality(row, kind))
             if live and not issues:
                 try:
@@ -211,7 +305,9 @@ def evaluate_audio_budget(repo_root, strict_measure=False):
                     errors.extend(f"{name} 实测 {issue}" for issue in check_quality(values, kind))
                 except Exception as exc:
                     errors.append(f"{name} earshot 实测失败 {exc}")
-    except (OSError, ImportError, ValueError, TypeError, AttributeError, LookupError, OverflowError) as exc:
+        imported = summary["bgm_import_bytes"]
+        summary["warnings"] = ([f"BGM 导入资源 {imported} > 7600000 B"] if imported > 7_600_000 else [])
+    except (configparser.Error, subprocess.SubprocessError, OSError, ImportError, ValueError, TypeError, AttributeError, LookupError, OverflowError) as exc:
         errors.append(f"音频登记错误 {exc}")
     return not errors, errors, summary
 
@@ -220,16 +316,19 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--repo-root", type=Path, default=Path(__file__).resolve().parents[2])
     parser.add_argument("--strict-measure", action="store_true")
+    parser.add_argument("--packages", nargs=3, metavar=("A", "B", "C"), help="无音频、仅音效、全量包")
     parser.add_argument("--json", action="store_true")
     args = parser.parse_args()
-    ok, errors, summary = evaluate_audio_budget(args.repo_root, args.strict_measure)
+    ok, errors, summary = evaluate_audio_budget(args.repo_root, args.strict_measure, args.packages)
     if args.json:
         print(json.dumps(dict(ok=ok, errors=errors, summary=summary)))
     else:
         print(f"Audio Budget Gate: {'PASS' if ok else 'FAIL'} | "
-              f"{len(summary.get('files', []))} WAV | {summary.get('measurement', '-')} | "
+              f"{len(summary.get('files', []))} 音频 | {summary.get('measurement', '-')} | "
               f"SFX {summary.get('sfx_bytes', 0)} B + BGM {summary.get('bgm_bytes', 0)} B "
               f"= {summary.get('total_bytes', 0)} B")
+        for warning in summary.get("warnings", []):
+            print(f"  WARNING: {warning}", file=sys.stderr)
         for error in errors:
             print(f"  ERROR: {error}", file=sys.stderr)
     return 0 if ok else 1

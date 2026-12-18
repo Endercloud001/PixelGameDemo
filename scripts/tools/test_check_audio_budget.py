@@ -42,7 +42,7 @@ class TestAudioFixtures(unittest.TestCase):
         self.wav = self.root / self.name
         self.wav.parent.mkdir(parents=True)
         shutil.copyfile(REPO_ROOT / self.name, self.wav)
-        self.spec = {"sfx": [{"mode": "design", "output": self.name}], "bgm_registry": []}
+        self.spec = {"sfx": [{"id": "ui_page_next", "mode": "design", "output": self.name}], "bgm_registry": []}
         manifest = json.loads((REPO_ROOT / "assets/audio/audio_manifest.json").read_text("utf-8"))
         self.row = next(row for row in manifest["sfx"] if row["path"] == self.name)
         self.manifest = {"sfx": [self.row]}
@@ -62,6 +62,97 @@ class TestAudioFixtures(unittest.TestCase):
         ok, errors, _ = self.evaluate()
         self.assertFalse(ok)
         self.assertIn(message, "\n".join(errors))
+
+    def test_sfx_wrong_id_with_unchanged_path_and_hash(self):
+        self.row["id"] = "combat_last_stand_shatter"
+        ok, errors, _ = self.evaluate()
+        self.assertFalse(ok)
+        for detail in ("audio_manifest.json", self.name, "id", self.row["id"], "ui_page_next"):
+            self.assertIn(detail, str(errors))
+
+    def test_sfx_note_matches_each_registered_output(self):
+        pattern = "assets/audio/sfx/ui/scale_{note}.wav"
+        self.spec["sfx"] = [dict(id="scale", mode="pitch_scale", notes=["C5", "D5"], output_pattern=pattern)]
+        rows = []
+        for note in ("C5", "D5"):
+            path = pattern.format(note=note.lower())
+            shutil.copyfile(self.wav, self.root / path)
+            rows.append(dict(self.row, id="scale", note=note, path=path))
+            self.credits["audio_earshot_generated"]["files"].append(path)
+        self.wav.unlink()
+        self.manifest["sfx"] = rows
+        self.assertTrue(self.evaluate()[0])
+        for wrong in ("C5", "d5", "", None, 0):
+            with self.subTest(note=wrong), patch.dict(rows[1], note=wrong):
+                ok, errors, _ = self.evaluate()
+                self.assertFalse(ok)
+                for detail in ("audio_manifest.json", "scale", "note", rows[1]["path"], "D5"):
+                    self.assertIn(detail, str(errors))
+        del rows[1]["note"]
+        self.reject("note")
+
+    def test_sfx_priority_matches_spec(self):
+        self.spec["sfx"][0]["priority"] = 1
+        for wrong in (0, 2, True, "1", None):
+            with self.subTest(priority=wrong), patch.dict(self.row, priority=wrong):
+                ok, errors, _ = self.evaluate()
+                self.assertFalse(ok)
+                for detail in ("audio_manifest.json", self.name, "ui_page_next", "priority"):
+                    self.assertIn(detail, str(errors))
+        self.reject("priority")
+        self.row["priority"] = 1
+        self.assertTrue(self.evaluate()[0])
+        del self.spec["sfx"][0]["priority"]
+        for extra in (0, 1):
+            with self.subTest(unexpected=extra), patch.dict(self.row, priority=extra):
+                ok, errors, _ = self.evaluate()
+                self.assertFalse(ok)
+                for detail in ("audio_manifest.json", self.name, "ui_page_next", "priority"):
+                    self.assertIn(detail, str(errors))
+
+    def test_sfx_unexpected_note_and_composite_key_conflicts(self):
+        for bad_note in ("C5", "", None):
+            with self.subTest(note=bad_note), patch.dict(self.row, note=bad_note):
+                ok, errors, _ = self.evaluate()
+                self.assertFalse(ok)
+                for detail in ("audio_manifest.json", self.name, "ui_page_next", "note"):
+                    self.assertIn(detail, str(errors))
+
+        second = "assets/audio/sfx/ui/other.wav"
+        shutil.copyfile(self.wav, self.root / second)
+        self.credits["audio_earshot_generated"]["files"].append(second)
+        second_row = dict(self.row, path=second)
+        self.manifest["sfx"] = [self.row, second_row]
+
+        self.spec["sfx"].append(dict(id="ui_page_next", mode="design", output=second))
+        self.reject("ui_page_next")
+
+        self.spec["sfx"][1] = dict(id="a", mode="pitch_scale", notes=["C5"], output_pattern="assets/audio/sfx/ui/other.wav")
+        self.spec["sfx"][0] = dict(id="a:C5", mode="design", output=self.name)
+        self.row["id"] = "a:C5"
+        second_row.update(id="a", note="C5")
+        self.reject("a:C5")
+
+        self.spec["sfx"] = [dict(id="dup", mode="design", variations=2, output_pattern="assets/audio/sfx/ui/{i}.wav")]
+        for idx in (1, 2):
+            p = f"assets/audio/sfx/ui/{idx}.wav"
+            shutil.copyfile(self.wav, self.root / p)
+            self.credits["audio_earshot_generated"]["files"].append(p)
+        self.manifest["sfx"] = [
+            dict(self.row, id="dup", path="assets/audio/sfx/ui/1.wav"),
+            dict(self.row, id="dup", path="assets/audio/sfx/ui/2.wav"),
+        ]
+        self.wav.unlink()
+        (self.root / second).unlink()
+        self.reject("dup")
+
+    @requires_audio
+    def test_bgm_duplicate_id_rejected(self):
+        path = self.music_fixture()
+        other = path.with_name("other.ogg")
+        shutil.copyfile(path, other)
+        self.spec["bgm_registry"].append({"id": "default", "path": "assets/audio/bgm/other.ogg"})
+        self.reject("default")
 
     def test_inventory_and_hash(self):
         self.assertTrue(self.evaluate()[0])

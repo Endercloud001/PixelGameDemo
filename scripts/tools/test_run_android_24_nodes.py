@@ -608,6 +608,124 @@ class ResidentScreenProbeTests(unittest.TestCase):
         self.assertFalse(subject.is_event_screen(raw, mapping))
 
 
+class EventThemeProbeTests(unittest.TestCase):
+    """EventView A/B/C 主题颜色与旧基线兼容，且不跨认选择页、弹窗或相邻页面。"""
+
+    THEME_BACKGROUNDS = {
+        "theme_a": (24, 41, 68),    # UiThemeCatalog #182944
+        "theme_b": (255, 243, 216),  # UiThemeCatalog #fff3d8
+        "theme_c": (20, 29, 48),    # UiThemeCatalog #141d30f5，背景 alpha 置 1
+    }
+    THEME_CARDS = {
+        "theme_a": (241, 223, 185),  # UiThemeCatalog #f1dfb9
+        "theme_b": (245, 214, 164),  # UiThemeCatalog #f5d6a4
+        "theme_c": (36, 50, 73),    # UiThemeCatalog #243249
+    }
+
+    def _screen(self, points, screen_w=640, screen_h=360):
+        mapping = subject.compute_viewport_mapping(screen_w, screen_h)
+        pixels = {
+            subject.viewport_to_pixel(vx, vy, mapping): rgb
+            for (vx, vy), rgb in points.items()
+        }
+        return mapping, make_raw(screen_w, screen_h, pixels)
+
+    def test_theme_colors_match_event_view_catalog_and_continue_layout(self):
+        self.assertEqual(subject.EVENT_THEME_BACKGROUND_RGB, self.THEME_BACKGROUNDS)
+        self.assertEqual(subject.EVENT_THEME_CARD_RGB, self.THEME_CARDS)
+        # Result 面板绝对 (20,110)-(620,326)，Continue 绝对 (34,270)-(606,320)。
+        vx, vy = subject.EVENT_RESULT_CONTINUE_PROBE
+        self.assertTrue(34.0 <= vx <= 606.0 and 270.0 <= vy <= 320.0)
+        # “返回地图”左对齐字形只覆盖按钮左侧，探针留在右侧空白填充区。
+        self.assertGreater(vx, 200.0)
+
+    def test_event_screen_probe_accepts_legacy_and_all_three_theme_backgrounds(self):
+        mapping = subject.compute_viewport_mapping(1920, 1080)
+        candidates = [("legacy", subject.EVENT_SCREEN_RGB), *self.THEME_BACKGROUNDS.items()]
+        for label, rgb in candidates:
+            with self.subTest(theme=label):
+                raw = paint_viewport_points(
+                    1920, 1080, mapping, [subject.EVENT_SCREEN_PROBE], rgb
+                )
+                self.assertTrue(subject.is_event_screen(raw, mapping))
+                self.assertFalse(subject.is_event_result_screen(raw, mapping))
+
+    def test_event_result_probe_accepts_legacy_panel_and_all_three_themes(self):
+        mapping, raw = self._screen({
+            subject.EVENT_SCREEN_PROBE: subject.EVENT_SCREEN_RGB,
+            subject.EVENT_RESULT_PROBE: subject.EVENT_RESULT_RGB,
+        })
+        self.assertTrue(subject.is_event_result_screen(raw, mapping))
+        for theme, background in self.THEME_BACKGROUNDS.items():
+            with self.subTest(theme=theme):
+                mapping, raw = self._screen({
+                    subject.EVENT_SCREEN_PROBE: background,
+                    subject.EVENT_RESULT_PROBE: background,
+                    subject.EVENT_RESULT_CONTINUE_PROBE: self.THEME_CARDS[theme],
+                })
+                self.assertTrue(subject.is_event_screen(raw, mapping))
+                self.assertTrue(subject.is_event_result_screen(raw, mapping))
+
+    def test_event_result_probe_rejects_choice_and_lethal_modal_pages(self):
+        for theme, background in self.THEME_BACKGROUNDS.items():
+            with self.subTest(theme=theme, page="choice"):
+                mapping, raw = self._screen({
+                    subject.EVENT_SCREEN_PROBE: background,
+                    subject.EVENT_RESULT_PROBE: self.THEME_CARDS[theme],
+                    subject.EVENT_RESULT_CONTINUE_PROBE: self.THEME_CARDS[theme],
+                })
+                self.assertTrue(subject.is_event_screen(raw, mapping))
+                self.assertFalse(subject.is_event_result_screen(raw, mapping))
+            with self.subTest(theme=theme, page="lethal_modal"):
+                # Modal 与 Result 背景同色，只有 Result 覆盖区外的 Continue 填充不同。
+                mapping, raw = self._screen({
+                    subject.EVENT_SCREEN_PROBE: background,
+                    subject.EVENT_RESULT_PROBE: background,
+                    subject.EVENT_RESULT_CONTINUE_PROBE: background,
+                })
+                self.assertTrue(subject.is_event_screen(raw, mapping))
+                self.assertFalse(subject.is_event_result_screen(raw, mapping))
+
+    def test_event_probes_reject_legacy_choice_and_adjacent_non_event_pages(self):
+        mapping, raw = self._screen({
+            subject.EVENT_SCREEN_PROBE: subject.EVENT_SCREEN_RGB,
+            subject.EVENT_RESULT_PROBE: subject.EVENT_SCREEN_RGB,
+        })
+        self.assertTrue(subject.is_event_screen(raw, mapping))
+        self.assertFalse(subject.is_event_result_screen(raw, mapping))
+        for page, rgb in (
+            ("map", subject.MENU_BACKGROUND_RGB),
+            ("rest", subject.MENU_BACKGROUND_RGB),
+            ("shop", subject.SHOP_SERVICE_FILL_RGB),
+        ):
+            with self.subTest(page=page):
+                mapping, raw = self._screen({
+                    subject.EVENT_SCREEN_PROBE: rgb,
+                    subject.EVENT_RESULT_PROBE: rgb,
+                    subject.EVENT_RESULT_CONTINUE_PROBE: rgb,
+                    subject.SHOP_SERVICE_PROBE: subject.SHOP_SERVICE_FILL_RGB,
+                    subject.REST_BACKGROUND_PROBE: subject.MENU_BACKGROUND_RGB,
+                })
+                self.assertFalse(subject.is_event_screen(raw, mapping))
+                self.assertFalse(subject.is_event_result_screen(raw, mapping))
+
+    def test_theme_event_backgrounds_do_not_cross_match_shop_rest_or_map(self):
+        for theme, background in self.THEME_BACKGROUNDS.items():
+            with self.subTest(theme=theme):
+                mapping, raw = self._screen({
+                    subject.EVENT_SCREEN_PROBE: background,
+                    subject.SHOP_SERVICE_PROBE: background,
+                    subject.REST_BACKGROUND_PROBE: background,
+                    (230.0, 346.0): background,
+                    (320.0, 346.0): background,
+                    (410.0, 346.0): background,
+                })
+                self.assertTrue(subject.is_event_screen(raw, mapping))
+                self.assertFalse(subject.is_shop_screen(raw, mapping))
+                self.assertFalse(subject.is_rest_screen(raw, mapping))
+                self.assertFalse(subject.is_map_at(raw, mapping, subject.ROUTE[0]))
+
+
 class NodeTapMappingTests(unittest.TestCase):
     def test_floor_rows_and_node_centers(self):
         expected = {

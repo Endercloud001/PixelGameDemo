@@ -66,7 +66,6 @@ var _full_pool_charge := false
 var _aim_target: Enemy
 var _aim_spawn_serial := -1
 var _aim_blocked := false
-var _cue_player: AudioStreamPlayer
 var _moving_geometry: Array = []
 var _staff_ray: Dictionary = {}
 var _distortion_sector: Dictionary = {}
@@ -264,7 +263,6 @@ func _advance_ranged() -> void:
 	var attack := actions.advance_ranged(input, not _player.is_in_hitstun())
 	if actions.entered_perfect:
 		bow_perfect_cue.emit()
-		_play_perfect_cue()
 	if attack != null:
 		if bow:
 			_fire_ranged(attack, _aim_target, origin)
@@ -1077,32 +1075,6 @@ func _draw_bow() -> void:
 	draw_rect(Rect2(bar, Vector2(32 * actions.bow_progress(), 3)), fill)
 	draw_rect(Rect2(bar + Vector2(32 * bow_perfect_start, 3),
 		Vector2(32 * maxf(0.0, bow_perfect_end - bow_perfect_start), 1)), BOW_GOLD)
-
-
-func _play_perfect_cue() -> void:
-	if DisplayServer.get_name() == "headless":
-		return
-	if _cue_player == null:
-		const RATE := 22050
-		const SAMPLES := 1764
-		var pcm := PackedByteArray()
-		pcm.resize(2 * SAMPLES)
-		for index in SAMPLES:
-			var envelope := sin(PI * index / float(SAMPLES - 1))
-			var wave := sin(TAU * 880.0 * index / RATE)
-			pcm.encode_s16(index * 2, roundi(10000.0 * envelope * wave))
-		var stream := AudioStreamWAV.new()
-		stream.format = AudioStreamWAV.FORMAT_16_BITS
-		stream.mix_rate = RATE
-		stream.stereo = false
-		stream.loop_mode = AudioStreamWAV.LOOP_DISABLED
-		stream.data = pcm
-		_cue_player = AudioStreamPlayer.new()
-		_cue_player.stream = stream
-		_cue_player.volume_db = linear_to_db(0.5)
-		add_child(_cue_player)
-	_cue_player.volume_db = linear_to_db(0.5)
-	_cue_player.play()
 
 
 func _overlaps_any_hurtbox(query_box: Rect2, enemy: Enemy) -> bool:

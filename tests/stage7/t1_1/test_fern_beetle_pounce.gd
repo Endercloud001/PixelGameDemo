@@ -1,10 +1,5 @@
 extends GdUnitTestSuite
 
-## 未挂接红灯：蕨芽甲虫「压低前足 → 短扑咬」的行为依赖共享
-## scripts/actors/enemy.gd 的串行补丁（reports/orca-factory/worker/enemy.gd.patch）。
-## 该补丁由主控串行落盘；在未挂接的独立实现分支上本用例保持红灯，
-## 挂接后应转为绿色并保留第 1 层普通追击虫无配置时的既有回归。
-
 const ROOM_2X := "res://scenes/rooms/room_01_scale2x.tscn"
 const L1Profiles := preload("res://scripts/rooms/floors/l1/profiles.gd")
 
@@ -32,7 +27,7 @@ func test_fern_beetle_crouches_before_pouncing_and_bites_only_in_the_lunge() -> 
 	probe.process_physics_priority = 10
 	room.add_child(probe)
 	var player := room.get_player()
-	player.global_position = Vector2(380.0, 314.0)
+	player.global_position = Vector2(480.0, 314.0)
 	player.velocity = Vector2.ZERO
 	var neutral: Array[ActionState] = []
 	for _i in 120:
@@ -43,6 +38,9 @@ func test_fern_beetle_crouches_before_pouncing_and_bites_only_in_the_lunge() -> 
 	await _advance(probe, 1)
 	var enemy := room.get_enemy()
 	assert_object(enemy).is_not_null()
+	assert_float(absf(player.global_position.x - enemy.global_position.x)).is_greater(
+		enemy.get_stop_distance()
+	)
 	var sprite := enemy.get_node("Visual/EnemySprite") as AnimatedSprite2D
 	var start_health := player.get_health()
 	var windup_ticks := 0
@@ -58,6 +56,7 @@ func test_fern_beetle_crouches_before_pouncing_and_bites_only_in_the_lunge() -> 
 			windup_ticks += 1
 			if str(sprite.animation) == "windup":
 				windup_frames[sprite.frame] = true
+			assert_bool(enemy.can_contact_attack()).is_false()
 			assert_int(player.get_health()).is_equal(start_health)
 		elif state == Enemy.BEHAVIOR_CHARGE:
 			if str(sprite.animation) == "attack":

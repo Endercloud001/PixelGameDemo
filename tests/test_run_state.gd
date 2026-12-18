@@ -852,12 +852,14 @@ func test_elite_and_boss_rewards_counts_and_weapon_reselect_lock() -> void:
 
 func test_report_battle_result_updates_health_atomically_before_changed_signal() -> void:
 	var state := _state_in_battle(0, 0, 23)
+	var lifetime: WeakRef = weakref(state)
 	var observed := []
 	state.changed.connect(func() -> void:
+		var current: RunState = lifetime.get_ref()
 		observed.append({
-			"health": state.health,
-			"in_battle": state.is_battle_in_progress(),
-			"defeated": state.is_run_defeated(),
+			"health": current.health,
+			"in_battle": current.is_battle_in_progress(),
+			"defeated": current.is_run_defeated(),
 		})
 	)
 
@@ -870,6 +872,8 @@ func test_report_battle_result_updates_health_atomically_before_changed_signal()
 	assert_bool(state.report_battle_result(false, 0)).is_true()
 	assert_dict(observed[-1]).is_equal({"health": 0, "in_battle": false, "defeated": true})
 	assert_bool(state.advance_to(0, 2)).is_false()
+	state = null
+	assert_that(lifetime.get_ref()).is_null()
 
 
 func test_snapshot_round_trip_preserves_elite_floors_and_weapon_reselect_lock() -> void:
@@ -965,12 +969,15 @@ func test_last_stand_charges_are_shared_within_a_floor_and_reset_on_crossing() -
 
 func test_report_battle_result_writes_back_last_stand_charges_atomically() -> void:
 	var won := _state_in_battle(0, 0, 11)
+	var lifetime: WeakRef = weakref(won)
 	var observed := []
-	won.changed.connect(func() -> void: observed.append(won.last_stand_charges))
+	won.changed.connect(func() -> void: observed.append(lifetime.get_ref().last_stand_charges))
 
 	assert_bool(won.report_battle_result(true, 12, 0)).is_true()
 	assert_int(won.last_stand_charges).is_zero()
 	assert_array(observed).is_equal([0])
+	won = null
+	assert_that(lifetime.get_ref()).is_null()
 
 	var lost := _state_in_battle(0, 0, 11)
 	lost.last_stand_charges = 0

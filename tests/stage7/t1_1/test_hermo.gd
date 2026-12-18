@@ -174,7 +174,14 @@ func _png_palette_stats(path: String) -> Dictionary:
 			semi_transparent += 1
 		var key := int(data[offset]) | (int(data[offset + 1]) << 8) | (int(data[offset + 2]) << 16)
 		colors[key] = true
-	return {"visible": visible, "colors": colors.size(), "semi": semi_transparent}
+	var heights: Array[int] = []
+	for index in 27:
+		var region := image.get_region(Rect2i((index % 9) * 96, (index / 9) * 96, 96, 96))
+		heights.append(region.get_used_rect().size.y)
+	return {
+		"visible": visible, "colors": colors.size(), "semi": semi_transparent,
+		"heights": heights,
+	}
 
 
 func test_hermo_body_sheet_uses_10_to_14_opaque_colors_and_binary_alpha() -> void:
@@ -183,12 +190,31 @@ func test_hermo_body_sheet_uses_10_to_14_opaque_colors_and_binary_alpha() -> voi
 	assert_int(int(body["semi"])).is_equal(0)
 	assert_int(int(body["colors"])).is_greater_equal(10)
 	assert_int(int(body["colors"])).is_less_equal(14)
-	assert_int(int(body["visible"])).is_equal(58724)
+	assert_int(int(body["visible"])).is_equal(58716)
 	assert_int(int(weapon["semi"])).is_equal(0)
 	assert_int(int(weapon["colors"])).is_greater_equal(10)
 	assert_int(int(weapon["colors"])).is_less_equal(14)
 	print("T1_1_PALETTE hm_body_colors=%d visible=%d semi=%d hm_weapon_colors=%d" % [
 		int(body["colors"]), int(body["visible"]), int(body["semi"]), int(weapon["colors"]),
+	])
+
+
+func test_hermo_body_frame_visible_heights_stay_within_68_to_82_px() -> void:
+	var body := _png_palette_stats("res://assets/sprites/player/catgirl_body_96_sheet.png")
+	var heights: Array = body["heights"]
+	assert_int(heights.size()).is_equal(27)
+	for height: Variant in heights:
+		assert_int(int(height)).is_greater_equal(68)
+		assert_int(int(height)).is_less_equal(82)
+	assert_int(int(heights[0])).is_equal(77)
+	assert_int(int(heights[17])).is_equal(82)
+	var minimum := 999
+	var maximum := 0
+	for height: Variant in heights:
+		minimum = mini(minimum, int(height))
+		maximum = maxi(maximum, int(height))
+	print("T1_1_HEIGHT frames=%s min=%d max=%d f17=%d" % [
+		str(heights), minimum, maximum, int(heights[17]),
 	])
 
 

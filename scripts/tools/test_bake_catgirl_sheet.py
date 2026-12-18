@@ -18,8 +18,8 @@ import bake_catgirl_sheet as baker
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
 
-def _raw_sheet(source: Image.Image, disable_effects: bool = False) -> Image.Image:
-    """Render the pre-quantization body sheet from the anchor, optionally without action FX."""
+def _raw_sheet(source: Image.Image, disable_effects: bool = False, trim: bool = True) -> Image.Image:
+    """Render the pre-quantization body sheet from the anchor, optionally without FX/trim."""
     saved = (baker.draw_dust, baker.draw_air_ring, baker.draw_hit_spark)
     if disable_effects:
         baker.draw_dust = lambda *args, **kwargs: None
@@ -29,6 +29,8 @@ def _raw_sheet(source: Image.Image, disable_effects: bool = False) -> Image.Imag
         poses, _, _, _, _, _ = baker.build_all_poses(source)
     finally:
         baker.draw_dust, baker.draw_air_ring, baker.draw_hit_spark = saved
+    if trim:
+        baker.trim_jump_frame_crown(poses)
     sheet = Image.new(
         "RGBA", (baker.SHEET_COLS * baker.CELL_W, baker.SHEET_ROWS * baker.CELL_H), (0, 0, 0, 0)
     )
@@ -54,6 +56,7 @@ class TestBakeCatgirlSheet(unittest.TestCase):
         cls.weapon_sheet = Image.open(cls.output_root / cls.meta["weapon_sheet"]["path"]).convert("RGBA")
         cls.raw_sheet = _raw_sheet(cls.source)
         cls.raw_no_fx_sheet = _raw_sheet(cls.source, disable_effects=True)
+        cls.raw_untrimmed_sheet = _raw_sheet(cls.source, trim=False)
 
     def test_pose_count_and_dimensions(self) -> None:
         self.assertTrue(self.meta["body_is_weapon_free"])
@@ -109,6 +112,59 @@ class TestBakeCatgirlSheet(unittest.TestCase):
             self.assertEqual(raw_cell.getbbox(), cell.getbbox())
             self.assertLessEqual(cell.getbbox()[3], 96)
             self.assertEqual(len(frame["hand_anchor"]), 2)
+
+    def test_visible_height_stays_within_68_to_82_px_for_all_27_frames(self) -> None:
+        heights = []
+        for frame in self.meta["frames"]:
+            x, y, w, h = frame["rect"]
+            bbox = self.body_sheet.crop((x, y, x + w, y + h)).getbbox()
+            self.assertIsNotNone(bbox)
+            heights.append(bbox[3] - bbox[1])
+        self.assertEqual(len(heights), 27)
+        self.assertTrue(all(68 <= height <= 82 for height in heights), heights)
+        self.assertEqual(heights[17], 82)
+        self.assertEqual(self.meta["pivot_in_cell"], [48, 86])
+        self.assertEqual(
+            self.meta["actions"]["jump"]["cues"],
+            [[16, 3], [17, 7], [18, 6], [19, 8], [20, 5], [21, 4]],
+        )
+
+    def test_f17_edge_trim_only_touches_top_two_rows_and_keeps_feet_grip_and_fx(self) -> None:
+        rect = (768, 96, 864, 192)
+        untrimmed = self.raw_untrimmed_sheet.crop(rect)
+        delivered = self.body_sheet.crop(rect)
+        self.assertEqual(untrimmed.getbbox(), (14, 3, 72, 87))
+        self.assertEqual(delivered.getbbox(), (14, 5, 72, 87))
+        self.assertEqual(self.raw_no_fx_sheet.crop(rect).tobytes(), self.raw_sheet.crop(rect).tobytes())
+        raw_alpha = untrimmed.getchannel("A").tobytes()
+        delivered_alpha = delivered.getchannel("A").tobytes()
+        for y in range(96):
+            for x in range(96):
+                index = y * 96 + x
+                if y < baker.F17_MAX_TOP_ROW:
+                    self.assertEqual(delivered_alpha[index], 0)
+                elif y > baker.F17_MAX_TOP_ROW:
+                    self.assertEqual(
+                        delivered_alpha[index],
+                        255 if raw_alpha[index] >= baker.BODY_OPAQUE_THRESHOLD else 0,
+                    )
+        # Newly exposed top row is sealed with the existing dark ear outline colours.
+        px = delivered.load()
+        for x in range(96):
+            r, g, b, a = px[x, baker.F17_MAX_TOP_ROW]
+            if a > 0:
+                self.assertIn((r, g, b), baker.DARK_OUTLINES)
+        # F17 grip/pivot metadata stay unchanged; F18 air-ring FX is untouched.
+        self.assertEqual(self.meta["frames"][17]["hand_anchor"], [58, 58])
+        self.assertEqual(self.meta["frames"][17]["head_offset"], [5, -6])
+        self.assertEqual(self.meta["pivot_in_cell"], [48, 86])
+        f18_rect = (0, 192, 96, 288)
+        self.assertNotEqual(self.raw_sheet.crop(f18_rect).tobytes(),
+                            self.raw_no_fx_sheet.crop(f18_rect).tobytes())
+        f18_alpha = self.raw_sheet.crop(f18_rect).getchannel("A").tobytes()
+        f18_delivered_alpha = self.body_sheet.crop(f18_rect).getchannel("A").tobytes()
+        self.assertEqual(f18_delivered_alpha,
+                         bytes(255 if value >= baker.BODY_OPAQUE_THRESHOLD else 0 for value in f18_alpha))
 
     def test_action_effects_pixels_are_retained(self) -> None:
         raw_full = self.raw_sheet.getchannel("A").tobytes()

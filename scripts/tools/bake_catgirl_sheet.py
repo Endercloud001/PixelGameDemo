@@ -110,6 +110,13 @@ BODY_PALETTE: Tuple[Tuple[int, int, int], ...] = (
     (178, 165, 155),  # 落尘暖灰（动作特效）
 )
 BODY_OPAQUE_THRESHOLD = 96
+# 正式规格 §2 主体可见高度 68–82 px。F17（跳跃第 2 帧）原始 bbox 顶端在第 3 行、
+# 脚底仍到第 86 行（bbox bottom 87），高度 84 px 超限 2 px；这里只裁掉该帧顶边
+# 第 3–4 行的头发/耳尖 2 px，并用原耳廓暗色封住新顶边。
+F17_INDEX = 17
+F17_MAX_TOP_ROW = 5  # bbox bottom 87 - 82 px
+EAR_OUTLINE = (57, 29, 37, 255)
+DARK_OUTLINES = ((36, 25, 38), (57, 29, 37))
 
 
 def roundi(v: float) -> int:
@@ -700,6 +707,24 @@ def _save_indexed_png_4bit(img: Image.Image, palette: bytes, out_path: Path) -> 
     )))
 
 
+def trim_jump_frame_crown(poses: Sequence[Image.Image]) -> None:
+    """Trim the top 2 px edge of F17 so the cell visible height is 82 px.
+
+    Only rows above `F17_MAX_TOP_ROW` are removed; feet (bbox bottom 87), hand anchors,
+    action FX and frame timing are untouched. The newly exposed ear top row is
+    re-outlined with the anchor's existing dark ear outline colour.
+    """
+    pose = poses[F17_INDEX]
+    px = pose.load()
+    for y in range(F17_MAX_TOP_ROW):
+        for x in range(CELL_W):
+            px[x, y] = (0, 0, 0, 0)
+    for x in range(CELL_W):
+        r, g, b, a = px[x, F17_MAX_TOP_ROW]
+        if a > 0 and (r, g, b) not in DARK_OUTLINES:
+            px[x, F17_MAX_TOP_ROW] = EAR_OUTLINE
+
+
 def apply_palette(img: Image.Image, palette: Sequence[Tuple[int, int, int]]) -> Image.Image:
     """Map every visible pixel to the nearest palette RGB while keeping the alpha mask."""
     rgba = img.convert("RGBA")
@@ -1005,6 +1030,7 @@ def bake(repo_root: Path, contact_sheet_path: Optional[Path] = None) -> dict:
 
     source = Image.open(anchor_path).convert("RGBA")
     poses, head_offsets, hand_anchors, sword_transforms, rear_transforms, parts = build_all_poses(source)
+    trim_jump_frame_crown(poses)
 
     body_sheet = Image.new("RGBA", (SHEET_COLS * CELL_W, SHEET_ROWS * CELL_H), (0, 0, 0, 0))
     for i, pose in enumerate(poses):

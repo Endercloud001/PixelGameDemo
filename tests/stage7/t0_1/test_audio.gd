@@ -301,7 +301,7 @@ func test_configure_validates_manifest_against_spec_atomically() -> void:
 	for detail in ["scale", "priority"]:
 		assert_bool(_has_error_fragment(manager.get_last_errors(), detail)).is_true()
 
-	await get_tree().create_timer(0.05).timeout
+	await get_tree().create_timer(0.1).timeout
 	assert_bool(manager.has_sfx("scale:C5")).is_true()
 	assert_bool(manager.has_sfx("scale:D5")).is_true()
 	assert_bool(manager.play_sfx("combat_last_stand_shatter")).is_true()

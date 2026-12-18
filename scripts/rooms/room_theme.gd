@@ -1,16 +1,8 @@
 class_name RoomTheme
 extends RefCounted
 
-## 二层场景变体的共享地形主题（阶段 5 T1a）。
-##
-## `route.variant`（fantasy_beast / robot）只切换**视觉主题**：背景、地板/墙体/
-## 单向平台的着色与主题装饰。地板、墙体与平台的碰撞体、位置和尺寸完全不参与
-## 主题切换，因此两个变体共用同一套静态碰撞布局，`schema_version=2` 与
-## `route_version=1` 都不需要迁移。
-##
-## 主题是纯常量表：同一变体永远得到同一份颜色与装饰，再由确定性路线保证
-## 同种子复现。首层/三层（空变体）使用 `default`，其颜色与既有房间场景一致，
-## 保证首层回归零变化。
+## 主题按楼层、路线变体与节点类型解析。五个正式入口暂借三组原型色板与瓦片，
+## 只切换视觉，碰撞形状、平台位置和存档中的路线变体保持不变。
 
 const DEFAULT := "default"
 const FANTASY_BEAST := "fantasy_beast"
@@ -70,7 +62,28 @@ const THEMES := {
 
 ## 未知主题回落默认主题；首层/三层空变体也走这里。
 static func normalize(theme_id: String) -> String:
-	return theme_id if IDS.has(theme_id) else DEFAULT
+	return theme_id if IDS.has(theme_id) or ArtCatalog.THEMES.has(theme_id) else DEFAULT
+
+
+static func for_node(floor_index: int, variant: String, node_type: String) -> String:
+	match floor_index:
+		0:
+			return "l1_ancient"
+		1:
+			if variant == ROBOT:
+				return "l2b_boss_industrial" if node_type == RouteGenerator.TYPE_BOSS else "l2b_lab"
+			if variant == FANTASY_BEAST:
+				return "l2a_baroque"
+		2:
+			return "l3_ancient_city"
+	return DEFAULT
+
+
+static func _prototype(theme_id: String) -> String:
+	if not ArtCatalog.THEMES.has(theme_id):
+		return normalize(theme_id)
+	var themes: Dictionary = ArtCatalog.read_catalog().get("themes", {})
+	return themes.get(theme_id, {}).get("prototype_theme", DEFAULT)
 
 
 ## `route.variant` → 主题 ID。空变体（首层/三层）与未知值都回落默认主题。
@@ -85,7 +98,7 @@ static func from_variant(variant: String) -> String:
 
 ## 主题的一份独立副本（颜色 + 装饰列表），调用方修改不会污染常量表。
 static func snapshot(theme_id: String) -> Dictionary:
-	var theme: Dictionary = (THEMES[normalize(theme_id)] as Dictionary).duplicate(true)
+	var theme: Dictionary = (THEMES[_prototype(theme_id)] as Dictionary).duplicate(true)
 	return theme
 
 
@@ -104,7 +117,7 @@ static func get_tileset_spec(theme_id: String, meta_path: String = TILESET_META_
 	if not (parsed is Dictionary):
 		return {}
 	var themes: Dictionary = (parsed as Dictionary).get("themes", {})
-	var normalized := normalize(theme_id)
+	var normalized := _prototype(theme_id)
 	var entry: Variant = themes.get(normalized, {})
 	return (entry as Dictionary).duplicate(true) if entry is Dictionary else {}
 

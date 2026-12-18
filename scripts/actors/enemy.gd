@@ -226,6 +226,8 @@ var _windup_total_ticks: int = 0
 var _telegraph_active: bool = false
 var _telegraph_progress: float = 0.0
 var _telegraph_direction: int = -1
+var _sprite: AnimatedSprite2D
+var _sprite_sheet := {}
 var _modular_rig: ModularRigController
 var _modular_rig_meta_path := ""
 var _world_scale := 1.0
@@ -258,7 +260,6 @@ func _ready() -> void:
 func reset_for_spawn() -> void:
 	_kind = KIND_CHASER
 	_profile = {}
-	clear_modular_rig()
 	_reset_telegraph()
 	_statuses.clear()
 	_status_tick = 0
@@ -296,7 +297,6 @@ func set_kind(kind: String) -> void:
 		kind = KIND_CHASER
 	_kind = kind
 	_profile = {}
-	clear_modular_rig()
 	_reset_telegraph()
 	status_duration_scale = _duration_scales.get(_kind, 1.0)
 	_behavior_state = BEHAVIOR_CHASE
@@ -321,6 +321,12 @@ func apply_profile(profile: Dictionary) -> bool:
 	if not error.is_empty():
 		push_warning("敌人实例配置被拒绝：%s" % error)
 		return false
+	var sheet := {}
+	if profile.has("sprite_meta"):
+		sheet = SpriteMetadataLoader.load_character_sheet(profile.sprite_meta)
+		if not sheet.error.is_empty() or not sheet.sprite_frames.has_animation(&"idle"):
+			return false
+	_sprite_sheet = sheet
 	_profile = profile.duplicate(true)
 	_reset_telegraph()
 	_apply_kind_cooldowns()
@@ -1220,6 +1226,14 @@ func _set_eye(eye: ColorRect, rect: Rect2) -> void:
 
 ## 外观分两步：先按 KIND 铺默认原型，再叠加实例配置；没有实例配置时第二步无操作。
 func _refresh_visual() -> void:
+	if _sprite != null:
+		_visual.remove_child(_sprite)
+		_sprite.queue_free()
+		_sprite = null
+	if not _profile.has("sprite_meta"):
+		_sprite_sheet.clear()
+	if _profile.is_empty():
+		clear_modular_rig()
 	_apply_kind_visual()
 	_apply_profile_visual()
 
@@ -1263,6 +1277,22 @@ func _sync_modular_rig_pose() -> void:
 
 func _apply_profile_visual() -> void:
 	if _visual == null or _profile.is_empty():
+		return
+	if _profile.has("sprite_meta"):
+		if _sprite == null:
+			clear_modular_rig()
+			_sprite = AnimatedSprite2D.new()
+			_sprite.name = "EnemySprite"
+			_sprite.use_parent_material = true
+			_sprite.centered = false
+			_sprite.offset = _sprite_sheet.pivot_offset
+			_sprite.sprite_frames = _sprite_sheet.sprite_frames
+			_visual.add_child(_sprite)
+			_sprite.play(&"idle")
+		_sync_collision_shape_size(get_body_size())
+		_sprite.position.y = get_body_size().y * 0.5
+		for part in ["Body", "Outline", "Patch", "EyeLeft", "EyeRight"]:
+			_visual.get_node(part).visible = false
 		return
 	if _profile.has("modular_rig_meta"):
 		var rig_path := str(_profile["modular_rig_meta"])

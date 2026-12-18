@@ -3,7 +3,7 @@ extends Node2D
 ## 按键：1=default 2=fantasy_beast 3=robot
 
 const META_PATH := "res://assets/sprites/tiles/room_tileset_32_meta.json"
-const CATGIRL_PATH := "res://assets/sprites/player/catgirl_anchor_96.png"
+const CATGIRL_PATH := "res://assets/sprites/player/catgirl_96_meta.json"
 const THEME_IDS := ["default", "fantasy_beast", "robot"]
 
 var _meta: Dictionary = {}
@@ -27,7 +27,7 @@ func _ready() -> void:
 		if not rel.is_empty():
 			_textures[tid] = load("res://" + rel) as Texture2D
 
-	var cat_tex := load(CATGIRL_PATH) as Texture2D
+	var cat_tex := SpriteMetadataLoader.load_character_sheet(CATGIRL_PATH)["sprite_frames"].get_frame_texture(&"idle", 0) as Texture2D
 	_cat_floor = Sprite2D.new()
 	_cat_floor.texture = cat_tex
 	_cat_floor.centered = false

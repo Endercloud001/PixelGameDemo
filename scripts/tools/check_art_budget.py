@@ -2,7 +2,7 @@
 """Global APK art budget and art_spec.json compliance gate.
 
 Checks the registered player, enemy and Boss PNGs and room tiles against
-`data/art_spec.json`, and sums the PNG footprint under `assets/sprites/`.
+`data/art_spec.json`, and sums the PNG footprint across the runtime project.
 
 Exits 0 on pass, 1 on any violation.
 """
@@ -10,11 +10,12 @@ Exits 0 on pass, 1 on any violation.
 from __future__ import annotations
 
 import argparse
-import json
 import re
 import sys
 from pathlib import Path, PurePosixPath
 from typing import List, Tuple
+
+from art_catalog import load_catalog
 
 
 ENEMY_SPRITES_DIR = "assets/sprites/enemies"
@@ -88,29 +89,25 @@ def evaluate_art_budget(repo_root: Path) -> Tuple[bool, List[str], dict]:
     if not spec_path.exists():
         return False, ["缺少美术规格契约 data/art_spec.json"], {}
 
-    spec = json.loads(spec_path.read_text(encoding="utf-8"))
+    try:
+        spec = load_catalog(repo_root)
+    except (OSError, ValueError, KeyError, TypeError) as error:
+        return False, [str(error)], {}
     errors: List[str] = []
     tiers = spec["canvas_tiers"]
     total_limit = int(spec["apk_art_budget"]["total_art_budget_bytes"])
 
     # 1. Check registered player sheets
-    cat = spec.get("player_catgirl", {})
-    body_p = repo_root / cat["body_sheet_png"]
-    weap_p = repo_root / cat["weapon_sheet_png"]
-    if not body_p.exists():
-        errors.append(f"缺少玩家主体图集: {cat['body_sheet_png']}")
-    elif body_p.stat().st_size > tiers["playable_character"]["max_bytes_body_sheet"]:
-        errors.append(
-            f"{cat['body_sheet_png']} 超出上限: {body_p.stat().st_size} B > "
-            f"{tiers['playable_character']['max_bytes_body_sheet']} B"
-        )
-    if not weap_p.exists():
-        errors.append(f"缺少玩家武器叠层图集: {cat['weapon_sheet_png']}")
-    elif weap_p.stat().st_size > tiers["playable_character"]["max_bytes_weapon_sheet"]:
-        errors.append(
-            f"{cat['weapon_sheet_png']} 超出上限: {weap_p.stat().st_size} B > "
-            f"{tiers['playable_character']['max_bytes_weapon_sheet']} B"
-        )
+    # anchor_png 仅用于离线比对，不得作为运行时图集。
+    for row in spec["playable_characters"].values():
+        for outfit in row.get("outfits", {}).values():
+            for layer in ("body", "weapon"):
+                path = repo_root / outfit[layer + "_sheet_png"]
+                limit = tiers["playable_character"]["max_bytes_" + layer + "_sheet"]
+                if not path.is_file() or path.resolve().is_relative_to((repo_root / "docs").resolve()):
+                    errors.append(f"缺少运行时图集或引用了离线图: {path}")
+                elif path.stat().st_size > limit:
+                    errors.append(f"{path} 超出上限: {path.stat().st_size} B > {limit} B")
 
     errors.extend(check_enemy_sprites(repo_root, spec))
 
@@ -134,12 +131,16 @@ def evaluate_art_budget(repo_root: Path) -> Tuple[bool, List[str], dict]:
                     f"{tp.stat().st_size} B > {tiers['tile']['max_bytes_per_theme']} B"
                 )
 
-    # 3. Sum the PNG files under assets/sprites/.
-    sprites_dir = repo_root / "assets/sprites"
+    # Godot exports all resources. Count by physical path, independent of manifest keys.
     shipped_pngs = []
     total_bytes = 0
-    if sprites_dir.exists():
-        for png in sorted(sprites_dir.rglob("*.png")):
+    offline = {"addons", "tests", "reports", "docs", "android", "build", "art_work", "third_party"}
+    for entry in sorted(repo_root.iterdir()):
+        if entry.name.startswith(".") or entry.name in offline:
+            continue
+        for png in sorted(entry.rglob("*")) if entry.is_dir() else [entry]:
+            if png.suffix.lower() != ".png" or not png.is_file():
+                continue
             rel = png.relative_to(repo_root).as_posix()
             size = png.stat().st_size
             shipped_pngs.append({"path": rel, "bytes": size})

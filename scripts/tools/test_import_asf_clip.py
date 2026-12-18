@@ -1,6 +1,7 @@
 """Exercise the ASF importer through its CLI, including the real PNG budget gate."""
 
 import json
+import shutil
 import os
 from pathlib import Path
 import subprocess
@@ -145,20 +146,26 @@ class TestImportAsfClip(unittest.TestCase):
     def test_registration_and_budget_rollback(self):
         self.loose_frames()
         spec = json.loads(self.spec.read_text(encoding="utf-8"))
-        spec["boss_prototypes"] = {}
-        spec["enemy_sprites"] = {}
+        shutil.copytree(ROOT / "data/art", self.root / "data/art")
+        self.part = self.root / "data/art/floors/l1.json"
+        row = json.loads((self.root / "data/art/characters/hermo.json").read_text(encoding="utf-8"))
+        player = row["outfits"]["default"]
+        for path in (row["anchor_png"], player["meta_json"]):
+            (self.root / path).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(ROOT / path, self.root / path)
+        self.part.write_text(json.dumps({"enemy_sprites": {}, "boss_prototypes": {}}))
         for key in ("body_sheet_png", "weapon_sheet_png"):
-            path = self.root / spec["player_catgirl"][key]
+            path = self.root / player[key]
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(b"x")
         self.spec.write_text(json.dumps(spec), encoding="utf-8")
         self.convert("--register-art-spec", gate=True)
-        updated = json.loads(self.spec.read_text(encoding="utf-8"))
+        updated = json.loads(self.part.read_text(encoding="utf-8"))
         self.assertEqual(updated["enemy_sprites"]["bat"], dict(
-            tier="regular_enemy", pngs=[self.sheet.relative_to(self.root).as_posix()]))
+            tier="regular_enemy", meta_json=self.meta.relative_to(self.root).as_posix(), pngs=[self.sheet.relative_to(self.root).as_posix()]))
         spec["canvas_tiers"]["regular_enemy"]["max_bytes_per_enemy"] = 1
         self.spec.write_text(json.dumps(spec), encoding="utf-8")
-        previous = {p: p.read_bytes() for p in (self.sheet, self.meta, self.spec)}
+        previous = {p: p.read_bytes() for p in (self.sheet, self.meta, self.spec, self.part)}
         self.convert("--register-art-spec", "--pivot", "12,12", gate=True, error="1 B")
         for path, data in previous.items():
             self.assertEqual(path.read_bytes(), data)

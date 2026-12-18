@@ -342,6 +342,21 @@ func get_player() -> Player:
 	return _player
 
 
+## 分层策略只描述本次进战，特殊遭遇通过各自的装配函数接管。
+func configure_battle(plan: Dictionary) -> void:
+	configure_scene_theme(plan.theme)
+	if plan.has("configure"):
+		plan.configure.call(self)
+		return
+	var profiles: Array = plan.get("profiles", []).duplicate(true)
+	if plan.has("rig_id"):
+		if profiles.is_empty():
+			profiles.append({})
+		var rig: Dictionary = ArtCatalog.read_catalog().bosses[plan.rig_id]
+		profiles[0]["modular_rig_meta"] = "res://" + str(rig.meta_json)
+	configure_wave(plan.get("kinds", [Enemy.KIND_CHASER]), [], profiles)
+
+
 ## run controller 在入树前配置本场波次；入树后调用会立即替换当前敌人。
 ##
 ## `profiles` 与 `kinds` 槽位对齐：每个槽位可带一份 `EnemyProfile` 结构的实例

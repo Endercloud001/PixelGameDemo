@@ -25,7 +25,7 @@ class TestBakeCatgirlSheet(unittest.TestCase):
         output = tempfile.TemporaryDirectory()
         cls.addClassCleanup(output.cleanup)
         cls.output_root = Path(output.name)
-        anchor = Path("assets/sprites/player/catgirl_anchor_96.png")
+        anchor = Path("docs/images/anchors/catgirl_anchor_96.png")
         (cls.output_root / anchor.parent).mkdir(parents=True)
         shutil.copyfile(REPO_ROOT / anchor, cls.output_root / anchor)
         cls.meta = baker.bake(cls.output_root)

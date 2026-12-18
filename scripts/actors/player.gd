@@ -201,7 +201,6 @@ var _parameters_bound := false
 @export var use_catgirl_sprite: bool = false
 @export var restrict_ranged_while_moving_or_airborne: bool = false
 
-const CATGIRL_META_PATH := "res://assets/sprites/player/catgirl_96_meta.json"
 const CATGIRL_WEAPON_ORDER: Array[String] = ["longsword", "dual_blades", "bow", "staff"]
 
 var facing: int = 1
@@ -260,6 +259,7 @@ var _effective_invulnerability_ticks: int = DEFAULT_INVULNERABILITY_TICKS
 var _effective_max_health: int = DEFAULT_MAX_HEALTH
 var _crit_rng := RandomNumberGenerator.new()
 
+var _appearance_meta := ""
 var _catgirl_enabled := false
 var _catgirl_root: Node2D
 var _catgirl_body: AnimatedSprite2D
@@ -529,21 +529,40 @@ func sync_collision_shape_to_body_box() -> void:
 		_catgirl_root.position = Vector2(0.0, box.end.y)
 
 
-func enable_catgirl_sprite(meta_path: String = CATGIRL_META_PATH) -> bool:
+func enable_catgirl_sprite(meta_path: String = "") -> bool:
 	if _visual == null:
 		return false
-	if _catgirl_enabled:
+	if meta_path.is_empty():
+		meta_path = ArtCatalog.appearance("hermo", "default").get("meta_path", "")
+	if meta_path.is_empty():
+		return false
+	if _catgirl_enabled and _appearance_meta == meta_path:
 		return true
 	var loaded := SpriteMetadataLoader.load_character_sheet(meta_path)
 	if not str(loaded.get("error", "")).is_empty():
 		push_warning("猫娘精灵加载失败，回退占位色块：%s" % str(loaded["error"]))
 		return false
 	var meta: Dictionary = loaded["meta"]
-	_catgirl_weapon_frames.clear()
+	var weapons := {}
 	for w_id: String in CATGIRL_WEAPON_ORDER:
 		var wf := SpriteMetadataLoader.load_weapon_sprite_frames(meta, w_id)
-		if wf != null:
-			_catgirl_weapon_frames[w_id] = wf
+		if wf == null:
+			return false
+		weapons[w_id] = wf
+	_catgirl_weapon_frames = weapons
+	_appearance_meta = meta_path
+	if _catgirl_enabled:
+		var animation := _catgirl_body.animation
+		var frame := _catgirl_body.frame
+		var progress := _catgirl_body.frame_progress
+		_catgirl_body.sprite_frames = loaded["sprite_frames"]
+		_catgirl_body.offset = loaded["pivot_offset"]
+		_catgirl_weapon.offset = loaded["pivot_offset"]
+		_catgirl_body.play(animation)
+		_catgirl_body.set_frame_and_progress(frame, progress)
+		_catgirl_weapon_id = ""
+		_sync_catgirl_weapon_frames()
+		return true
 	_catgirl_root = Node2D.new()
 	_catgirl_root.name = "CatgirlSpriteRoot"
 	_catgirl_root.position = Vector2(0.0, body_box.end.y)
@@ -1402,8 +1421,13 @@ func get_window_readings() -> Dictionary:
 
 
 func apply_character_skin(character: String, skin: String) -> void:
-	if _catgirl_enabled:
-		CharacterSkinCatalog.apply_skin(_catgirl_body, character, skin)
+	if not _catgirl_enabled:
+		return
+	var appearance := ArtCatalog.appearance(character, skin)
+	if appearance.is_empty() or not enable_catgirl_sprite(appearance.meta_path):
+		return
+	# 过渡期保留阶段 6 旧档的色调。正式服饰使用图集原色。
+	CharacterSkinCatalog.apply_skin(_catgirl_body, character, skin if skin != appearance.outfit_id else "default")
 
 
 func get_body_frame() -> Texture2D:

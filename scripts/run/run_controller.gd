@@ -9,7 +9,6 @@ signal terminal_receipt_saved(save_record: Dictionary)
 ## 菜单点击不会变成战斗里的攻击按下沿。
 
 const ROOM_SCENE := preload("res://scenes/rooms/room_01_scale2x.tscn")
-const CHIMERA_RIG_META := "res://assets/sprites/enemies/chimera_boss_parts_meta.json"
 const PLAYABLE_TYPES: Array = [
 	RouteGenerator.TYPE_COMBAT,
 	RouteGenerator.TYPE_ELITE,
@@ -38,6 +37,7 @@ const SUMMARY_NO_MARKS := "无"
 const NORMAL_FRAME_COLOR := Color(0.1, 0.09, 0.13, 1)
 const FOCUS_FRAME_COLOR := Color(1.0, 0.95, 0.55, 1)
 
+var battle_catalog := BattleCatalog.new()
 var _catalog: Array = []
 var _route: Array = []
 var _run_state: RunState
@@ -485,32 +485,8 @@ static func battle_wave_kinds(
 	seed_value: int, floor_index: int, node_index: int, node_type: String,
 	route_variant: String = "",
 ) -> Array[String]:
-	if floor_index <= 0:
-		return _floor_one_wave_kinds(seed_value, floor_index, node_index, node_type)
-	var plan := EnemyWaveCatalog.wave_for(
-		seed_value, floor_index, node_index, node_type, route_variant
-	)
-	if plan.is_empty():
-		return _kind_list([Enemy.KIND_CHASER])
-	return _kind_list(plan["kinds"])
-
-
-static func _floor_one_wave_kinds(
-	seed_value: int, floor_index: int, node_index: int, node_type: String
-) -> Array[String]:
-	match node_type:
-		RouteGenerator.TYPE_ELITE:
-			return _kind_list([Enemy.KIND_ELITE])
-		RouteGenerator.TYPE_BOSS:
-			return _kind_list([Enemy.KIND_CHIMERA_BOSS])
-	var roll := absi(hash("%d:battle:%d:%d" % [seed_value, floor_index, node_index]))
-	match roll % 3:
-		0:
-			return _kind_list([Enemy.KIND_CHASER])
-		1:
-			return _kind_list([Enemy.KIND_CHASER, Enemy.KIND_PLANT])
-		_:
-			return _kind_list([Enemy.KIND_PLANT, Enemy.KIND_CHASER])
+	var plan := BattleCatalog.new().plan(seed_value, floor_index, node_index, node_type, route_variant)
+	return _kind_list(plan.get("kinds", [Enemy.KIND_CHASER]))
 
 
 ## 与 `battle_wave_kinds()` 槽位对齐的实例配置；无目录计划时返回空数组。
@@ -522,11 +498,7 @@ static func battle_wave_profiles(
 	route_variant: String = "",
 ) -> Array[Dictionary]:
 	var result: Array[Dictionary] = []
-	if floor_index <= 0:
-		return result
-	var plan := EnemyWaveCatalog.wave_for(
-		seed_value, floor_index, node_index, node_type, route_variant
-	)
+	var plan := BattleCatalog.new().plan(seed_value, floor_index, node_index, node_type, route_variant)
 	for profile: Variant in plan.get("profiles", []):
 		if profile is Dictionary:
 			result.append(profile)
@@ -539,12 +511,12 @@ static func battle_contact_damage(floor_index: int, node_type: String) -> int:
 	return 10
 
 
-## 进战主题：按当前节点坐标读取既有 `route.variant`。二层映射到
-## `fantasy_beast` / `robot` 主题；首层与三层（空变体）以及未知值都使用默认主题。
-## 只切换视觉，碰撞布局与存档格式（schema 2 / route 1）都不变。
+## 路线仍使用旧变体，主题另按楼层与节点类型解析。
 static func battle_theme_id(route: Array, floor_index: int, node_index: int) -> String:
 	var entry := RouteGenerator.node_at(route, floor_index, node_index)
-	return RoomTheme.from_variant(str(entry.get("variant", "")))
+	if entry.is_empty():
+		return RoomTheme.DEFAULT
+	return RoomTheme.for_node(floor_index, str(entry.get("variant", "")), str(entry.get("type", "")))
 
 
 static func _kind_list(kinds: Array) -> Array[String]:
@@ -1236,23 +1208,8 @@ func _enter_battle(node_type: String = RouteGenerator.TYPE_COMBAT) -> void:
 	_room = ROOM_SCENE.instantiate() as BattleRoom
 	_room.wave_spawned.connect(_on_wave_spawned)
 	_room.set_node_mode(true)
-	# 进战按当前节点坐标读取既有 route.variant，切换二层共享地形主题外观。
-	_room.configure_scene_theme(battle_theme_id(_route, floor_index, node_index))
-	if floor_index == RouteGenerator.FLOOR_2_INDEX and node_type == RouteGenerator.TYPE_BOSS \
-			and route_variant == RouteGenerator.VARIANT_ROBOT:
-		_room.configure_robot_boss()
-	else:
-		var kinds := battle_wave_kinds(
-			_run_state.seed_value, floor_index, node_index, node_type, route_variant
-		)
-		var profiles := battle_wave_profiles(
-			_run_state.seed_value, floor_index, node_index, node_type, route_variant
-		)
-		if node_type == RouteGenerator.TYPE_BOSS and floor_index < RouteGenerator.FLOOR_COUNT - 1:
-			if profiles.is_empty():
-				profiles.append({})
-			profiles[0]["modular_rig_meta"] = CHIMERA_RIG_META
-		_room.configure_wave(kinds, [], profiles)
+	var plan := battle_catalog.plan(_run_state.seed_value, floor_index, node_index, node_type, route_variant)
+	_room.configure_battle(plan)
 	_room_slot.add_child(_room)
 	_room.get_node("TouchControls/Settings").bind_codex(_settlement)
 	_room.parameters.edit(

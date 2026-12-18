@@ -1,0 +1,93 @@
+{
+  "id": "hermo",
+  "anchor_png": "docs/images/anchors/catgirl_anchor_96.png",
+  "outfits": {
+    "default": {
+      "body_sheet_png": "assets/sprites/player/catgirl_body_96_sheet.png",
+      "weapon_sheet_png": "assets/sprites/player/catgirl_weapons_96_sheet.png",
+      "meta_json": "assets/sprites/player/catgirl_96_meta.json",
+      "pose_count": 27,
+      "weapon_slots": [
+        "longsword",
+        "dual_blades",
+        "bow",
+        "staff"
+      ],
+      "actions": {
+        "idle": {
+          "frames": [
+            0,
+            1,
+            2,
+            1
+          ],
+          "loop": true
+        },
+        "run": {
+          "frames": [
+            3,
+            4,
+            5,
+            6,
+            7,
+            8
+          ],
+          "loop": true
+        },
+        "stop": {
+          "frames": [
+            9,
+            10,
+            11
+          ],
+          "loop": false
+        },
+        "attack": {
+          "frames": [
+            12,
+            13,
+            14,
+            15
+          ],
+          "loop": false
+        },
+        "jump": {
+          "frames": [
+            16,
+            17,
+            18,
+            19,
+            20,
+            21
+          ],
+          "loop": false
+        },
+        "land": {
+          "frames": [
+            19,
+            20,
+            21
+          ],
+          "loop": false
+        },
+        "hurt": {
+          "frames": [
+            22,
+            23,
+            24
+          ],
+          "loop": false
+        },
+        "knockback": {
+          "frames": [
+            22,
+            25,
+            26,
+            24
+          ],
+          "loop": false
+        }
+      }
+    }
+  }
+}

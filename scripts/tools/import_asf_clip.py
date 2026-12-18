@@ -195,10 +195,13 @@ def publish(args):
     if args.register_art_spec:
         if args.tier not in ("regular_enemy", "elite_enemy"):
             raise ValueError("enemy_sprites registration requires an enemy tier")
-        entry = spec.setdefault("enemy_sprites", {}).setdefault(args.entity_id, {})
+        part_path = root / spec["floors"][args.floor]
+        part = read_json(part_path)
+        entry = part["enemy_sprites"].setdefault(args.entity_id, {})
         paths = entry.get("pngs", []) if entry.get("tier") == args.tier else []
         entry.update(tier=args.tier, pngs=list(dict.fromkeys([*paths, relative])))
-        files[spec_path] = json_bytes(spec)
+        entry["meta_json"] = meta_path.relative_to(root).as_posix()
+        files[part_path] = json_bytes(part)
 
     # The budget gate inspects the actual PNG inventory. Undo every replacement on failure.
     with ExitStack() as rollback:
@@ -235,6 +238,7 @@ def main():
     parser.add_argument("--pivot", metavar="X,Y")
     parser.add_argument("--action", required=True, action="append", metavar="NAME=CLIP_DIR")
     parser.add_argument("--palette", type=Path)
+    parser.add_argument("--floor", choices=("l1", "l2a", "l2b", "l3"), default="l1")
     parser.add_argument("--register-art-spec", action="store_true")
     parser.add_argument("--art-spec-path", type=Path, default=SPEC)
     parser.add_argument("--skip-budget-check", action="store_true")

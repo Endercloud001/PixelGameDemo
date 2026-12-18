@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import json
+import shutil
 import sys
 import tempfile
 import unittest
@@ -29,10 +30,19 @@ class TestEnemyArtBudget(unittest.TestCase):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name)
-        self.spec = json.loads((REPO_ROOT / "data/art_spec.json").read_text(encoding="utf-8"))
+        shutil.copytree(REPO_ROOT / "data/art", self.root / "data/art")
+        self.part = self.root / "data/art/floors/l1.json"
+        row = json.loads((self.root / "data/art/characters/hermo.json").read_text(encoding="utf-8"))
+        player = row["outfits"]["default"]
+        for path in (row["anchor_png"], player["meta_json"]):
+            (self.root / path).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(REPO_ROOT / path, self.root / path)
+        self.spec = json.loads(self.part.read_text(encoding="utf-8"))
         self.spec["enemy_sprites"] = {}
-        (self.root / "data").mkdir()
-        player = self.spec["player_catgirl"]
+        shutil.copyfile(REPO_ROOT / "data/art_spec.json", self.root / "data/art_spec.json")
+        meta = self.spec["boss_prototypes"]["chimera_boss"]["meta_json"]
+        (self.root / meta).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(REPO_ROOT / meta, self.root / meta)
         self.write_png(player["body_sheet_png"], 1)
         self.write_png(player["weapon_sheet_png"], 1)
         # 实际 Boss 文件可以大于两类敌人配额，仍走自己的图集上限。
@@ -53,8 +63,33 @@ class TestEnemyArtBudget(unittest.TestCase):
         return paths
 
     def evaluate(self) -> tuple[bool, list[str], dict]:
-        (self.root / "data/art_spec.json").write_text(json.dumps(self.spec), encoding="utf-8")
+        self.part.write_text(json.dumps(self.spec), encoding="utf-8")
         return gate.evaluate_art_budget(self.root)
+
+    def test_moved_runtime_png_still_counts_even_with_an_unknown_field(self) -> None:
+        path = "scenes/effects/spark.PNG"
+        self.spec["unfamiliar_field"] = "res://" + path
+        self.write_png(path, 2_000_000)
+        ok, errors, summary = self.evaluate()
+        self.assertFalse(ok, errors)
+        self.assertEqual(summary["total_bytes"], 2_031_002)
+
+    def test_runtime_dependency_on_offline_anchor_is_rejected(self) -> None:
+        scene = self.root / "scenes/borrowed.tscn"
+        scene.parent.mkdir()
+        scene.write_text('[ext_resource path="res://docs/images/anchors/catgirl_anchor_96.png"]')
+        ok, errors, _ = self.evaluate()
+        self.assertFalse(ok)
+        self.assertIn("borrowed.tscn", str(errors))
+
+    def test_two_floor_ids_cannot_share_a_registration_file(self) -> None:
+        index = self.root / "data/art_spec.json"
+        spec = json.loads(index.read_text(encoding="utf-8"))
+        spec["floors"]["l3"] = spec["floors"]["l2b"]
+        index.write_text(json.dumps(spec), encoding="utf-8")
+        ok, errors, _ = self.evaluate()
+        self.assertFalse(ok, errors)
+        self.assertIn("l3", str(errors))
 
     def test_stage7_total_accepts_exact_limit_and_rejects_one_extra_byte(self) -> None:
         limit = 2_000_000

@@ -458,6 +458,8 @@ func equip_weapon(id: String) -> bool:
 	weapon_actions.configure_mechanics(_run_marks)
 	cancel_attack_input()
 	_update_slash_visual()
+	# 正常入房装备入口发生在首物理帧之前；立刻把武器层切到新武器并复制当前身体帧。
+	_sync_catgirl_weapon_frames()
 	return true
 
 
@@ -535,6 +537,8 @@ func enable_catgirl_sprite(meta_path: String = "") -> bool:
 	if meta_path.is_empty():
 		return false
 	if _catgirl_enabled and _appearance_meta == meta_path:
+		# 同 meta 路径早退时也要补齐武器层同步，避免换装调用掩盖未同步的武器显示。
+		_sync_catgirl_weapon_frames()
 		return true
 	var loaded := SpriteMetadataLoader.load_character_sheet(meta_path)
 	if not str(loaded.get("error", "")).is_empty():

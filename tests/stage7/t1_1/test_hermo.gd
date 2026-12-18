@@ -4,6 +4,7 @@ extends GdUnitTestSuite
 ## 二段跳、受击、蓄力与近战的握点对齐，以及判定与攻击时刻不漂移。
 
 const ROOM_2X := "res://scenes/rooms/room_01_scale2x.tscn"
+const RunFixture := preload("res://tests/support/run_scene_fixture.gd")
 const META_PATH := "res://assets/sprites/player/catgirl_96_meta.json"
 const META_REL := "assets/sprites/player/catgirl_96_meta.json"
 const PLAYER_ACTIONS := ["idle", "run", "stop", "attack", "jump", "land", "hurt", "knockback"]
@@ -60,6 +61,16 @@ func _assert_layer_aligned(body: AnimatedSprite2D, layer: AnimatedSprite2D) -> v
 	assert_bool(layer.flip_h == body.flip_h).is_true()
 	assert_object(body.sprite_frames.get_frame_texture(body.animation, body.frame)).is_not_null()
 	assert_object(layer.sprite_frames.get_frame_texture(layer.animation, layer.frame)).is_not_null()
+
+
+func _weapon_layer_row(layer: AnimatedSprite2D) -> int:
+	var atlas := layer.sprite_frames.get_frame_texture(layer.animation, layer.frame) as AtlasTexture
+	assert_object(atlas).is_not_null()
+	return int(atlas.region.position.y)
+
+
+func _weapon_sheet_row(weapon: String) -> int:
+	return WEAPONS.find(weapon) * 96
 
 
 func test_hermo_default_outfit_manifest_is_96_cells_27_poses_with_four_weapon_layers() -> void:
@@ -260,6 +271,62 @@ func test_hermo_runtime_rig_has_four_decoupled_weapon_layers_and_mirrors_facing(
 	await _advance(probe, 6)
 	assert_int(player.facing).is_equal(1)
 	assert_float(signf(root.global_transform.x.x)).is_equal(1.0)
+	_assert_layer_aligned(body, layer)
+
+
+func test_hermo_equip_weapon_syncs_weapon_layer_before_first_physics_frame() -> void:
+	var room := _open_room()
+	var player := room.get_player()
+	var root := player.get_node("Visual/CatgirlSpriteRoot") as Node2D
+	var body := root.get_node("CatgirlBody") as AnimatedSprite2D
+	var layer := root.get_node("CatgirlWeapon") as AnimatedSprite2D
+	# 不 await 任何物理帧：正常装备入口 equip_weapon 必须立刻换到目标武器行。
+	assert_int(_weapon_layer_row(layer)).is_equal(_weapon_sheet_row("longsword"))
+	for weapon: String in WEAPONS:
+		assert_bool(player.equip_weapon(weapon)).is_true()
+		assert_str(player.get_weapon_id()).is_equal(weapon)
+		assert_int(_weapon_layer_row(layer)).is_equal(_weapon_sheet_row(weapon))
+		_assert_layer_aligned(body, layer)
+
+
+func test_hermo_normal_run_equip_entry_shows_requested_weapon_before_first_tick() -> void:
+	var run := scene_runner(auto_free(RunFixture.instantiate())).scene() as RunController
+	for weapon: String in WEAPONS:
+		assert_int(run.start_run(11, -1, weapon, "hermo", "default")).is_equal(OK)
+		assert_bool(run.select_node(0, 0)).is_true()
+		var room := run.get_current_room()
+		assert_object(room).is_not_null()
+		var player := room.get_player()
+		assert_str(player.get_weapon_id()).is_equal(weapon)
+		var root := player.get_node("Visual/CatgirlSpriteRoot") as Node2D
+		var body := root.get_node("CatgirlBody") as AnimatedSprite2D
+		var layer := root.get_node("CatgirlWeapon") as AnimatedSprite2D
+		# RunController 在入房时 equip_weapon 后立刻 apply_character_skin；首物理帧前即应显示新武器。
+		assert_int(_weapon_layer_row(layer)).is_equal(_weapon_sheet_row(weapon))
+		_assert_layer_aligned(body, layer)
+		# 同一 meta 路径下的角色皮肤设置不得让已同步的武器层回退或早退。
+		player.apply_character_skin("lina", "default")
+		assert_int(_weapon_layer_row(layer)).is_equal(_weapon_sheet_row(weapon))
+		_assert_layer_aligned(body, layer)
+
+
+func test_hermo_apply_character_skin_same_meta_early_return_still_syncs_weapon_layer() -> void:
+	var room := _open_room()
+	var player := room.get_player()
+	var root := player.get_node("Visual/CatgirlSpriteRoot") as Node2D
+	var body := root.get_node("CatgirlBody") as AnimatedSprite2D
+	var layer := root.get_node("CatgirlWeapon") as AnimatedSprite2D
+	assert_bool(player.equip_weapon("staff")).is_true()
+	player.apply_character_skin("lina", "default")
+	assert_int(_weapon_layer_row(layer)).is_equal(_weapon_sheet_row("staff"))
+	# 同 meta 路径的 enable_catgirl_sprite 早退分支也要补齐武器层同步。
+	player.weapon_actions.equip("dual_blades")
+	player.apply_character_skin("gnosis", "default")
+	assert_int(_weapon_layer_row(layer)).is_equal(_weapon_sheet_row("dual_blades"))
+	_assert_layer_aligned(body, layer)
+	# 武器层同步后后续 set_weapon_id 仍保持一致。
+	assert_bool(player.set_weapon_id("bow")).is_true()
+	assert_int(_weapon_layer_row(layer)).is_equal(_weapon_sheet_row("bow"))
 	_assert_layer_aligned(body, layer)
 
 

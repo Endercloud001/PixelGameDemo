@@ -245,11 +245,16 @@ func test_combat_sfx_events_and_pickup_pentatonic_scale() -> void:
 	await get_tree().process_frame
 	assert_bool("res://assets/audio/sfx/combat/player_hurt.wav" in _active_sfx_paths(manager)).is_true()
 
+	manager.stop_all()
+	player.set_health(player.get_max_health())
 	player.set_last_stand_charges(1)
 	player._invulnerable_ticks = 0
 	player.take_damage(999, enemy.global_position)
 	await get_tree().process_frame
-	assert_bool("res://assets/audio/sfx/combat/last_stand_shatter.wav" in _active_sfx_paths(manager)).is_true()
+	var last_stand_paths := _active_sfx_paths(manager)
+	assert_int(player.get_health()).is_equal(1)
+	assert_bool("res://assets/audio/sfx/combat/last_stand_shatter.wav" in last_stand_paths).is_true()
+	assert_bool("res://assets/audio/sfx/combat/player_hurt.wav" in last_stand_paths).is_false()
 
 	# Enemy death fade
 	enemy._begin_death()
@@ -324,6 +329,147 @@ func test_real_bgm_crossfade_with_eight_sfx_keeps_warning_audible_and_limited() 
 	var limiter := AudioServer.get_bus_effect(0, 0) as AudioEffectLimiter
 	assert_float(peak).is_less_equal(db_to_linear(limiter.ceiling_db) + 0.00001)
 
+	manager.stop_all()
+	manager.load_volumes()
+	await get_tree().create_timer(0.15).timeout
+
+
+func _capture_master_frames(seconds: float) -> PackedVector2Array:
+	var capture := AudioEffectCapture.new()
+	capture.buffer_length = maxf(0.5, seconds + 0.25)
+	AudioServer.add_bus_effect(0, capture)
+	var rate := AudioServer.get_mix_rate()
+	var count := roundi(rate * seconds)
+	var deadline := Time.get_ticks_msec() + 5000
+	while not capture.can_get_buffer(count) and Time.get_ticks_msec() < deadline:
+		await get_tree().process_frame
+	var frames := capture.get_buffer(mini(count, capture.get_frames_available()))
+	AudioServer.remove_bus_effect(0, 1)
+	assert_int(frames.size()).is_equal(count)
+	assert_int(capture.get_discarded_frames()).is_zero()
+	return frames
+
+
+func test_full_health_last_stand_emits_shatter_only_while_normal_hurt_still_plays() -> void:
+	var manager := get_node("/root/AudioManager")
+	assert_bool(manager.configure()).is_true()
+
+	var room := preload("res://scenes/rooms/room_01_scale2x.tscn").instantiate() as BattleRoom
+	room.set_node_mode(true)
+	room.configure_wave([Enemy.KIND_ELITE])
+	add_child(room)
+	await get_tree().process_frame
+
+	var player := room.get_player()
+	var enemy := room.get_enemy()
+	assert_object(player).is_not_null()
+	assert_object(enemy).is_not_null()
+	assert_int(player.get_max_health()).is_greater(1)
+
+	# 1. Non-lethal hit while holding a Last Stand charge still plays player_hurt only.
+	manager.stop_all()
+	player.set_health(player.get_max_health())
+	player.set_last_stand_charges(1)
+	player._invulnerable_ticks = 0
+	assert_bool(player.take_damage(5, enemy.global_position)).is_true()
+	await get_tree().process_frame
+	var hurt_before := _active_sfx_paths(manager)
+	assert_int(player.get_last_stand_charges()).is_equal(1)
+	assert_bool("res://assets/audio/sfx/combat/player_hurt.wav" in hurt_before).is_true()
+	assert_bool("res://assets/audio/sfx/combat/last_stand_shatter.wav" in hurt_before).is_false()
+
+	# 2. Full-HP lethal damage drops health (>1 -> 1) and must play ONLY last_stand_shatter.
+	manager.stop_all()
+	player.set_health(player.get_max_health())
+	player._invulnerable_ticks = 0
+	assert_bool(player.take_damage(player.get_max_health() + 50, enemy.global_position)).is_true()
+	var immediate_paths := _active_sfx_paths(manager)
+	assert_int(player.get_health()).is_equal(1)
+	assert_int(player.get_last_stand_charges()).is_zero()
+	assert_bool("res://assets/audio/sfx/combat/last_stand_shatter.wav" in immediate_paths).is_true()
+	assert_bool("res://assets/audio/sfx/combat/player_hurt.wav" in immediate_paths).is_false()
+	await get_tree().process_frame
+	var delayed_paths := _active_sfx_paths(manager)
+	assert_bool("res://assets/audio/sfx/combat/last_stand_shatter.wav" in delayed_paths).is_true()
+	assert_bool("res://assets/audio/sfx/combat/player_hurt.wav" in delayed_paths).is_false()
+
+	# 3. Normal damage after Last Stand still plays player_hurt (no lingering suppression).
+	manager.stop_all()
+	player.set_health(player.get_max_health())
+	player._invulnerable_ticks = 0
+	assert_bool(player.take_damage(5, enemy.global_position)).is_true()
+	await get_tree().process_frame
+	var hurt_after := _active_sfx_paths(manager)
+	assert_bool("res://assets/audio/sfx/combat/player_hurt.wav" in hurt_after).is_true()
+	assert_bool("res://assets/audio/sfx/combat/last_stand_shatter.wav" in hurt_after).is_false()
+
+	room.free()
+	await get_tree().process_frame
+	manager.stop_all()
+
+
+func test_eight_sfx_pressure_with_last_stand_and_bus_mute_silence() -> void:
+	var manager := get_node("/root/AudioManager")
+	assert_bool(manager.configure()).is_true()
+
+	var room := preload("res://scenes/rooms/room_01_scale2x.tscn").instantiate() as BattleRoom
+	room.set_node_mode(true)
+	room.configure_wave([Enemy.KIND_CHIMERA_BOSS])
+	add_child(room)
+	await get_tree().process_frame
+	manager.apply_volume("Music", 1.0)
+	manager.apply_volume("SFX", 1.0)
+
+	var player := room.get_player()
+	var enemy := room.get_enemy()
+	assert_int(player.get_max_health()).is_greater(1)
+	player.set_health(player.get_max_health())
+	player.set_last_stand_charges(1)
+	player._invulnerable_ticks = 0
+
+	assert_bool(manager.play_music("forest")).is_true()
+	await get_tree().create_timer(0.08).timeout
+	assert_bool(manager.play_music("boss")).is_true()
+
+	for sfx_id: String in [
+		"longsword_swing", "longsword_impact",
+		"dual_blades_first", "dual_blades_impact",
+		"bow_release", "staff_cast", "staff_burst", "ui_menu_confirm",
+	]:
+		assert_bool(manager.play_sfx(sfx_id)).is_true()
+	# Full-HP fatal damage under 8-voice SFX pressure preempts via priority 1 without spawning player_hurt.
+	assert_bool(player.take_damage(player.get_max_health() + 50, enemy.global_position)).is_true()
+	var active := _active_sfx_paths(manager)
+	assert_int(active.size()).is_equal(8)
+	assert_bool("res://assets/audio/sfx/combat/last_stand_shatter.wav" in active).is_true()
+	assert_bool("res://assets/audio/sfx/combat/player_hurt.wav" in active).is_false()
+
+	var loud_frames := await _capture_master_frames(0.06)
+	var loud_peak := 0.0
+	for frame in loud_frames:
+		loud_peak = maxf(loud_peak, maxf(absf(frame.x), absf(frame.y)))
+	var limiter := AudioServer.get_bus_effect(0, 0) as AudioEffectLimiter
+	assert_float(loud_peak).is_greater(0.01)
+	assert_float(loud_peak).is_less_equal(db_to_linear(limiter.ceiling_db) + 0.00001)
+
+	# Muting both Music and SFX buses must produce silence on Master even under active events.
+	manager.apply_volume("Music", 0.0)
+	manager.apply_volume("SFX", 0.0)
+	assert_bool(AudioServer.is_bus_mute(AudioServer.get_bus_index("Music"))).is_true()
+	assert_bool(AudioServer.is_bus_mute(AudioServer.get_bus_index("SFX"))).is_true()
+	player.set_health(player.get_max_health())
+	player._invulnerable_ticks = 0
+	player.take_damage(5, enemy.global_position)
+	manager.play_sfx("enemy_warning")
+	await get_tree().process_frame
+	var muted_frames := await _capture_master_frames(0.06)
+	var muted_peak := 0.0
+	for frame in muted_frames:
+		muted_peak = maxf(muted_peak, maxf(absf(frame.x), absf(frame.y)))
+	assert_float(muted_peak).is_less(0.00001)
+
+	room.free()
+	await get_tree().process_frame
 	manager.stop_all()
 	manager.load_volumes()
 	await get_tree().create_timer(0.15).timeout

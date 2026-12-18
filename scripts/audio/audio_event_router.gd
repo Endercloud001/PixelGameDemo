@@ -11,11 +11,11 @@ var _active_rooms: Array[BattleRoom] = []
 var _run_controllers: Array[RunController] = []
 var _room_had_boss := {}
 var _player_health := {}
+var _player_last_stand_charges := {}
 var _player_attack_box := {}
 var _enemy_telegraph := {}
 var _enemy_dying := {}
 var _staff_beam_cast_id := -1
-var _last_stand_frame := -1
 var _last_pickup_msec := -PICKUP_RESET_MS
 var _pickup_step := -1
 var _last_run_coins := {}
@@ -36,12 +36,12 @@ func detach() -> void:
 	_run_controllers.clear()
 	_room_had_boss.clear()
 	_player_health.clear()
+	_player_last_stand_charges.clear()
 	_player_attack_box.clear()
 	_enemy_telegraph.clear()
 	_enemy_dying.clear()
 	_last_run_coins.clear()
 	_staff_beam_cast_id = -1
-	_last_stand_frame = -1
 	_pickup_step = -1
 
 
@@ -308,6 +308,7 @@ func _on_battle_room_exiting(room: BattleRoom) -> void:
 	if is_instance_valid(player):
 		var pid := player.get_instance_id()
 		_player_health.erase(pid)
+		_player_last_stand_charges.erase(pid)
 		_player_attack_box.erase(pid)
 	var ctrl := _find_run_controller_ancestor(room)
 	if ctrl == null or ctrl.is_queued_for_deletion():
@@ -423,18 +424,29 @@ func _on_damage_receipt(receipt: Dictionary, combat: RoomCombat) -> void:
 func _bind_player(player: Player) -> void:
 	var pid := player.get_instance_id()
 	_player_health[pid] = player.get_health()
+	_player_last_stand_charges[pid] = player.get_last_stand_charges()
 	_player_attack_box[pid] = player.has_attack_box() if player.is_node_ready() else false
 	var ls_cb := Callable(self, "_on_player_last_stand")
 	if not player.last_stand_triggered.is_connected(ls_cb):
 		player.last_stand_triggered.connect(ls_cb)
+	var charges_cb := Callable(self, "_on_player_last_stand_charges_changed").bind(player)
+	if not player.last_stand_charges_changed.is_connected(charges_cb):
+		player.last_stand_charges_changed.connect(charges_cb)
 	var hp_cb := Callable(self, "_on_player_health_changed").bind(player)
 	if not player.health_changed.is_connected(hp_cb):
 		player.health_changed.connect(hp_cb)
+	var exit_cb := Callable(self, "_on_player_exiting").bind(player)
+	if not player.tree_exiting.is_connected(exit_cb):
+		player.tree_exiting.connect(exit_cb, Object.CONNECT_ONE_SHOT)
 
 
 func _on_player_last_stand() -> void:
-	_last_stand_frame = Engine.get_physics_frames()
 	_manager.play_sfx("combat_last_stand_shatter")
+
+
+func _on_player_last_stand_charges_changed(remaining: int, player: Player) -> void:
+	if is_instance_valid(player):
+		_player_last_stand_charges[player.get_instance_id()] = remaining
 
 
 func _on_player_health_changed(current_health: int, _max_health: int, player: Player) -> void:
@@ -442,9 +454,21 @@ func _on_player_health_changed(current_health: int, _max_health: int, player: Pl
 		return
 	var pid := player.get_instance_id()
 	var prev_health: int = int(_player_health.get(pid, current_health))
+	var current_charges: int = player.get_last_stand_charges()
+	var prev_charges: int = int(_player_last_stand_charges.get(pid, current_charges))
 	_player_health[pid] = current_health
-	if current_health < prev_health and Engine.get_physics_frames() != _last_stand_frame:
+	_player_last_stand_charges[pid] = current_charges
+	# Player._lose_health 先于 health_changed 扣减 _last_stand_charges，随后才发 last_stand_triggered；
+	# 若本事件已消耗锁血次数，则抑制 player_hurt，避免与 last_stand_shatter 叠播。
+	if current_health < prev_health and current_charges >= prev_charges:
 		_manager.play_sfx("player_hurt")
+
+
+func _on_player_exiting(player: Player) -> void:
+	var pid := player.get_instance_id()
+	_player_health.erase(pid)
+	_player_last_stand_charges.erase(pid)
+	_player_attack_box.erase(pid)
 
 
 func _poll_room_player(room: BattleRoom) -> void:

@@ -9,6 +9,7 @@ const EXPECTED_PENDING_BGMS := [
 ]
 const EXPECTED_DELIVERED_BGMS := ["default", "forest", "boss"]
 const EXPECTED_PICKUP_NOTES := ["C5", "D5", "E5", "G5", "A5", "C6"]
+const EXIT_PROBE := "res://tests/stage7/t1_3/fixtures/audio_exit_probe.tscn"
 
 
 func _read_json(path: String) -> Dictionary:
@@ -162,6 +163,30 @@ func test_title_to_forest_to_boss_music_and_ui_sfx_mapping() -> void:
 	await get_tree().process_frame
 	manager.stop_all()
 	assert_str(manager.get_current_music_id()).is_equal("")
+
+
+func test_audio_exits_without_leaked_playbacks() -> void:
+	var output := []
+	var command := [
+		"--headless",
+		"--path",
+		ProjectSettings.globalize_path("res://"),
+		EXIT_PROBE,
+	]
+	var code := OS.execute(OS.get_executable_path(), command, output, true)
+	var text := "\n".join(output)
+	assert_int(code).is_equal(0)
+	assert_bool(text.contains("AUDIO_EXIT_PROBE ready")).is_true()
+	for forbidden: String in [
+		"ObjectDB instances leaked",
+		"resources still in use",
+		"Leaked instance:",
+		"SCRIPT ERROR:",
+		"ERROR:",
+	]:
+		assert_bool(text.contains(forbidden)).override_failure_message(
+			"退出日志不应包含 %s：\n%s" % [forbidden, text]
+		).is_false()
 
 
 func test_combat_sfx_events_and_pickup_pentatonic_scale() -> void:

@@ -30,6 +30,13 @@ ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = Path(__file__).resolve().parent / "run_android_24_nodes.py"
 GREEN = subject.RESTART_FILL_RGB
 WHITE = (235, 235, 235)
+# 主控 reports/stage7-wave1-control/preview-bdd779ffbf0d/mumu/route-smoke/
+# godot-live.log 中林海正式瓦片战斗房进入 (0,0) 后的首条状态日志。
+COORDINATOR_BATTLE_STATE_LINE = (
+    'RUN_BATTLE_STATE {"floor":0,"foes":[[1111.59985351562,-84,false],'
+    '[956.999694824219,-30,false]],"grounded":true,"hp":30,"node":0,'
+    '"shots":[],"vx":0,"x":64,"y":314}'
+)
 
 
 class WeaponCheckpointTests(unittest.TestCase):
@@ -178,9 +185,9 @@ class ForceStopResumeTests(unittest.TestCase):
         self.assertTrue(messages.empty())
         self.assertEqual(order.mock_calls, [
             call.resume(adb, mapping, "app.pkg", "app.pkg/App", entry),
-            call.enter(adb, mapping, entry),
+            call.enter(adb, mapping, entry, messages),
             call.resume(adb, mapping, "app.pkg", "app.pkg/App", entry),
-            call.enter(adb, mapping, entry),
+            call.enter(adb, mapping, entry, messages),
         ])
         self.assertEqual(record["completed_steps"], ["non_combat_checkpoint", "battle_rollback"])
         self.assertEqual(record["active_step"], "complete_reentered_battle")
@@ -362,6 +369,135 @@ class RawScreencapTests(unittest.TestCase):
             subject.raw_screencap_header_length(100, 640, 360)
 
 
+class BattleEntryStateTests(unittest.TestCase):
+    """林海正式瓦片主题下用 RUN_BATTLE_STATE 确认进战，旧主题探针保持兼容。"""
+
+    def test_parsed_state_matches_only_the_entered_floor_and_node(self):
+        self.assertTrue(
+            subject.battle_state_matches_entry(
+                COORDINATOR_BATTLE_STATE_LINE, subject.ROUTE[0]
+            )
+        )
+        self.assertFalse(
+            subject.battle_state_matches_entry(
+                COORDINATOR_BATTLE_STATE_LINE, subject.ROUTE[1]
+            )
+        )
+        self.assertFalse(
+            subject.battle_state_matches_entry(
+                'RUN_BATTLE_STATE {"floor": 1, "node": 0}', subject.ROUTE[0]
+            )
+        )
+        self.assertFalse(
+            subject.battle_state_matches_entry(
+                "RUN_BATTLE_FRAMES floor=0 node=0 fps=[60]", subject.ROUTE[0]
+            )
+        )
+        self.assertFalse(
+            subject.battle_state_matches_entry("RUN_BATTLE_STATE {broken", subject.ROUTE[0])
+        )
+
+    def test_enter_battle_accepts_state_log_for_tiled_linhai_room_without_color_probe(self):
+        mapping = subject.compute_viewport_mapping(1920, 1080)
+        tiled_floor = paint_viewport_points(
+            1920, 1080, mapping, [(x, 346) for x in (230, 320, 410)], (52, 58, 52)
+        )
+        self.assertFalse(subject.is_battle_screen(tiled_floor, mapping))
+        messages: queue.Queue = queue.Queue()
+        entry = subject.ROUTE[0]
+
+        def tap_and_enter(_adb, _mapping, vx, vy):
+            self.assertEqual((vx, vy), subject.node_tap_viewport(0, 0))
+            messages.put(COORDINATOR_BATTLE_STATE_LINE)
+
+        with patch.object(subject, "tap_viewport", side_effect=tap_and_enter) as tap, \
+                patch.object(
+                    subject, "capture_raw", return_value=tiled_floor
+                ) as capture:
+            subject.enter_battle(Mock(), mapping, entry, messages, timeout=0.1)
+        tap.assert_called_once()
+        capture.assert_not_called()
+
+    def test_enter_battle_drains_stale_state_before_tap_and_times_out_without_fresh_state(self):
+        mapping = subject.compute_viewport_mapping(640, 360)
+        messages: queue.Queue = queue.Queue()
+        # 上一次同节点尝试遗留的状态不能被当成本次进战证据。
+        messages.put(COORDINATOR_BATTLE_STATE_LINE)
+        with patch.object(subject, "tap_viewport") as tap, \
+                self.assertRaisesRegex(RuntimeError, r"Battle did not start at \(0, 0\)"):
+            subject.enter_battle(Mock(), mapping, subject.ROUTE[0], messages, timeout=0.01)
+        tap.assert_called_once()
+
+    def test_enter_battle_rejects_state_for_another_node_until_timeout(self):
+        mapping = subject.compute_viewport_mapping(640, 360)
+        messages: queue.Queue = queue.Queue()
+
+        def tap_and_wrong_node(_adb, _mapping, vx, vy):
+            messages.put(
+                'RUN_BATTLE_STATE {"floor": 0, "node": 1, "x": 64, '
+                '"y": 314, "grounded": true, "vx": 0, "foes": [], "shots": []}'
+            )
+
+        with patch.object(subject, "tap_viewport", side_effect=tap_and_wrong_node), \
+                self.assertRaisesRegex(RuntimeError, r"Battle did not start at \(0, 0\)"):
+            subject.enter_battle(Mock(), mapping, subject.ROUTE[0], messages, timeout=0.02)
+
+    def test_enter_battle_legacy_fallback_accepts_all_old_theme_floors(self):
+        mapping = subject.compute_viewport_mapping(2400, 1080)
+        for theme, floor_rgb in subject.ROOM_FLOOR_RGB_BY_THEME.items():
+            raw = paint_viewport_points(
+                2400, 1080, mapping, [(x, 346) for x in (230, 320, 410)], floor_rgb
+            )
+            with self.subTest(theme=theme), \
+                    patch.object(subject, "capture_raw", return_value=raw):
+                subject.enter_battle(Mock(), mapping, subject.ROUTE[0], timeout=0.05)
+
+    def test_enter_battle_legacy_fallback_rejects_map_background_on_timeout(self):
+        mapping = subject.compute_viewport_mapping(2400, 1080)
+        map_raw = paint_viewport_points(
+            2400, 1080, mapping, [(x, 346) for x in (230, 320, 410)],
+            subject.MENU_BACKGROUND_RGB,
+        )
+        with patch.object(subject, "capture_raw", return_value=map_raw), \
+                patch.object(subject.time, "sleep"), \
+                self.assertRaisesRegex(RuntimeError, r"Battle did not start at \(0, 0\)"):
+            subject.enter_battle(Mock(), mapping, subject.ROUTE[0], timeout=0.01)
+
+    def test_fight_does_not_bail_out_when_tiled_screen_misses_legacy_floor_probe(self):
+        mapping = subject.compute_viewport_mapping(640, 360)
+        tiled_floor = paint_viewport_points(
+            640, 360, mapping, [(x, 346) for x in (230, 320, 410)], (52, 58, 52)
+        )
+
+        class FakeMessages:
+            def __init__(self) -> None:
+                self.queue = [queue.Empty, "RUN_BATTLE_FRAMES floor=0 node=1 fps=[60, 59]"]
+                self.get_calls = 0
+
+            def get(self, timeout=None):
+                self.get_calls += 1
+                if not self.queue:
+                    raise queue.Empty
+                item = self.queue.pop(0)
+                if item is queue.Empty:
+                    raise queue.Empty
+                return item
+
+        messages = FakeMessages()
+        keyboard = Mock()
+        with patch.object(subject.time, "monotonic", side_effect=list(range(100, 200))), \
+                patch.object(
+                    subject, "capture_raw", return_value=tiled_floor
+                ) as capture:
+            attacks = subject.fight(
+                Mock(), mapping, 45, keyboard, messages, 0, 1, "longsword"
+            )
+        self.assertEqual(attacks, 0)
+        self.assertEqual(messages.queue, [])
+        self.assertGreaterEqual(messages.get_calls, 2)
+        capture.assert_not_called()
+
+
 class FpsAndMemoryTests(unittest.TestCase):
     def test_logcat_separates_engine_warning_from_script_error(self):
         warning = "12-08 06:42:35.882 12041 12090 E godot : USER WARNING: Failed to load cached shader, recompiling."
@@ -470,6 +606,124 @@ class ResidentScreenProbeTests(unittest.TestCase):
         self.assertTrue(subject.is_shop_screen(raw, mapping))
         self.assertFalse(subject.is_rest_screen(raw, mapping))
         self.assertFalse(subject.is_event_screen(raw, mapping))
+
+
+class EventThemeProbeTests(unittest.TestCase):
+    """EventView A/B/C 主题颜色与旧基线兼容，且不跨认选择页、弹窗或相邻页面。"""
+
+    THEME_BACKGROUNDS = {
+        "theme_a": (24, 41, 68),    # UiThemeCatalog #182944
+        "theme_b": (255, 243, 216),  # UiThemeCatalog #fff3d8
+        "theme_c": (20, 29, 48),    # UiThemeCatalog #141d30f5，背景 alpha 置 1
+    }
+    THEME_CARDS = {
+        "theme_a": (241, 223, 185),  # UiThemeCatalog #f1dfb9
+        "theme_b": (245, 214, 164),  # UiThemeCatalog #f5d6a4
+        "theme_c": (36, 50, 73),    # UiThemeCatalog #243249
+    }
+
+    def _screen(self, points, screen_w=640, screen_h=360):
+        mapping = subject.compute_viewport_mapping(screen_w, screen_h)
+        pixels = {
+            subject.viewport_to_pixel(vx, vy, mapping): rgb
+            for (vx, vy), rgb in points.items()
+        }
+        return mapping, make_raw(screen_w, screen_h, pixels)
+
+    def test_theme_colors_match_event_view_catalog_and_continue_layout(self):
+        self.assertEqual(subject.EVENT_THEME_BACKGROUND_RGB, self.THEME_BACKGROUNDS)
+        self.assertEqual(subject.EVENT_THEME_CARD_RGB, self.THEME_CARDS)
+        # Result 面板绝对 (20,110)-(620,326)，Continue 绝对 (34,270)-(606,320)。
+        vx, vy = subject.EVENT_RESULT_CONTINUE_PROBE
+        self.assertTrue(34.0 <= vx <= 606.0 and 270.0 <= vy <= 320.0)
+        # “返回地图”左对齐字形只覆盖按钮左侧，探针留在右侧空白填充区。
+        self.assertGreater(vx, 200.0)
+
+    def test_event_screen_probe_accepts_legacy_and_all_three_theme_backgrounds(self):
+        mapping = subject.compute_viewport_mapping(1920, 1080)
+        candidates = [("legacy", subject.EVENT_SCREEN_RGB), *self.THEME_BACKGROUNDS.items()]
+        for label, rgb in candidates:
+            with self.subTest(theme=label):
+                raw = paint_viewport_points(
+                    1920, 1080, mapping, [subject.EVENT_SCREEN_PROBE], rgb
+                )
+                self.assertTrue(subject.is_event_screen(raw, mapping))
+                self.assertFalse(subject.is_event_result_screen(raw, mapping))
+
+    def test_event_result_probe_accepts_legacy_panel_and_all_three_themes(self):
+        mapping, raw = self._screen({
+            subject.EVENT_SCREEN_PROBE: subject.EVENT_SCREEN_RGB,
+            subject.EVENT_RESULT_PROBE: subject.EVENT_RESULT_RGB,
+        })
+        self.assertTrue(subject.is_event_result_screen(raw, mapping))
+        for theme, background in self.THEME_BACKGROUNDS.items():
+            with self.subTest(theme=theme):
+                mapping, raw = self._screen({
+                    subject.EVENT_SCREEN_PROBE: background,
+                    subject.EVENT_RESULT_PROBE: background,
+                    subject.EVENT_RESULT_CONTINUE_PROBE: self.THEME_CARDS[theme],
+                })
+                self.assertTrue(subject.is_event_screen(raw, mapping))
+                self.assertTrue(subject.is_event_result_screen(raw, mapping))
+
+    def test_event_result_probe_rejects_choice_and_lethal_modal_pages(self):
+        for theme, background in self.THEME_BACKGROUNDS.items():
+            with self.subTest(theme=theme, page="choice"):
+                mapping, raw = self._screen({
+                    subject.EVENT_SCREEN_PROBE: background,
+                    subject.EVENT_RESULT_PROBE: self.THEME_CARDS[theme],
+                    subject.EVENT_RESULT_CONTINUE_PROBE: self.THEME_CARDS[theme],
+                })
+                self.assertTrue(subject.is_event_screen(raw, mapping))
+                self.assertFalse(subject.is_event_result_screen(raw, mapping))
+            with self.subTest(theme=theme, page="lethal_modal"):
+                # Modal 与 Result 背景同色，只有 Result 覆盖区外的 Continue 填充不同。
+                mapping, raw = self._screen({
+                    subject.EVENT_SCREEN_PROBE: background,
+                    subject.EVENT_RESULT_PROBE: background,
+                    subject.EVENT_RESULT_CONTINUE_PROBE: background,
+                })
+                self.assertTrue(subject.is_event_screen(raw, mapping))
+                self.assertFalse(subject.is_event_result_screen(raw, mapping))
+
+    def test_event_probes_reject_legacy_choice_and_adjacent_non_event_pages(self):
+        mapping, raw = self._screen({
+            subject.EVENT_SCREEN_PROBE: subject.EVENT_SCREEN_RGB,
+            subject.EVENT_RESULT_PROBE: subject.EVENT_SCREEN_RGB,
+        })
+        self.assertTrue(subject.is_event_screen(raw, mapping))
+        self.assertFalse(subject.is_event_result_screen(raw, mapping))
+        for page, rgb in (
+            ("map", subject.MENU_BACKGROUND_RGB),
+            ("rest", subject.MENU_BACKGROUND_RGB),
+            ("shop", subject.SHOP_SERVICE_FILL_RGB),
+        ):
+            with self.subTest(page=page):
+                mapping, raw = self._screen({
+                    subject.EVENT_SCREEN_PROBE: rgb,
+                    subject.EVENT_RESULT_PROBE: rgb,
+                    subject.EVENT_RESULT_CONTINUE_PROBE: rgb,
+                    subject.SHOP_SERVICE_PROBE: subject.SHOP_SERVICE_FILL_RGB,
+                    subject.REST_BACKGROUND_PROBE: subject.MENU_BACKGROUND_RGB,
+                })
+                self.assertFalse(subject.is_event_screen(raw, mapping))
+                self.assertFalse(subject.is_event_result_screen(raw, mapping))
+
+    def test_theme_event_backgrounds_do_not_cross_match_shop_rest_or_map(self):
+        for theme, background in self.THEME_BACKGROUNDS.items():
+            with self.subTest(theme=theme):
+                mapping, raw = self._screen({
+                    subject.EVENT_SCREEN_PROBE: background,
+                    subject.SHOP_SERVICE_PROBE: background,
+                    subject.REST_BACKGROUND_PROBE: background,
+                    (230.0, 346.0): background,
+                    (320.0, 346.0): background,
+                    (410.0, 346.0): background,
+                })
+                self.assertTrue(subject.is_event_screen(raw, mapping))
+                self.assertFalse(subject.is_shop_screen(raw, mapping))
+                self.assertFalse(subject.is_rest_screen(raw, mapping))
+                self.assertFalse(subject.is_map_at(raw, mapping, subject.ROUTE[0]))
 
 
 class NodeTapMappingTests(unittest.TestCase):
@@ -625,7 +879,7 @@ class ChargeDodgeTests(unittest.TestCase):
 
 
 class BattleControlsTests(unittest.TestCase):
-    def controls(self, states, *, floor=0, node=1, weapon="longsword"):
+    def controls(self, states, *, floor=0, node=1, weapon="longsword", timestamps=range(100, 150)):
         messages = queue.Queue()
         for state in states:
             messages.put("RUN_BATTLE_STATE " + json.dumps({
@@ -634,7 +888,7 @@ class BattleControlsTests(unittest.TestCase):
             }))
         messages.put(f"RUN_BATTLE_FRAMES floor={floor} node={node} fps=[]")
         keyboard = Mock()
-        with patch.object(subject.time, "monotonic", side_effect=range(100, 150)):
+        with patch.object(subject.time, "monotonic", side_effect=timestamps):
             subject.fight(Mock(), None, 45, keyboard, messages, floor, node, weapon)
         self.assertEqual(keyboard.update.call_args_list[-1], call(0, False, False))
         return keyboard.update.call_args_list[:-1]
@@ -675,6 +929,24 @@ class BattleControlsTests(unittest.TestCase):
             {"x": 280, "y": 229.925, "vx": 0, "foes": [[376.12, -366, True]]},
         ], floor=2, node=7, weapon="staff")
         self.assertEqual([entry.args[1] for entry in controls], [False, False, True])
+
+    def test_staff_dodge_releases_attack_and_holds_jump_through_delayed_input(self):
+        platform = {"x": 271, "y": 230, "vx": 0}
+        airborne = {**platform, "y": 215, "grounded": False}
+        controls = self.controls([
+            {**platform, "foes": [[377, -366, True]]},
+            airborne,
+            airborne,
+            airborne,
+            airborne,
+        ], floor=2, node=7, weapon="staff", timestamps=[
+            100, 100, 100, 100.1, 100.1, 100.2, 100.2,
+            100.29, 100.29, 100.46, 100.46, 100.60,
+        ])
+        self.assertEqual(controls, [
+            call(0, True, False), call(0, True, False), call(0, True, False),
+            call(0, True, False), call(0, False, False),
+        ])
 
     def test_staff_uses_platform_to_fight_humanoid_within_orb_range(self):
         self.assertEqual(self.controls([

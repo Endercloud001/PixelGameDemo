@@ -28,6 +28,7 @@ var _stick_offset := Vector2.ZERO
 var _direction_axis := 0.0
 var _gameplay_enabled := true
 var _touchscreen_available := false
+var _danger_cues: TouchDangerCues
 
 ## 入树后再读取带脚本的备选布局，避免在脚本注册前缓存为普通 Resource。
 @onready var _direction_layout := load("res://scenes/ui/touch_direction_layout.tres") as TouchControlLayout
@@ -37,6 +38,12 @@ var _touchscreen_available := false
 
 func _ready() -> void:
 	_touchscreen_available = DisplayServer.is_touchscreen_available()
+	var room := get_parent() as BattleRoom
+	if room != null:
+		_danger_cues = TouchDangerCues.new()
+		_danger_cues.name = "DangerCues"
+		_danger_cues.room = room
+		add_child(_danger_cues)
 	_visual.draw.connect(_draw_controls)
 	_settings.preferences_changed.connect(_apply_preferences)
 	_settings.menu_toggled.connect(_on_menu_toggled)
@@ -130,7 +137,7 @@ func _apply_preferences() -> void:
 	_visual.modulate.a = _settings.button_opacity
 	if _pause_menu != null:
 		_pause_menu.theme = _settings.theme
-		_hud.get_node("Bar").theme = _settings.theme
+		_hud.set_ui_theme(_settings.theme)
 	if player != null:
 		player.fixed_jump_height = _settings.fixed_jump_height
 		player.aim_mode = _settings.aim_mode
@@ -160,6 +167,8 @@ func _sync_attack_availability() -> void:
 func _sync_visibility() -> void:
 	_settings.visible = _gameplay_enabled and (not _paused_here or _settings.is_menu_open())
 	_visual.visible = _settings.visible and _touchscreen_available and not _settings.is_menu_open()
+	if _danger_cues != null:
+		_danger_cues.visible = _visual.visible
 
 
 func _input(event: InputEvent) -> void:
@@ -287,6 +296,7 @@ func _clear_captures() -> void:
 	_attack_touch = NO_TOUCH
 	_stick_offset = Vector2.ZERO
 	_direction_axis = 0.0
+	_update_cue_occlusion()
 	if _source != null:
 		_source.clear_touch_state()
 	if is_node_ready():
@@ -294,6 +304,7 @@ func _clear_captures() -> void:
 
 
 func _publish() -> void:
+	_update_cue_occlusion()
 	if _source != null:
 		var strength := _stick_offset.length()
 		var axis := _direction_axis
@@ -303,6 +314,15 @@ func _publish() -> void:
 		_source.set_touch_state(axis, _jump_touch != NO_TOUCH, _attack_touch != NO_TOUCH)
 	if is_node_ready():
 		_visual.queue_redraw()
+
+
+func _update_cue_occlusion() -> void:
+	if _danger_cues == null:
+		return
+	_danger_cues.stick_occlusion = Rect2()
+	if _move_touch != NO_TOUCH and _settings.dynamic_joystick and not _settings.direction_buttons:
+		var margin := Vector2.ONE * (layout.joystick_radius + 2.0)
+		_danger_cues.stick_occlusion = Rect2(_stick_center - margin, margin * 2.0)
 
 
 func _notification(what: int) -> void:

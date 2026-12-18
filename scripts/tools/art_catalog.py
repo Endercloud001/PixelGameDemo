@@ -4,6 +4,12 @@ import os
 import re
 from pathlib import Path
 
+from PIL import Image
+
+
+REQUIRED_FORMAL_THEMES = ("l1_ancient",)
+THEME_TEXTURE_FIELDS = ("tileset_path", "far_parallax_path", "near_parallax_path")
+
 
 def read(path: Path) -> dict:
     def unique(pairs):
@@ -224,6 +230,28 @@ def validate_entry(root, table, name, row, kind):
         raise ValueError(f"{table}: {name}.meta_json [{path}] {exc}") from exc
 
 
+def _validate_theme_art(root: Path, table: str, name: str, theme: dict) -> None:
+    if name not in REQUIRED_FORMAL_THEMES and not any(
+        field in theme for field in (*THEME_TEXTURE_FIELDS, "background_rgb")
+    ):
+        return
+    seen = set()
+    for field in THEME_TEXTURE_FIELDS:
+        value = theme.get(field)
+        try:
+            texture = table_path(root, value, "png", field).resolve()
+            if texture in seen:
+                raise ValueError(f"重复登记 [{value}]")
+            with Image.open(texture, formats=["PNG"]) as image:
+                image.verify()
+        except (ValueError, OSError, SyntaxError) as exc:
+            raise ValueError(f"{table}: [{name}] {field} 无效 [{value}] ({exc})") from exc
+        seen.add(texture)
+    rgb = theme.get("background_rgb")
+    if not numbers(rgb, 3) or any(channel < 0 or channel > 255 for channel in rgb):
+        raise ValueError(f"{table}: [{name}] background_rgb 无效 [{rgb}]")
+
+
 def load_catalog(root: Path) -> dict:
     spec_path = root / "data/art_spec.json"
     spec = _read_dict(spec_path, "index", "root")
@@ -293,6 +321,8 @@ def load_catalog(root: Path) -> dict:
             raise ValueError(f"{tile_path}: [{name}] themes.{source}.path 无效 ({exc})") from exc
         if not isinstance(image, str) or tile_file is None or not tile_file.is_file():
             raise ValueError(f"{tile_path}: [{name}] themes.{source}.path 无效 {image}")
+        _validate_theme_art(root, room_themes_rel, name, theme)
+    spec["room_themes"] = themes
     parts = set()
     seen = set()
     errors = []

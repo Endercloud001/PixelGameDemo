@@ -206,6 +206,19 @@ func test_diagnose_catalog_reports_bad_table_file_id_and_theme_dependencies() ->
 	assert_bool(res.ok).is_false()
 	assert_str(res.error).contains("rooms.json").contains("l2a_baroque").contains("prototype_theme")
 
+	for entry: Array in [
+		["far_parallax_path", "assets/sprites/tiles/missing.png"],
+		["near_parallax_path", ""],
+		["tileset_path", 4],
+		["near_parallax_path", "assets/sprites/tiles/l1_ancient_far.png"],
+		["background_rgb", [10, 35, 256]],
+	]:
+		var rooms := ArtMetadata.read("data/art/rooms.json")
+		rooms.l1_ancient[entry[0]] = entry[1]
+		res = ArtCatalog.diagnose_catalog("data/art_spec.json", {"data/art/rooms.json": rooms})
+		assert_bool(res.ok).is_false()
+		assert_str(res.error).contains("rooms.json").contains("l1_ancient").contains(entry[0])
+
 	var bad_tiles := ArtMetadata.read("assets/sprites/tiles/room_tileset_32_meta.json")
 	bad_tiles.themes.robot.path = "docs/images/anchors/catgirl_anchor_96.png"
 	res = ArtCatalog.diagnose_catalog("data/art_spec.json", {"assets/sprites/tiles/room_tileset_32_meta.json": bad_tiles})
